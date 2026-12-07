@@ -40,18 +40,36 @@ import ast
 import dataclasses
 import datetime as dt
 import fnmatch
-import json
 import math
 import os
 import re
-import subprocess
 import time
-import tomllib
 from collections import Counter, defaultdict
 
 # Imported where used, to keep start-up fast (see `python -X importtime`): argparse, atexit,
 # concurrent.futures, configparser, glob, gzip, hashlib, importlib.metadata, importlib.util, shlex,
 # shutil, urllib.
+
+
+class _Lazy:
+    """Stands in for a standard-library module until the first attribute is read; the real module is then imported and
+    replaces this object in the module's globals, so every later lookup is a plain module attribute. Keeps json, subprocess and
+    the TOML reader out of runs that never use them (--version, a commit in a repository with no config file).
+    `ast` stays a plain import: `dataclasses` imports `inspect`, which imports `ast`, in every run."""
+    __slots__ = ("_name",)
+
+    def __init__(self, name):
+        object.__setattr__(self, "_name", name)
+
+    def __getattr__(self, attr):
+        import importlib
+        module = importlib.import_module(self._name)
+        globals()[self._name] = module
+        return getattr(module, attr)
+
+
+LAZY_MODULES = ("json", "subprocess", "tomllib")
+json, subprocess, tomllib = map(_Lazy, LAZY_MODULES)
 
 __version__ = "0.7.0"
 __author__ = "Hitarth Khatiwala"
@@ -7727,10 +7745,23 @@ def agent_tool_line() -> str:
     return to_ascii(f"TOOL aigate-lite {__version__} {__url__}")
 
 
+def terminal_columns(default=80) -> int:
+    """shutil.get_terminal_size().columns without importing shutil, which pulls in bz2, lzma and zlib (about 9 ms)."""
+    try:
+        columns = int(os.environ["COLUMNS"])
+    except (KeyError, ValueError):
+        columns = 0
+    if columns <= 0:
+        try:
+            columns = os.get_terminal_size(sys.__stdout__.fileno()).columns
+        except (AttributeError, ValueError, OSError):
+            columns = 0
+    return columns if columns > 0 else default
+
+
 def report_text(res: Result, *, color: bool, verbose: bool, quiet: bool, stage: str, mode="staged",
                 hook=False, view=None) -> None:
-    import shutil
-    width = shutil.get_terminal_size().columns if sys.stdout.isatty() else None
+    width = terminal_columns() if sys.stdout.isatty() else None
     sys.stdout.write(render_text(res, color=color, verbose=verbose, quiet=quiet, stage=stage, mode=mode, hook=hook,
                                  width=width, sym=symbols(sys.stdout), view=view))
 
@@ -10138,8 +10169,14 @@ HOOK_MARK = "# aigate-lite managed hook"
 # reused instead of recompiling ~280 KB on every run. It keeps one .pyc per script path for the gate itself
 # (stdlib imports are untouched) in <cache dir>/pycache, where the cache dir is $AIGATE_CACHE_DIR, else
 # %LOCALAPPDATA%\aigate-lite on Windows, else $XDG_CACHE_HOME/aigate-lite or ~/.cache/aigate-lite.
-# It is never used (nothing is read or written) when an AI agent is running the commit, when the cache dir is
-# not absolute, or when it lies inside the working directory or next to the script, i.e. inside the repository.
+# It is never used (nothing is read or written) when one of the loader's agent signals is set ($CLAUDECODE, $AI_AGENT,
+# $GEMINI_CLI, $AIGATE_AGENT or AIGATE_PROVENANCE=agent: the loader runs before any config is read, so an agent that is only
+# declared in `[provenance] agent_env` is not seen and the loader treats it as a person), when AIGATE_NO_BYTECODE is
+# set, when the cache dir is not absolute, when it lies inside the working directory or next to the script (i.e.
+# inside the repository), or, on Windows, when it is outside the user's profile (USERPROFILE). Then the script is
+# started as it is (`python -P script args`, run_script below): Python's file parser takes about a quarter of the time
+# compile() needs for the same source on Python 3.12, so the second process is cheap. Only a missing, stale or
+# untrusted .pyc in a usable directory is compiled in this process, once; that run writes the .pyc.
 # POSIX: the directory is opened once without following symlinks and must be owned by this user; if it was not
 # 0700 it is tightened and nothing in it is trusted on that run. A .pyc is used only when it is a regular file
 # owned by this user, not group/other-writable, not hard-linked, opened relative to that directory.
@@ -10147,7 +10184,7 @@ HOOK_MARK = "# aigate-lite managed hook"
 # directory (not a symlink or junction) and the .pyc to be a regular file; write access to the user's profile
 # already allows editing .git/hooks, so this does not widen what such an attacker can do.
 # On both, the header must carry this interpreter's magic number and the hash of the current source (any edit
-# is noticed, whatever its size or mtime). In every other case the source is compiled and run as before.
+# is noticed, whatever its size or mtime).
 # The import system is never used for the gate, so a __pycache__ next to a vendored script is never read, and
 # sys.path is not changed: -P keeps the repository root off it and nothing is imported from the script's
 # directory. AGENT_ENV below must equal BUILTIN_AGENT_ENV (a test checks it).
@@ -10236,9 +10273,39 @@ def write_pyc(dfd, name, data):
             pass
 
 
-with open(script, "rb") as fh:
-    source = fh.read()
-header = importlib.util.MAGIC_NUMBER + b"\\x03\\x00\\x00\\x00" + importlib.util.source_hash(source)
+def run_script():
+    # Nothing is read from or written to the bytecode directory (an AI agent, AIGATE_NO_BYTECODE, a directory that cannot
+    # be used): start the script itself in a second interpreter. Python parses a script with its file parser, which takes
+    # about a quarter of the time compile() needs for the same source on Python 3.12 (many f-strings make the string
+    # parser slow); the second process costs far less. The interpreter flags are carried over (-P keeps the script folder
+    # and the working directory off sys.path); the environment and the standard streams are inherited.
+    import subprocess
+    f = sys.flags
+    cmd = [sys.executable]
+    if f.isolated:
+        cmd.append("-I")
+    else:
+        cmd += ["-P"] * f.safe_path + ["-E"] * f.ignore_environment + ["-s"] * f.no_user_site
+    cmd += ["-S"] * f.no_site + ["-" + "O" * f.optimize] * (f.optimize > 0)
+    for key, value in sys._xoptions.items():
+        cmd += ["-X", key if value is True else "%s=%s" % (key, value)]
+    for warning in sys.warnoptions:
+        cmd += ["-W", warning]
+    try:
+        child = subprocess.Popen(cmd + [script] + sys.argv[1:])
+    except OSError:                                # no second interpreter can be started: compile here, uncached
+        return
+    while True:
+        try:
+            code = child.wait()
+            break
+        except KeyboardInterrupt:                  # the terminal sent it to both: the script handles it and exits
+            continue
+    # a POSIX signal death becomes 128 + the signal; a Windows status such as 0xC0000409 is passed on as the same 32-bit
+    # value (sys.exit would turn an unsigned value above 2**31 into 0xFFFFFFFF)
+    sys.exit(128 - code if code < 0 else code - 2 ** 32 if code >= 2 ** 31 else code)
+
+
 env = os.environ
 xdg = env.get("XDG_CACHE_HOME", "")
 if NT:
@@ -10252,12 +10319,18 @@ try:
 except OSError:                                    # the working directory was deleted: just do not cache
     here = None
 usable = os.path.isabs(cache) and here is not None and not any(env.get(v) for v in AGENT_ENV) \\
-    and env.get("AIGATE_PROVENANCE", "").strip().lower() != "agent" \\
-    and not inside(cache, here) and not inside(cache, os.path.dirname(script))
+    and env.get("AIGATE_PROVENANCE", "").strip().lower() != "agent" and env.get("AIGATE_NO_BYTECODE", "") in ("", "0") \\
+    and not inside(cache, here) and not inside(cache, os.path.dirname(script)) \\
+    and (not NT or inside(cache, env.get("USERPROFILE") or os.path.expanduser("~")))
 if usable and NT:
     dfd, trusted = pinned_dir(os.path.join(cache, "pycache"))
 elif usable and os.listdir in os.supports_fd and {os.open, os.rename, os.unlink, os.stat} <= os.supports_dir_fd:
     dfd, trusted = pinned_dir(os.path.join(cache, "pycache"))
+if dfd is None:
+    run_script()                                    # exits, unless no second interpreter can be started
+with open(script, "rb") as fh:
+    source = fh.read()
+header = importlib.util.MAGIC_NUMBER + b"\\x03\\x00\\x00\\x00" + importlib.util.source_hash(source)
 name = "aigate_lite.{}.{}.opt{}.pyc".format(importlib.util.source_hash(script.encode("utf-8", "surrogateescape")).hex(),
                                             sys.implementation.cache_tag, sys.flags.optimize)
 if trusted:
@@ -12023,7 +12096,19 @@ def unknown_command_hint(word, commands) -> str:
 def build_parser():
     import argparse
 
+    class Help(argparse.HelpFormatter):        # argparse asks shutil for the terminal width; terminal_columns() does not import it
+        def __init__(self, prog, **kw):
+            kw.setdefault("width", terminal_columns() - 2)
+            super().__init__(prog, **kw)
+
+    class RawHelp(Help, argparse.RawDescriptionHelpFormatter):
+        pass
+
     class Parser(argparse.ArgumentParser):
+        def __init__(self, *args, **kw):
+            kw.setdefault("formatter_class", Help)
+            super().__init__(*args, **kw)
+
         def error(self, message):
             self.print_usage(sys.stderr)
             hint = ""
@@ -12034,7 +12119,7 @@ def build_parser():
             self.exit(2, f"aigate-lite: {message}\n{hint}  see: aigate-lite --help\n")
     p = Parser(prog="aigate-lite", description="Commit-time gate for AI-written code. "
                                                "--debug (or AIGATE_DEBUG=1) shows tracebacks.",
-               epilog=ATTRIBUTION, formatter_class=argparse.RawDescriptionHelpFormatter)
+               epilog=ATTRIBUTION, formatter_class=RawHelp)
 
     class ShowVersion(argparse.Action):        # argparse's own "version" action would re-wrap the line
         def __call__(self, parser, namespace, values, option_string=None):

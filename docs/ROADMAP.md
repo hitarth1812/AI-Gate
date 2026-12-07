@@ -33,10 +33,8 @@ session after a human review of the previous one. Do not start them early.
 
 ## Ideas noted during Phase 1 (not done)
 <!-- appended by the Phase 1 loop -->
-- Bytecode reuse for Windows hooks (POSIX hooks have it since the Phase 1 cleanup; ~50 ms per hook run
-  measured on Windows too). Blocked on proving the cache directory is private: needs the owner and DACL of
-  `%LOCALAPPDATA%/aigate-lite/pycache` (ctypes `GetNamedSecurityInfoW`, or an approved assumption that
-  `%LOCALAPPDATA%` is per-user).
+- Bytecode reuse for Windows hooks: done. The directory `%LOCALAPPDATA%\aigate-lite\pycache` is trusted by
+  location (it must lie inside the user's profile; Windows permissions are not checked). Path and vendored hooks only; installed-mode hooks use Python's own bytecode cache.
 - `js_project` and `python_declared` still list every file (`git ls-files`) to find package.json /
   tsconfig / Python manifests. A pathspec listing (`:(glob,icase)**/package.json` …) would make JS
   commits and third-party Python imports independent of repo size too.

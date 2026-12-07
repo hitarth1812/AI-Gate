@@ -22,6 +22,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import shutil
 import statistics
 import subprocess
@@ -347,6 +348,38 @@ def hook_loader(script):
     return None
 
 
+def printable_command(args) -> str:
+    """The command line for a generated report: arguments quoted, and the folder of a --json file left out (it is
+    usually a temporary or personal path)."""
+    import shlex
+    shown = [os.path.basename(a) if i and args[i - 1] == "--json" else a for i, a in enumerate(args)]
+    return "python bench/bench.py " + " ".join(shlex.quote(a) for a in shown)
+
+
+def startup_hook_command(py, script):
+    """`--version` started the way a hook starts the gate (through the bytecode loader), or None for a build without a
+    loader. The same command on every OS: since 0.7 the Windows hooks use the loader too."""
+    loader = hook_loader(script)
+    return [py, "-P", "-c", loader, script, "--version"] if loader else None
+
+
+def startup_ratio(res):
+    """Start-up as a multiple of `python -c pass` from the same run: the hook row when there is one (the loader is what
+    hooks run), else the script row. None when either median is missing."""
+    row = res.get("startup-hook") or res.get("startup")
+    noop = res.get("python_noop")
+    if not row or not noop or not noop.get("median_ms"):
+        return None
+    return round(row["median_ms"] / noop["median_ms"], 2)
+
+
+def ratio_failures(res, limit) -> list:
+    ratio = startup_ratio(res)
+    if limit is None or ratio is None or ratio <= limit:
+        return []
+    return [f"start-up is {ratio:g}x `python -c pass` (limit {limit:g}x, both measured in this run)"]
+
+
 def measure(script, runs, py) -> dict:
     repos = build_fixtures()
     env = base_env()
@@ -359,11 +392,15 @@ def measure(script, runs, py) -> dict:
     ver = [py, script, "--version"]
     run_once(ver, ROOT, env)
     result["startup"] = summarize([run_once(ver, ROOT, env)[0] for _ in range(runs)])
-    loader = hook_loader(script)
-    if loader and os.name != "nt":                 # what a POSIX hook runs; Windows hooks run the script directly
-        hook = [py, "-P", "-c", loader, script, "--version"]
-        run_once(hook, ROOT, env)                                      # fills the bytecode cache
-        result["startup-hook"] = summarize([run_once(hook, ROOT, env)[0] for _ in range(runs)])
+    hook = startup_hook_command(py, script)
+    if hook:                                       # what a hook runs (through the bytecode loader), on every OS
+        import tempfile
+        hook_env = {**env, "AIGATE_CACHE_DIR": tempfile.mkdtemp(prefix="aigate-bench-cache-")}
+        try:
+            run_once(hook, ROOT, hook_env)                             # fills the bytecode cache
+            result["startup-hook"] = summarize([run_once(hook, ROOT, hook_env)[0] for _ in range(runs)])
+        finally:
+            remove_tree(hook_env["AIGATE_CACHE_DIR"])
     for s in SCENARIOS:
         cmd = [py, script, *scenario_args(s)]
         _, warm = run_once(cmd, repos[s], env)                         # warm the OS and registry caches
@@ -400,6 +437,9 @@ def table(res, base=None) -> str:
             if bc:
                 line += f"   (baseline git {bc.get('git_calls')}, blobs {bc.get('blobs_read')})"
         rows.append(line)
+    ratio = startup_ratio(res)
+    if ratio is not None:
+        rows.append(f"start-up / `python -c pass` (same run): {ratio:g}x")
     return "\n".join(rows)
 
 
@@ -447,8 +487,7 @@ def markdown(res, base, cmd) -> str:
            "Scenarios: A = 1 file / 20 lines; B = 20 files / 400 lines (Python + JS); C = 300-file change; "
            "D = the A change in a 50,000-file repo. A-D run with the defaults (result cache off). `-cold` rows add "
            "`--no-cache`; `-cache` rows add `--cache` (result cache on, filled by a first run). "
-           "`startup-hook` is `--version` started the way POSIX hooks start the gate (reusing its bytecode); "
-           "it is not measured on Windows, where hooks run the script directly. "
+           "`startup-hook` is `--version` started the way hooks start the gate (through the bytecode loader, reusing its bytecode). "
            "`python -c pass` is the interpreter's own start-up on the same machine.", "",
            "| measure | median ms | p95 ms | git calls | blobs read |"
            + (" baseline median ms | change |" if base else ""),
@@ -477,7 +516,8 @@ def markdown(res, base, cmd) -> str:
 
 # ---------------------------------------------------------------------------- interleaved comparison
 
-AGAINST_MEASURES = ("startup", "startup-direct", *SCENARIOS)
+AGAINST_MEASURES = ("python_noop", "startup", "startup-direct", *SCENARIOS)
+STARTUP_BUDGET_PCT = 30            # with --budget, the hook start-up row also fails when its median alone is this much slower
 
 
 def worktree_script(ref):
@@ -506,6 +546,8 @@ def hook_style(script):
 def command_for(measure, py, script):
     """Commands run the way an installed hook runs them (through the bytecode loader where the build has one);
     `startup-direct` is `python script --version`, the way a person types it."""
+    if measure == "python_noop":
+        return [py, "-c", "pass"]
     args = ["--version"] if measure.startswith("startup") else scenario_args(measure)
     loader = None if measure == "startup-direct" else hook_style(script)
     return [py, "-P", "-c", loader, script, *args] if loader else [py, script, *args]
@@ -552,8 +594,11 @@ def against_gates(res, budget=None) -> list:
     for name, row in res.items():
         o, n = row["old"], row["new"]
         med, p95 = n["median_ms"] / o["median_ms"] - 1, n["p95_ms"] / o["p95_ms"] - 1
-        if name == "startup-direct":
-            continue                                   # informational: not how hooks start the gate
+        if name in ("startup-direct", "python_noop"):
+            continue                                   # informational: not how hooks start the gate / the interpreter alone
+        if name == "startup" and budget is not None and med > STARTUP_BUDGET_PCT / 100:
+            fails.append(f"{name}: median {med * 100:+.1f}% (start-up budget +{STARTUP_BUDGET_PCT}% against the same run's base)")
+            continue
         if name in INFO_SCENARIOS:
             continue                                   # new in 0.3.0: recorded, no target
         if budget is not None:
@@ -574,6 +619,16 @@ def against_gates(res, budget=None) -> list:
     return fails
 
 
+def against_ratios(res):
+    """(base, new) start-up as a multiple of `python -c pass`, both from the interleaved rows of this run."""
+    out = []
+    for side in ("old", "new"):
+        flat = {"python_noop": res["python_noop"][side], "startup": res["startup"][side]} \
+            if "python_noop" in res and "startup" in res else {}
+        out.append(startup_ratio(flat))
+    return tuple(out)
+
+
 def counter_pair(row, key) -> str:
     o, n = (row["old"].get("counters") or {}).get(key), (row["new"].get("counters") or {}).get(key)
     return "" if o is None and n is None else f"{o}/{n}"
@@ -590,7 +645,12 @@ def against_table(res, ref) -> str:
     return "\n".join(rows)
 
 
-def markdown_against(ref, attempts, cmd) -> str:
+def markdown_against(ref, attempts, cmd, section=None) -> str:
+    """The whole docs/PERF.md; with `section` only a `## <section>` block (another machine's run, e.g. WSL) to append to it."""
+    if section:
+        out = ["", f"## {section}", "", f"Measured {time.strftime('%Y-%m-%dT%H:%M:%S')} on {platform.platform()}, "
+               f"Python {platform.python_version()}, `--offline`, warm OS cache. Command:", "", f"    {cmd}"]
+        return "\n".join(out + _against_attempts(ref, attempts, "###")).rstrip() + "\n"
     out = ["# Performance", "", "<!-- Generated by bench/bench.py --against --markdown. Do not edit by hand. -->", "",
            f"Measured {time.strftime('%Y-%m-%dT%H:%M:%S')} on {platform.platform()}, Python {platform.python_version()}, "
            f"`--offline`, warm OS cache. Command:", "", f"    {cmd}", "",
@@ -600,9 +660,15 @@ def markdown_against(ref, attempts, cmd) -> str:
            "Rows run the way an installed hook starts the gate (through the bytecode loader when the build has one for this OS); "
            "`startup-direct` is `python aigate_lite.py --version` as typed by a person and is not gated. "
            "E blob counts are not gated: only E has a baseline file, which older builds do not read.", "",
-           "Gates: startup and A median <= +5%; B-E median and p95 <= +15%; git calls and blobs read never rise."]
+           "Gates: startup and A median <= +5%; B-E median and p95 <= +15%; git calls and blobs read never rise."
+           ' With `--budget N` (CI uses 20) a row fails only when both its median and its p95 are more than N% slower, and the start-up row also fails when its median alone is more than 30% slower.']
+    return "\n".join(out + _against_attempts(ref, attempts, "##")).rstrip() + "\n"
+
+
+def _against_attempts(ref, attempts, mark) -> list:
+    out = []
     for i, a in enumerate(attempts, 1):
-        out += ["", f"## Attempt {i} ({a['pairs']} pairs per row): {'PASS' if not a['failures'] else 'FAIL'}", "",
+        out += ["", f"{mark} Attempt {i} ({a['pairs']} pairs per row): {'PASS' if not a['failures'] else 'FAIL'}", "",
                 f"| measure | {ref} median ms | new median ms | change | {ref} p95 ms | new p95 ms | change "
                 "| git calls (old/new) | blobs (old/new) |",
                 "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
@@ -611,8 +677,11 @@ def markdown_against(ref, attempts, cmd) -> str:
             out.append(f"| {name} | {o['median_ms']:.1f} | {n['median_ms']:.1f} | {pct(n['median_ms'], o['median_ms'])} | "
                        f"{o['p95_ms']:.1f} | {n['p95_ms']:.1f} | {pct(n['p95_ms'], o['p95_ms'])} | "
                        f"{counter_pair(row, 'git_calls')} | {counter_pair(row, 'blobs_read')} |")
+        ratio = a.get("startup_ratio") or {}
+        if ratio.get("new") is not None:
+            out += ["", f"Start-up as a multiple of `python -c pass` (same run): {ref} {ratio['base']:g}x, new {ratio['new']:g}x."]
         out += [""] + [f"- {f}" for f in a["failures"]]
-    return "\n".join(out).rstrip() + "\n"
+    return out
 
 
 def run_against(args) -> int:
@@ -628,9 +697,14 @@ def run_against(args) -> int:
             n = pairs * attempt
             res = measure_against(old, new, n, args.python)
             fails = against_gates(res, args.budget)
-            attempts.append({"pairs": n, "results": res, "failures": fails})
+            base_ratio, new_ratio = against_ratios(res)
+            if args.startup_ratio is not None and new_ratio is not None and new_ratio > args.startup_ratio:
+                fails.append(f"start-up is {new_ratio:g}x `python -c pass` (limit {args.startup_ratio:g}x, both measured in this run)")
+            attempts.append({"pairs": n, "results": res, "failures": fails, "startup_ratio": {"base": base_ratio, "new": new_ratio}})
             print(f"\nattempt {attempt} ({n} pairs):")
             print(against_table(res, args.against))
+            if new_ratio is not None:
+                print(f"start-up / `python -c pass`: {args.against} {base_ratio:g}x, new {new_ratio:g}x")
             print("Gates: " + ("PASS" if not fails else "FAIL"))
             for f in fails:
                 print("  " + f)
@@ -646,9 +720,14 @@ def run_against(args) -> int:
                 fh.write("\n")
         if args.markdown:
             os.makedirs(os.path.dirname(os.path.abspath(args.markdown)), exist_ok=True)
-            cmd = "python bench/bench.py " + " ".join(sys.argv[1:])
+            cmd = printable_command(sys.argv[1:])
+            text = markdown_against(args.against, attempts, cmd, args.section)
+            if args.section:                      # add (or replace) one section of a report that already exists
+                with open(args.markdown, encoding="utf-8") as fh:
+                    kept = re.split(r"(?m)^(?=## )", fh.read())
+                text = "".join(part for part in kept if not part.startswith(f"## {args.section}\n")).rstrip() + "\n" + text
             with open(args.markdown, "w", encoding="utf-8", newline="\n") as fh:
-                fh.write(markdown_against(args.against, attempts, cmd))
+                fh.write(text)
         return 1 if attempts[-1]["failures"] else 0
     finally:
         drop_worktree(tmp)
@@ -668,6 +747,10 @@ def main(argv=None) -> int:
     p.add_argument("--pairs", type=int, default=40, help="with --against: pairs per row (at least 40)")
     p.add_argument("--budget", type=float, metavar="PCT", help="with --against: fail a timed row only when its median AND p95 are "
                    "more than PCT percent slower (CI uses 20); the default gates are the strict 0.5.x ones")
+    p.add_argument("--section", metavar="TITLE", help="with --against --markdown: add or replace a `## TITLE` section in the "
+                   "existing report (another machine's run) instead of rewriting it")
+    p.add_argument("--startup-ratio", type=float, metavar="X", help="fail when start-up (the hook row) is more than X times "
+                   "`python -c pass` measured in the same run (0.8 target on Windows: 3.5)")
     args = p.parse_args(argv)
     if args.rebuild:
         build_fixtures(force=True)
@@ -687,11 +770,14 @@ def main(argv=None) -> int:
                 fh.write("\n")
     if args.markdown:
         os.makedirs(os.path.dirname(os.path.abspath(args.markdown)), exist_ok=True)
-        cmd = "python bench/bench.py " + " ".join(argv if argv is not None else sys.argv[1:])
+        cmd = printable_command(argv if argv is not None else sys.argv[1:])
         with open(args.markdown, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(markdown(res, base, cmd))
+    ratio_fails = ratio_failures(res, args.startup_ratio)
+    for f in ratio_fails:
+        print("\nStart-up ratio: FAIL\n  " + f)
     if base is None:
-        return 0
+        return 1 if ratio_fails else 0
     print("\nPhase 1 targets:")
     for name, want, got, ok in targets(res, base):
         print(f"  {'met ' if ok else 'MISS'} {name:<22} target {want:<14} achieved {got}")
@@ -699,7 +785,7 @@ def main(argv=None) -> int:
     print("\nPerf gates: " + ("PASS" if not fails else "FAIL"))
     for f in fails:
         print("  " + f)
-    return 1 if fails else 0
+    return 1 if fails or ratio_fails else 0
 
 
 if __name__ == "__main__":
