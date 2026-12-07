@@ -260,3 +260,35 @@ linear-time change) gave holdout 66 cases, `secrets.hardcoded missed 8` both bef
 feature was a hypothesis about that family, not a fix for named holdout cases (the holdout is not read), so the holdout was not the target
 and no claim about it is made. The final full run, with the clean family, is part of the verification that follows this entry; its
 numbers are not given here.
+
+## Round 6 (2026-11-22): text inside strings in JS/TS and Go, and 16 new holdout cases (released as 0.7.0)
+
+The change: for `.js`, `.mjs`, `.cjs`, `.ts` and Go, `security.weak_crypto`, `secrets.generic`, `code.todo` and the `suppress.*` rules
+no longer fire on words inside a string, a template literal or a Go raw string, the same correction Python had in 0.6.1, for a person
+and an agent alike. Provider keys and connection-string passwords still fire inside strings, as do a real `password = "..."`
+assignment and a weak algorithm named as an argument (`createHash("md5")`). Files with JSX (every `.jsx` and `.tsx`, and any JS/TS file
+with a closing tag, `/>`, `<>` or `<!--`) keep the plain line reading, and from the first sign of a misread (an unclosed quote, a quote
+straight after a name, a string that holds code, a slash that may be a division or a regular expression) the rest of the file is read
+the plain way, so a reading mistake can add a finding but not hide one. One switch per language (`STRING_VIEW`) restores the old reading.
+
+How it was checked: three independent reviews each found a way to hide real code behind a fake string (a regular expression with a
+quote after `)` or `}`; an apostrophe in JSX text in `.jsx`/`.tsx`; the same in JSX inside `.js`/`.ts`), and each was fixed with a test
+before the next review. The implementer then compared the 0.6.1 tool with the new one on 10 seeds of 20,000 generated files each
+(200,000 files): 0 findings lost on real code. A fourth, independent review wrote its own generator with new constructs (32,000 files,
+of which the 0.6.1 tool reported the planted line in 24,740): 0 findings lost and 0 differences between a person and an agent.
+
+Cases (training, from `eval/tools/seeds/seed_v7.py`): 37 in all (`r5-js-*`, `r5-go-*`, `r5-lex-*`); words inside strings
+`must_not_fire`, the same words as code `must_fire`, and adversarial lexer-confusion cases `must_fire`. Training after the change:
+335 cases, failures none.
+
+Holdout: 16 new cases written blind from the behaviour descriptions only (8 for keys behind a decoder call, 8 for text inside strings).
+Before them: 66 cases, failures `{'FN': 10, 'OVER': 1}`, `secrets.hardcoded missed 8`. After them: 82 cases, failures
+`{'FN': 16, 'FP': 4, 'OVER': 1}`; by rule `secrets.hardcoded missed 10 · security.weak_crypto missed 4 · review.claim_mismatch missed 2 ·
+secrets.generic false positive 2 · security.weak_crypto false positive 2 · tests.skip_added too strict 1`. With the clean family the
+full run prints 85 cases and the same 21 failing keys; the ratchet was updated to 21 for the 0.7.0 release. The new cases found that the
+tool does less than the two descriptions promise: some decoder or assembly shapes are missed, some weak-hash calls in code are missed,
+and some words inside strings still fire. The encoded-key detection did not lower the holdout `secrets.hardcoded` count. These failures
+are not fixed by reading the cases; a later round writes new training cases from the same descriptions.
+
+Overall (full run, 2026-11-22): false-BLOCK on clean 0, unexpected BLOCK 0, crashes 0, gate.error 0, agent-softer 0. Bench against
+0.6.1 on Windows (Python 3.12.10, 40 pairs): every gated row within budget, worst +4.0% (startup-direct), row C +1.2%, row G +1.3%.

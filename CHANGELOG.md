@@ -1,5 +1,40 @@
 # Changelog
 
+## Unreleased
+
+### Changed (behaviour you will notice)
+- Faster start-up on every system. On Windows with Python 3.12.10 a hook's `--version` run takes 133.5 ms instead of 163.8 ms
+  (median of 40 interleaved pairs against the previous release; 3.5 times a bare `python -c pass`, was 4.3 times), and on Linux
+  under WSL2 68.3 ms instead of 79.2 ms. The gate no longer loads `json`, `subprocess` or the TOML reader until a command needs
+  them (`--version` loads none of them; a text-only commit in a repository without `.aigate/lite.toml` never loads the TOML reader), and it no longer
+  loads `shutil` (and with it `bz2`, `lzma` and `zlib`) just to find the terminal width. Output is unchanged, byte for byte,
+  including `--help` at any terminal width. `ast` and `inspect` are still loaded on every run: `dataclasses` pulls them in, and
+  the rule table and the checker list are built from dataclasses when the file is imported.
+- A hook installed in path or vendored mode (`install` or `install --vendor`) that cannot reuse cached bytecode now starts the
+  script in a second Python process instead of compiling it inside the loader. (Hooks installed in installed mode, the default
+  for a pip or pipx install, do not use the loader; Python's own bytecode cache serves them.) That is the case when the hook sees an AI agent (`CLAUDECODE`, `AI_AGENT`, `GEMINI_CLI`, `AIGATE_AGENT` or
+  `AIGATE_PROVENANCE=agent` in its environment; the hook runs before any config is read, so it does not see a variable declared
+  only in `[provenance] agent_env`), when `AIGATE_NO_BYTECODE=1` is set, when the directory cannot
+  be used, or when it lies inside the repository. In those runs nothing is read from or written to the bytecode directory. On
+  Python 3.12 the loader's own compile of the 12,000-line file took more than three times as long as Python takes to read it as
+  a script (many f-strings make the string parser slow). On Windows, for an agent's `--version`, the median is now 376.7 ms
+  instead of 724.3 ms, against 272.0 ms for running the script by hand (25 interleaved runs): about 105 ms more than the script
+  alone, for the extra process. For a one-file `check --staged` it is 569 ms instead of 894 ms (script alone: 457 ms). Only a
+  missing or out-of-date `.pyc` in a usable directory is still compiled in the loader, once. The second process gets the same
+  arguments, environment, standard streams and `-P` or `-I` flag; its exit code is passed on as it is (a POSIX signal death
+  becomes 128 plus the signal number, a Windows status such as 0xC0000409 stays that value). The result for an AI agent is never
+  softer than for a person.
+- On Windows the loader's bytecode directory (`%LOCALAPPDATA%\aigate-lite\pycache`, or `AIGATE_CACHE_DIR`; path and vendored
+  hooks only) is used only when it lies
+  inside your user profile (`USERPROFILE`). Windows permissions are still not checked; this was accepted as private enough.
+
+### Added
+- `AIGATE_NO_BYTECODE=1` turns bytecode reuse off for path and vendored hooks (for debugging).
+- `bench/bench.py`: the hook start-up row (`startup-hook`) is now measured on Windows too, `--against` also measures
+  `python -c pass` in the same interleaved run and prints start-up as a multiple of it, `--startup-ratio X` fails a run above X
+  times, and the pull-request budget (`--budget`) fails the start-up row when its median alone is more than 30% slower than
+  the base. `--section TITLE` adds one machine's run to `docs/PERF.md`.
+
 ## 0.7.0 — 2026-11-22: baseline on push, encoded keys, text inside JS/TS and Go strings
 
 ### Added

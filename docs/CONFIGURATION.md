@@ -33,6 +33,21 @@ signed, in two 0600 files in your user cache dir. `--no-cache` turns it off even
 on, and also skips the registry lookup cache. It helps large changes and not small ones: compare the `C`
 and `C-cache` rows (300 files) with `A` and `A-cache` (1 file) in [PERF.md](PERF.md).
 
+Start-up (hooks): a hook installed in path or vendored mode (`install` or `install --vendor`) runs the gate through a
+small loader that keeps the compiled code of the gate in
+`<cache dir>/pycache` (`%LOCALAPPDATA%\aigate-lite\pycache` on Windows, `$XDG_CACHE_HOME/aigate-lite/pycache` or
+`~/.cache/aigate-lite/pycache` elsewhere; `AIGATE_CACHE_DIR` moves it) and reuses it on the next run. A hook installed in installed mode
+(`install --mode installed`, the default for a pip or pipx install) does not use the loader: it runs `aigate-lite` or
+`python -m aigate_lite`, and Python's own bytecode cache serves it. The directory is used only when it is yours:
+on POSIX owned by you with mode 0700 (a looser one is tightened, and its files are not trusted on that run); on Windows
+inside your user profile (Windows permissions are not checked). It is not used, and nothing in it is read or written,
+when the hook sees an AI agent (`CLAUDECODE`, `AI_AGENT`, `GEMINI_CLI` or `AIGATE_AGENT` set, or `AIGATE_PROVENANCE=agent`),
+when `AIGATE_NO_BYTECODE=1` is set, or for a directory inside the repository; then the loader starts the script directly
+in a second process, which costs about 100 ms more than running the script by hand on Windows.
+The hook runs before any config is read, so a variable declared only in `[provenance] agent_env` is not seen: the gate
+counts that run as an agent's, but the loader reuses bytecode as for a person (set `AIGATE_AGENT=1` or
+`AIGATE_PROVENANCE=agent` in that agent's environment).
+
 Committed baseline on a push (`[baseline] apply_on_push`, default `true`): a person's push or range honours the entries of
 `.aigate/baseline.json` that were already committed before the change (details in
 [USAGE.md](USAGE.md#existing-project-accept-todays-findings-with-baseline)). `apply_on_push = false` gives the older behaviour
