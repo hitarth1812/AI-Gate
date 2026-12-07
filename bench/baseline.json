@@ -5,57 +5,112 @@
     "machine": "Hitarth",
     "script": "aigate_lite.py",
     "runs": 30,
-    "fixture_version": "1",
-    "date": "2026-10-31T16:38:24"
+    "fixture_version": "5",
+    "date": "2026-12-07T22:35:08"
   },
   "python_noop": {
-    "median_ms": 60.9,
-    "p95_ms": 66.1,
+    "median_ms": 38.5,
+    "p95_ms": 42.4,
     "runs": 30
   },
   "startup": {
-    "median_ms": 312.1,
-    "p95_ms": 340.5,
+    "median_ms": 288.7,
+    "p95_ms": 309.2,
+    "runs": 30
+  },
+  "startup-hook": {
+    "median_ms": 142.0,
+    "p95_ms": 161.4,
     "runs": 30
   },
   "A": {
-    "median_ms": 5749.9,
-    "p95_ms": 6265.2,
+    "median_ms": 582.5,
+    "p95_ms": 626.8,
     "runs": 30,
     "verdict": "pass",
     "counters": {
-      "blobs_read": 2,
-      "git_calls": 9
+      "blobs_read": 1,
+      "git_calls": 6
     }
   },
   "B": {
-    "median_ms": 5574.5,
-    "p95_ms": 5718.5,
+    "median_ms": 645.0,
+    "p95_ms": 686.0,
     "runs": 30,
     "verdict": "pass",
     "counters": {
-      "blobs_read": 22,
-      "git_calls": 9
+      "blobs_read": 21,
+      "git_calls": 7
     }
   },
   "C": {
-    "median_ms": 5761.4,
-    "p95_ms": 6460.7,
+    "median_ms": 886.5,
+    "p95_ms": 942.4,
     "runs": 30,
     "verdict": "warn",
     "counters": {
-      "blobs_read": 302,
-      "git_calls": 9
+      "blobs_read": 301,
+      "git_calls": 7
     }
   },
   "D": {
-    "median_ms": 5450.6,
-    "p95_ms": 5655.6,
+    "median_ms": 588.1,
+    "p95_ms": 613.0,
     "runs": 30,
     "verdict": "pass",
     "counters": {
-      "blobs_read": 2,
-      "git_calls": 9
+      "blobs_read": 1,
+      "git_calls": 6
     }
+  },
+  "E": {
+    "median_ms": 570.9,
+    "p95_ms": 624.5,
+    "runs": 30,
+    "verdict": "pass",
+    "counters": {
+      "blobs_read": 3,
+      "git_calls": 6
+    }
+  },
+  "F": {
+    "median_ms": 594.9,
+    "p95_ms": 637.8,
+    "runs": 30,
+    "verdict": "warn",
+    "counters": {
+      "blobs_read": 15,
+      "git_calls": 6
+    }
+  },
+  "G": {
+    "median_ms": 1530.3,
+    "p95_ms": 1599.0,
+    "runs": 30,
+    "verdict": "warn",
+    "counters": {
+      "blobs_read": 507,
+      "git_calls": 7
+    }
+  },
+  "A-cold": {
+    "median_ms": 568.1,
+    "p95_ms": 606.0,
+    "runs": 30
+  },
+  "C-cold": {
+    "median_ms": 890.5,
+    "p95_ms": 1052.1,
+    "runs": 30
+  },
+  "A-cache": {
+    "median_ms": 573.7,
+    "p95_ms": 627.1,
+    "runs": 30
+  },
+  "C-cache": {
+    "median_ms": 778.3,
+    "p95_ms": 811.7,
+    "runs": 30
   }
 }
