@@ -2,7 +2,36 @@
 
 ## Unreleased
 
+### Added
+- The result cache (opt-in, off by default) now has an `"audit"` mode and a better format. `[gate] cache = "audit"` turns it on for
+  `audit` and `check --all` only (not for the commit hook, a range, or a CI runner), `true` and `--cache` still turn it on for
+  every `check`, `false` (the default) and `--no-cache` turn it off. With it on, a file that was found clean is not checked again
+  while its git blob id is unchanged, and the text report says so: `(N files from cache)`. The output is the same with and
+  without the cache (JSON, SARIF, GitHub annotations and agent format, and the exit code, apart from `stats.seconds`); CI
+  compares both on every training case (`python eval/run.py --cache-compare`). `[gate] cache_max_mb = 50` (oldest entries are
+  removed above it). `doctor` shows whether it is on (and how to turn it on), the entries and the size, and creates nothing.
+  See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for what is stored and when an entry is used.
+- `bench/bench.py --audit-100k RUNS` times `check --all` over a generated 100,000-line repository with the cache off, cold and warm.
+- `AIGATE_NO_BYTECODE=1` turns bytecode reuse off for path and vendored hooks (for debugging).
+- `bench/bench.py`: the hook start-up row (`startup-hook`) is now measured on Windows too, `--against` also measures
+  `python -c pass` in the same interleaved run and prints start-up as a multiple of it, `--startup-ratio X` fails a run above X
+  times, and the pull-request budget (`--budget`) fails the start-up row when its median alone is more than 30% slower than
+  the base. `--section TITLE` adds one machine's run to `docs/PERF.md`.
+
 ### Changed (behaviour you will notice)
+- The result cache is now stored as 256 signed shard files (`results-v3/`) with one signature per entry, written without losing
+  entries when two runs overlap; the old `results-v2.json` is deleted on the first save. `gate.cache` accepts `"audit"`; any other
+  non-boolean value is reported as `gate.cache must be true, false or "audit"`.
+- The result cache stores clean verdicts only, never a finding. A file with any finding is checked again on every run, in every
+  mode, and no message, key, name, line or number of your source reaches a cache file (an earlier design stored findings; it
+  could not be made safe, because a finding's text can respell a constant that was on the line). An entry that carries a finding
+  is ignored. The lexer note a check produced is stored and replayed so `-v` output does not depend on the cache.
+- A detected AI agent's run never reads or writes the result cache or the symbol index, and creates no cache folder or key, also
+  when the agent is only found from a commit trailer. Before, an agent could read entries, and any program running as you could
+  write one for it that said "clean" (shown by forging an entry for a file with a provider key). The provider-key patterns (a key
+  written out, a private key block) are never cached; keys written as a string operation or encoded are, so a forged entry can
+  hide those from a person's run (docs/AI_AGENTS.md says so). `"audit"` is off when `CI` or `GITHUB_ACTIONS` is set, and a cache
+  directory inside the repository turns the cache off for the run.
 - Faster start-up on every system. On Windows with Python 3.12.10 a hook's `--version` run takes 133.5 ms instead of 163.8 ms
   (median of 40 interleaved pairs against the previous release; 3.5 times a bare `python -c pass`, was 4.3 times), and on Linux
   under WSL2 68.3 ms instead of 79.2 ms. The gate no longer loads `json`, `subprocess` or the TOML reader until a command needs
@@ -28,12 +57,13 @@
   hooks only) is used only when it lies
   inside your user profile (`USERPROFILE`). Windows permissions are still not checked; this was accepted as private enough.
 
-### Added
-- `AIGATE_NO_BYTECODE=1` turns bytecode reuse off for path and vendored hooks (for debugging).
-- `bench/bench.py`: the hook start-up row (`startup-hook`) is now measured on Windows too, `--against` also measures
-  `python -c pass` in the same interleaved run and prints start-up as a multiple of it, `--startup-ratio X` fails a run above X
-  times, and the pull-request budget (`--budget`) fails the start-up row when its median alone is more than 30% slower than
-  the base. `--section TITLE` adds one machine's run to `docs/PERF.md`.
+### Fixed
+- With the result cache on, the lexer notes (`lang.fallback`) disappeared from `-v` output for a file served from the cache,
+  and a file whose lexing or structure analysis timed out could be remembered as clean for 14 days. Notes are now stored and
+  replayed, and a file on which a parser or lexer gave up is never stored.
+- The old text of an edited file was judged with the new file's parse when the baseline decides how many findings an edited line
+  keeps (`staged`, `range` and `push`), so a new copy of a baselined finding on a replaced line could be accepted (and the
+  answer depended on the cache). The old and new texts are now parsed and lexed separately; such a copy is reported.
 
 ## 0.7.0 — 2026-11-22: baseline on push, encoded keys, text inside JS/TS and Go strings
 

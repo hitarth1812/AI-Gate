@@ -104,9 +104,11 @@ class Case:
         self.mode = m.get("mode", "staged")
 
 
-def load_cases(families=None, only=None) -> list:
+def load_cases(families=None, only=None, training_only=False) -> list:
     cases = []
     for base, hold in ((CORPUS, False), (HOLDOUT, True)):
+        if hold and training_only:
+            continue                                        # --cache-compare never touches the held-out set
         if not base.is_dir():
             continue
         for d in sorted(base.iterdir()):
@@ -280,6 +282,12 @@ def gate(script: Path, cwd: Path, env: dict, args: list, timeout=300, input=None
     ms = (time.perf_counter() - t0) * 1000
     out, err = proc.stdout.decode("utf-8", "replace"), proc.stderr.decode("utf-8", "replace")
     res = {"ms": ms, "code": proc.returncode, "findings": [], "verdict": None, "crash": None}
+    for line in err.splitlines():                          # AIGATE_PROFILE=1 counters (the result cache's hits)
+        if line.startswith("aigate-profile: "):
+            try:
+                res["profile"] = json.loads(line[len("aigate-profile: "):])
+            except ValueError:
+                pass
     if "Traceback (most recent call last)" in err or "Traceback (most recent call last)" in out:
         res["crash"] = "traceback"
     try:
@@ -299,10 +307,25 @@ def active(f) -> bool:
     return not f.get("allowed") and f.get("action") in RANK and f["action"] != "pass"
 
 
-def run_case(case: Case, script: Path, who: str, cache: Path, tmp_root: Path, clones: dict | None = None) -> dict:
+def cache_args(args: list, mode: str) -> list:
+    """The same command line with the result cache off (`--no-cache`) or on (`--cache`)."""
+    return ["--cache" if a == "--no-cache" and mode == "on" else a for a in args]
+
+
+def run_case(case: Case, script: Path, who: str, cache: Path, tmp_root: Path, clones: dict | None = None,
+             passes=("off",)) -> dict:
+    """One case as `who`. With passes=("off", "on", "on") the same repository is run three times, the result cache off and then
+    on twice with one cache folder (--cache-compare); the first pass is the returned result and all of them are in ["passes"]."""
     tmp = tmp_root / f"{case.id}-{who}"
     tmp.mkdir(parents=True, exist_ok=True)
     env = run_env(who, tmp)
+    if len(passes) > 1:
+        env["AIGATE_PROFILE"] = "1"
+
+    def run_all(repo, args, **kw):
+        got = [gate(script, repo, env, cache_args(args, mode), **kw) for mode in passes]
+        return got
+
     if case.family == "clean":
         repo, why = (clones or {}).get(case.id) or clean_checkout(case, cache)
         env["AIGATE_REGISTRY_FIXTURE"] = ""            # real projects: the fixture knows nothing about their packages
@@ -321,8 +344,9 @@ def run_case(case: Case, script: Path, who: str, cache: Path, tmp_root: Path, cl
                 f'\n[[allow]]\nrule = {json.dumps(a["rule"])}\npath = {json.dumps(a["path"])}\nreason = {json.dumps(a["reason"])}\n'
                 for a in allows), encoding="utf-8")
             args += ["--config", str(cfg)]
-        res = gate(script, repo, env, args)
-        return res
+        got = run_all(repo, args)
+        got[0]["passes"] = got
+        return got[0]
     try:
         repo = build_repo(case, tmp, env)
     except subprocess.CalledProcessError as e:
@@ -336,20 +360,22 @@ def run_case(case: Case, script: Path, who: str, cache: Path, tmp_root: Path, cl
         tip = git(repo, "rev-parse", "HEAD", env=env).stdout.decode().strip()
         args += ["--push"]
         stdin = f"refs/heads/main {tip} refs/heads/main {'0' * 40}\n".encode()
-    res = gate(script, repo, env, args, input=stdin)
-    if case.messages and not res["crash"]:
-        rargs = ["review", "--no-cache", "--format", "json"] + [a for m in case.messages for a in ("--message", m)]
-        rev = gate(script, repo, env, rargs)
-        res["ms"] += rev["ms"]
-        if rev["crash"]:
-            res["crash"] = "review: " + rev["crash"]
-        seen = {(f["rule"], f["path"], f.get("line")) for f in res["findings"]}
-        data = rev.get("data", {})
-        for f in data.get("must_fix", []) + data.get("should_check", []):
-            if (f["rule"], f["path"], f.get("line")) not in seen:
-                res["findings"].append({**f, "allowed": f.get("allowed", False)})
+    got = run_all(repo, args, input=stdin)
+    for res in got:
+        if case.messages and not res["crash"]:
+            rargs = ["review", "--no-cache", "--format", "json"] + [a for m in case.messages for a in ("--message", m)]
+            rev = gate(script, repo, env, rargs)             # the reviewer keeps --no-cache in every pass
+            res["ms"] += rev["ms"]
+            if rev["crash"]:
+                res["crash"] = "review: " + rev["crash"]
+            seen = {(f["rule"], f["path"], f.get("line")) for f in res["findings"]}
+            data = rev.get("data", {})
+            for f in data.get("must_fix", []) + data.get("should_check", []):
+                if (f["rule"], f["path"], f.get("line")) not in seen:
+                    res["findings"].append({**f, "allowed": f.get("allowed", False)})
     shutil.rmtree(tmp, ignore_errors=True)
-    return res
+    got[0]["passes"] = got
+    return got[0]
 
 
 # ---------------------------------------------------------------------------------------------------- scoring
@@ -480,6 +506,68 @@ def summarize(cases, results) -> dict:
 
 # ---------------------------------------------------------------------------------------------------- driver
 
+def normalised(res: dict) -> str:
+    """A run's whole JSON document without the one field allowed to differ (stats.seconds), plus its exit code."""
+    data = json.loads(json.dumps(res.get("data") or {}))
+    if isinstance(data.get("stats"), dict):
+        data["stats"]["seconds"] = 0
+    return json.dumps([res.get("code"), res.get("crash"), data or res.get("findings")], sort_keys=True)
+
+
+def cache_compare(args) -> int:
+    """Run every training case with the result cache off, then on twice in one cache folder, as a person and as an AI agent,
+    and compare the whole JSON output (stats.seconds aside) and the scoreboards. Any difference is exit 1; an agent run
+    that reads the cache (a hit in AIGATE_PROFILE) is a difference too. The held-out set is not loaded."""
+    families = set(args.families.split(",")) if args.families else None
+    cases = load_cases(families, set(args.case) if args.case else None, training_only=True)
+    if not cases:
+        print("no cases found", file=sys.stderr)
+        return 2
+    script, cache = Path(args.script).resolve(), Path(args.cache)
+    tmp_root = Path(tempfile.mkdtemp(prefix="aigate-eval-"))
+    results, diffs = {}, []
+    hits = {"person": 0, "agent": 0}
+    clones = {c.id: clean_checkout(c, cache) for c in cases if c.family == "clean"}
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
+            futs = {pool.submit(run_case, c, script, who, cache, tmp_root, clones, ("off", "on", "on")): (c, who)
+                    for c in cases for who in ("person", "agent")}
+            for fut in concurrent.futures.as_completed(futs):
+                c, who = futs[fut]
+                try:
+                    results[(c.id, who)] = fut.result()
+                except Exception as e:
+                    diffs.append(f"{c.id}|{who}|HARNESS:{type(e).__name__}: {e}")
+    finally:
+        shutil.rmtree(tmp_root, ignore_errors=True)
+    for (cid, who), res in sorted(results.items()):
+        if res.get("skipped"):
+            continue
+        off, cold, warm = res["passes"]
+        if normalised(off) != normalised(cold):
+            diffs.append(f"{cid}|{who}|COLD differs from cache off")
+        if normalised(off) != normalised(warm):
+            diffs.append(f"{cid}|{who}|WARM differs from cache off")
+        n = (warm.get("profile") or {}).get("cache_hits", 0)
+        hits[who] += n
+        if who == "agent" and any((p.get("profile") or {}).get("cache_hits", 0) for p in res["passes"]):
+            diffs.append(f"{cid}|agent|AGENT-READ the result cache")
+    train = [c for c in cases if all((c.id, who) in results for who in ("person", "agent"))]
+    boards = []
+    for i in (0, 2):
+        view = {k: (v if v.get("skipped") else dict(v["passes"][i])) for k, v in results.items()}
+        board = summarize(train, view)
+        board["overall"] = {k: v for k, v in board["overall"].items() if not k.startswith("runtime_")}   # wall-clock may differ
+        boards.append(json.dumps(board, sort_keys=True, default=str))
+    if boards[0] != boards[1]:
+        diffs.append("scoreboard with the cache on differs from the scoreboard with it off")
+    print(f"cache-compare: {len(results)} runs ({len(cases)} training cases, person and agent), "
+          f"person hits {hits['person']}, agent hits {hits['agent']}, {len(diffs)} differences")
+    for d in diffs:
+        print("  " + d)
+    return 1 if diffs else 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--check", action="store_true", help="exit 1 on any regression against eval/ratchet.json")
@@ -492,12 +580,16 @@ def main(argv=None):
     ap.add_argument("--no-write", action="store_true", help="do not write eval/scoreboard.json")
     ap.add_argument("--failures", action="store_true", help="list every failing key of the training set")
     ap.add_argument("--perf", action="store_true", help="with --check: also fail when p95 runtime is >25%% over the ratchet")
+    ap.add_argument("--cache-compare", action="store_true", help="run every training case with the result cache off, then on twice, "
+                    "and fail on any difference in the output or the scoreboard (the held-out set is not used)")
     args = ap.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):                  # a finding message may hold characters a legacy console cannot print
         try:
             stream.reconfigure(errors="replace")
         except (AttributeError, ValueError):
             pass
+    if args.cache_compare:
+        return cache_compare(args)
     families = set(args.families.split(",")) if args.families else None
     cases = load_cases(families, set(args.case) if args.case else None)
     if not cases:

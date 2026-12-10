@@ -8,6 +8,7 @@ AIGATE_PROFILE=1 counters (git subprocesses, blobs read) from stderr.
     python bench/bench.py --save bench/baseline.json       # record a baseline
     python bench/bench.py --compare bench/baseline.json    # perf gates against a baseline
     python bench/bench.py --against main                   # interleaved old/new runs against a git ref
+    python bench/bench.py --audit-100k 5                   # `check --all` over a generated 100,000-line repository: cache off, cold, warm (--cache)
 
 Scenarios (all staged-mode, --offline, warm cache):
     A  1 file / 20 lines added to a small repo
@@ -239,6 +240,89 @@ def init_polyglot(repo, n):
         write(repo, f"svc/pkg{i % 20:02d}/m{i:03d}_test.go", go_test_module(i))
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "polyglot tree")
+
+
+AUDIT_100K_VERSION = "1"        # bump when the generated content changes
+AUDIT_100K_LINES = 100_000      # Python, JavaScript and Go in equal parts (by lines)
+
+
+def init_audit_100k(repo):
+    """A committed repository of about AUDIT_100K_LINES lines of clean Python, JavaScript and Go, one third each, built
+    deterministically (an audit target, nothing staged)."""
+    init_small(repo)
+    write(repo, "svc/go.mod", "module example.com/svc\n\ngo 1.21\n")
+    third = AUDIT_100K_LINES // 3
+    for i in range(third // 20):
+        write(repo, f"app/gen{i // 200:02d}/m{i:04d}.py", py_module(i, 20))
+        write(repo, f"web/gen{i // 200:02d}/m{i:04d}.js", js_module(i, 20))
+    for i in range(third // 30):
+        write(repo, f"svc/pkg{i // 100:02d}/m{i:04d}.go", go_module(i, 30))
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "audit 100k tree")
+
+
+def build_audit_100k() -> str:
+    repo, stamp = os.path.join(WORK, "audit100k"), os.path.join(WORK, "audit100k.stamp")
+    if os.path.exists(stamp) and open(stamp).read() == AUDIT_100K_VERSION and os.path.isdir(repo):
+        return repo
+    os.makedirs(os.path.join(WORK, "home"), exist_ok=True)
+    remove_tree(repo)
+    t = time.monotonic()
+    init_audit_100k(repo)
+    print(f"  built audit fixture in {time.monotonic() - t:.1f}s", file=sys.stderr)
+    with open(stamp, "w") as fh:
+        fh.write(AUDIT_100K_VERSION)
+    return repo
+
+
+def measure_audit_100k(script, runs, py) -> dict:
+    """AUDIT-100K rows: `check --all` (what `audit` runs) with the result cache off (--no-cache), cold (--cache, a fresh cache
+    folder every run) and warm (--cache, the folder filled by the run before)."""
+    import tempfile
+    repo = build_audit_100k()
+    env = {k: v for k, v in base_env().items() if k not in ("CI", "GITHUB_ACTIONS")}
+    cmd = [py, script, "check", "--all", "--cache", "--offline", "--no-commands", "--format", "json"]
+    out = {}
+    run_once(cmd + ["--no-cache"], repo, env)                        # warm the operating system's file cache
+    out["AUDIT-100K-nocache"] = summarize([run_once(cmd + ["--no-cache"], repo, env)[0] for _ in range(runs)])   # --no-cache wins
+    cold = []
+    for _ in range(runs):
+        fresh = tempfile.mkdtemp(prefix="aigate-bench-cache-")
+        try:
+            cold.append(run_once(cmd, repo, {**env, "AIGATE_CACHE_DIR": fresh})[0])
+        finally:
+            remove_tree(fresh)
+    out["AUDIT-100K-cold"] = summarize(cold)
+    fresh = tempfile.mkdtemp(prefix="aigate-bench-cache-")
+    try:
+        warm_env = {**env, "AIGATE_CACHE_DIR": fresh}
+        run_once(cmd, repo, warm_env)                                # fills the cache
+        out["AUDIT-100K-warm"] = summarize([run_once(cmd, repo, warm_env)[0] for _ in range(runs)])
+        _, prof = run_once(cmd, repo, {**warm_env, "AIGATE_PROFILE": "1"})
+        out["AUDIT-100K-warm"]["counters"] = profile_counters(prof.stderr)
+    finally:
+        remove_tree(fresh)
+    return out
+
+
+def write_audit_section(path, title, rows, runs, cmd):
+    """Add or replace one `## title` section holding the AUDIT-100K rows in an existing report (docs/PERF.md)."""
+    off, cold, warm = (rows[k]["median_ms"] for k in ("AUDIT-100K-nocache", "AUDIT-100K-cold", "AUDIT-100K-warm"))
+    body = ["", f"## {title}", "",
+            f"Measured {time.strftime('%Y-%m-%dT%H:%M:%S')} on {platform.platform()}, Python {platform.python_version()}, "
+            f"`check --all --cache --offline`, medians of {runs} runs, warm OS cache. Command:", "", f"    {cmd}", "",
+            f"A generated repository of about {AUDIT_100K_LINES:,} lines (Python, JavaScript and Go in equal parts). Off is "
+            "`--no-cache`; cold is a fresh cache folder on every run (the cost of writing the entries); warm is the second and "
+            "later runs. The cache is off by default; the result cache stores clean verdicts only, so a file with any finding is "
+            "checked again on every run.", "",
+            "| row | median s | p95 s |", "|---|---:|---:|"]
+    body += [f"| {name} | {row['median_ms'] / 1000:.2f} | {row['p95_ms'] / 1000:.2f} |" for name, row in rows.items()]
+    body += ["", f"Cold against off: {pct(cold, off)}. Warm against off: {pct(warm, off)} ({warm / 1000:.2f} s)."]
+    with open(path, encoding="utf-8") as fh:
+        kept = re.split(r"(?m)^(?=## )", fh.read())
+    text = "".join(part for part in kept if not part.startswith(f"## {title}\n")).rstrip() + "\n" + "\n".join(body) + "\n"
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
 
 
 def scenario_args(s):
@@ -749,11 +833,27 @@ def main(argv=None) -> int:
                    "more than PCT percent slower (CI uses 20); the default gates are the strict 0.5.x ones")
     p.add_argument("--section", metavar="TITLE", help="with --against --markdown: add or replace a `## TITLE` section in the "
                    "existing report (another machine's run) instead of rewriting it")
+    p.add_argument("--audit-100k", type=int, metavar="RUNS", help="time `check --all` over a generated 100,000-line repository with the "
+                   "result cache off, cold and warm (medians of RUNS runs; the cache is opted in with --cache)")
     p.add_argument("--startup-ratio", type=float, metavar="X", help="fail when start-up (the hook row) is more than X times "
                    "`python -c pass` measured in the same run (0.8 target on Windows: 3.5)")
     args = p.parse_args(argv)
     if args.rebuild:
         build_fixtures(force=True)
+    if args.audit_100k:
+        rows = measure_audit_100k(os.path.abspath(args.script), args.audit_100k, args.python)
+        for name, row in rows.items():
+            print(f"{name:<20} median {row['median_ms'] / 1000:7.2f} s   p95 {row['p95_ms'] / 1000:7.2f} s   ({args.audit_100k} runs)")
+        off, cold, warm = (rows[k]["median_ms"] for k in ("AUDIT-100K-nocache", "AUDIT-100K-cold", "AUDIT-100K-warm"))
+        print(f"cold vs off: {pct(cold, off)}; warm vs off: {pct(warm, off)} ({warm / 1000:.2f} s)")
+        if args.json:
+            with open(args.json, "w", encoding="utf-8", newline="\n") as fh:
+                json.dump(rows, fh, indent=2)
+                fh.write("\n")
+        if args.markdown:
+            write_audit_section(args.markdown, args.section or "Audit result cache (AUDIT-100K)", rows, args.audit_100k,
+                                printable_command(argv if argv is not None else sys.argv[1:]))
+        return 0
     if args.against:
         return run_against(args)
     res = measure(os.path.abspath(args.script), args.runs, args.python)

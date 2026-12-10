@@ -21,7 +21,17 @@ def profiled(repo, *args, env=None, script=None):
 
 
 def cache_file(repo):
-    return os.path.join(repo.env["AIGATE_CACHE_DIR"], "results-v2.json")
+    """The folder of shards (results-v3/<xx>.json) the result cache writes."""
+    return os.path.join(repo.env["AIGATE_CACHE_DIR"], "results-v3")
+
+
+def shards(repo):
+    root = cache_file(repo)
+    return [os.path.join(root, n) for n in sorted(os.listdir(root)) if n.endswith(".json")] if os.path.isdir(root) else []
+
+
+def cache_text(repo):
+    return "\n".join(open(p, encoding="utf-8").read() for p in shards(repo))
 
 
 def strip(res):
@@ -36,7 +46,7 @@ def test_second_run_hits_the_cache_with_identical_findings(repo):
     second, p2 = profiled(repo)
     assert p1.get("cache_hits", 0) == 0 and p2["cache_hits"] >= 4
     assert strip(first) == strip(second) and find(second, "secrets.hardcoded")
-    assert AWS not in open(cache_file(repo), encoding="utf-8").read()     # the secret itself is never stored
+    assert shards(repo) and AWS not in cache_text(repo)                   # the secret itself is never stored
 
 
 def test_clean_code_is_cached_as_clean(repo):
@@ -76,12 +86,12 @@ def test_tampered_cache_cannot_hide_a_finding(repo):
     repo.write("app/keys.py", f'K = "{AWS}"\n')
     repo.add()
     profiled(repo)
-    path = cache_file(repo)
-    doc = json.load(open(path, encoding="utf-8"))
-    forged = dict(doc["entries"])
-    forged.update({format(i, "064x"): 9e9 for i in range(50)})   # claim more files were clean, keep the old MAC
-    doc["entries"] = forged
-    json.dump(doc, open(path, "w", encoding="utf-8"))
+    for path in shards(repo):                                    # change every shard, keep the old signatures
+        doc = json.load(open(path, encoding="utf-8"))
+        forged = {k: [9e9, mac, [[], ["forged"]]] for k, (_t, mac, _payload) in doc["entries"].items()}   # "clean", old MAC
+        forged.update({format(i, "064x"): [9e9, "0" * 64, [[], []]] for i in range(50)})   # claim more files were clean
+        doc["entries"] = forged
+        json.dump(doc, open(path, "w", encoding="utf-8"))
     res, prof = profiled(repo)
     assert find(res, "secrets.hardcoded") and res["verdict"] == "block" and prof.get("cache_hits", 0) == 0
 
@@ -95,8 +105,9 @@ def test_replaced_key_or_garbage_is_ignored_without_errors(repo):
         fh.write(os.urandom(32))                          # attacker re-keys but cannot re-sign old entries
     res, prof = profiled(repo)
     assert find(res, "secrets.hardcoded") and prof.get("cache_hits", 0) == 0
-    with open(cache_file(repo), "w", encoding="utf-8") as fh:
-        fh.write("{not json")
+    for path in shards(repo):
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("{not json")
     res, _ = profiled(repo)
     assert find(res, "secrets.hardcoded") and not find(res, "gate.error")
 
@@ -124,15 +135,21 @@ def test_cache_files_are_private_and_pruned(repo):
     repo.write("app/ok.py", CLEAN)
     repo.add()
     profiled(repo)
+    assert shards(repo)
     if os.name != "nt":                                    # POSIX permissions only
-        assert os.stat(cache_file(repo)).st_mode & 0o777 == 0o600
+        for path in shards(repo):
+            assert os.stat(path).st_mode & 0o777 == 0o600
+    for path in shards(repo):                              # older than the 14-day limit (the signature does not cover the time)
+        doc = json.load(open(path, encoding="utf-8"))
+        for entry in doc["entries"].values():
+            entry[0] -= 15 * 86400
+        json.dump(doc, open(path, "w", encoding="utf-8"))
     cache = aigate.ResultCache(repo.env["AIGATE_CACHE_DIR"])
-    assert cache.entries
-    for k in cache.entries:
-        cache.entries[k] -= 15 * 86400                     # older than the 14-day limit
-    cache.dirty = True
-    cache.save()
-    assert aigate.ResultCache(repo.env["AIGATE_CACHE_DIR"]).entries == {}
+    assert all(cache.lookup(k) is None for path in shards(repo) for k in json.load(open(path, encoding="utf-8"))["entries"])
+    _, prof = profiled(repo)
+    assert prof.get("cache_hits", 0) == 0                  # expired entries are not used ...
+    for path in shards(repo):                              # ... and the next run wrote fresh ones
+        assert all(e[0] > __import__("time").time() - 3600 for e in json.load(open(path, encoding="utf-8"))["entries"].values())
 
 
 def test_empty_crlf_and_binary_files(repo):
@@ -153,7 +170,7 @@ def test_files_with_findings_are_rechecked_and_never_stored(repo):
     res, prof = profiled(repo)
     assert find(res, "secrets.hardcoded") and len(find(res, "code.todo")) == 2
     assert prof.get("cache_hits", 0) == 2                   # only the clean checks (suppressions, python) hit
-    text = open(cache_file(repo), encoding="utf-8").read()
+    text = cache_text(repo)
     assert AWS not in text and AWS[::-1] not in text and "TODO" not in text
 
 
@@ -161,7 +178,8 @@ def test_oversized_or_deeply_nested_cache_is_ignored(repo):
     repo.write("app/ok.py", CLEAN)
     repo.add()
     profiled(repo)
-    with open(cache_file(repo), "w", encoding="utf-8") as fh:
-        fh.write("[" * 200000)
+    for path in shards(repo):
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("[" * 200000)
     res, prof = profiled(repo)
     assert res["verdict"] == "pass" and not find(res, "gate.error") and prof.get("cache_hits", 0) == 0

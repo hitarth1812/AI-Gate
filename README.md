@@ -184,7 +184,7 @@ for anything wrong. Errors from other commands also end in a `fix:` line.
 - [What it catches](https://github.com/hitarth1812/AI-Gate/blob/main/docs/CHECKS.md) and [every rule with its presets](https://github.com/hitarth1812/AI-Gate/blob/main/docs/RULES.md)
 - [AI agents](https://github.com/hitarth1812/AI-Gate/blob/main/docs/AI_AGENTS.md): what changes for an agent's commit, and `--format agent`
 - [The reviewer](https://github.com/hitarth1812/AI-Gate/blob/main/docs/REVIEWER.md): `aigate-lite review`
-- [Configuration](https://github.com/hitarth1812/AI-Gate/blob/main/docs/CONFIGURATION.md): `.aigate/lite.toml`, allow entries, the result cache
+- [Configuration](https://github.com/hitarth1812/AI-Gate/blob/main/docs/CONFIGURATION.md): `.aigate/lite.toml`, allow entries, the result cache (off by default)
 - [Enforce it in CI](https://github.com/hitarth1812/AI-Gate/blob/main/docs/CI.md): GitHub Actions, GitLab CI and others
 - [Stability contract](https://github.com/hitarth1812/AI-Gate/blob/main/docs/CONTRACT.md): exit codes, JSON keys, rule ids, deprecation
 - [Performance](https://github.com/hitarth1812/AI-Gate/blob/main/docs/PERF.md) and [how accuracy is measured](https://github.com/hitarth1812/AI-Gate/blob/main/eval/README.md)

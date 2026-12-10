@@ -30,7 +30,7 @@ How much to trust it:
 - Only names inside this repository are judged. Standard library, installed packages and path aliases are left alone.
 - These checks run only in `review` and `check --deep`, never in the commit hook, so a commit is not slower.
   Measured costs are in [PROGRESS.md](dev/PROGRESS.md).
-- The symbol index is cached by git blob id next to the result cache (`symbols-v1.json`, signed); `--no-cache` skips it.
+- The symbol index is cached by git blob id next to the result cache (`symbols-v1.json`, signed); `--no-cache` skips it, and a detected AI agent's run neither reads nor writes it. The index holds names and arities, never findings; the result cache (off by default) holds clean verdicts only.
 
 ```toml
 [review]
