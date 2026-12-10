@@ -30,8 +30,10 @@ def secret_forms(secret):
 
 
 def clean_env(repo, **extra):
-    """The repo's environment for a person's run outside CI (the default for `audit` is off when CI is set)."""
+    """The repo's environment for a person's run outside CI (the default for `audit` is off when CI is set). The CI
+    variables are set empty, not left out: repo.run() merges this over repo.env, which still holds the runner's values."""
     env = {k: v for k, v in repo.env.items() if k not in CI_VARS}
+    env.update({k: "" for k in CI_VARS})
     env.update(extra)
     return env
 
