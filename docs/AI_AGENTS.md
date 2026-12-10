@@ -14,6 +14,20 @@ author name, or AI co-author trailers in pushed commits. You can add your own va
 
 Detection is best effort. An agent that runs with none of these signals looks like a human.
 
+## The result cache and agents
+
+The result cache is off by default (see [CONFIGURATION.md](CONFIGURATION.md)), and it stores only that a file was found clean,
+never a finding. A detected AI agent's run never reads or writes it (`results-v3/`, nor the symbol index `symbols-v1.json`),
+for any command and whatever `[gate] cache` says, so its BLOCK-capable results are always recomputed. It does not even create
+the cache folder or `results.key`, also when the agent is only found from a commit trailer in a range. The provider-key
+patterns (a key written out on an added line, a private key block) run on every run for everyone, so a forged "clean" entry
+cannot hide those. What a forged entry can hide from a person's run is what the cache answers: a provider key written as a
+constant string operation (`"AKIA" + "..."`) or encoded, hardcoded passwords and other generic secrets, and every other
+per-file finding. The cache trusts your user account: a program running as you can read `results.key` and rewrite entries,
+like your hooks or `.aigate/lite.toml`, and an agent that hides its provenance runs as a person. Signing stops accidents, not
+that. For an audit you rely on, leave the cache off (the default), use `--no-cache`, or run CI on a fresh runner. The unsigned
+registry lookup cache is still read by agents (`--no-cache` stops it).
+
 ## Using with AI coding agents
 
 `--format agent` prints a short, ASCII-only, stable report an agent can act on line by line:

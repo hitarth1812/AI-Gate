@@ -177,3 +177,9 @@ def test_the_evaluation_job_also_audits_the_two_smallest_pinned_clean_repositori
     for name in chosen:
         assert (ROOT / "eval" / "corpus" / name / "case.toml").is_file(), name        # a training case, not a holdout case
     assert "ubuntu-latest" in job and "timeout-minutes: 30" in job
+
+
+def test_the_evaluation_job_compares_the_result_cache_on_and_off():
+    job = code(jobs(text_of(CI))["eval"])
+    steps = re.findall(r"run: (.*eval/run\.py --cache-compare.*)", job)
+    assert len(steps) == 1 and "--update-ratchet" not in steps[0] and "--families real,seeded,adversarial" in steps[0], steps

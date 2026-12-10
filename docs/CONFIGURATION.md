@@ -27,11 +27,30 @@ expires = 2027-06-30
 To allow a fix- or warn-level finding for one commit: `AIGATE_ALLOW=tests.deleted git commit ...`.
 Blocking findings can only be allowed through `[[allow]]`.
 
-Result cache (off by default): `--cache` or `[gate] cache = true` remembers which files the per-file checks
-found clean, so an unchanged file is not checked again. Only clean verdicts are stored (no finding text),
-signed, in two 0600 files in your user cache dir. `--no-cache` turns it off even when the config turns it
-on, and also skips the registry lookup cache. It helps large changes and not small ones: compare the `C`
-and `C-cache` rows (300 files) with `A` and `A-cache` (1 file) in [PERF.md](PERF.md).
+Result cache (off by default): `[gate] cache = "audit"` | `true` | `false`, and `[gate] cache_max_mb = 50`. `--cache` turns it on
+for one `check`, `cache = true` for every `check` and `audit`, and `cache = "audit"` for `audit` and `check --all` only (not for
+the commit hook or a range). `--no-cache` turns it off even when the config turns it on, and also skips the registry lookup and
+symbol caches. `"audit"` is not used when `CI` or `GITHUB_ACTIONS` is set (`--cache` or `cache = true` still work there): do
+not restore the cache folder between CI jobs, a fresh runner is the point of CI (see [CI.md](CI.md)). With it on, the
+per-file checks of a file that was found clean are not run again while the file's git blob id is unchanged
+(`PASS - risk 0/100 - <seconds>s (N files from cache)` in the text report; the output is otherwise byte for byte the same, with
+and without the cache). Only the verdict "found nothing" is stored: a file with any finding, in any mode, is checked again
+on every run, and nothing a check found (no message, key, name, line or number of the source) is ever written to the cache.
+That makes the cache a help for large repositories that are mostly clean, and no help for a file that has findings; see
+[PERF.md](PERF.md) for measured times, which is also where to look before turning it on.
+An entry is used only when the file's blob ids, the tool version and source, the rule table, the configuration (except
+the two cache settings), the Python version, who is checked (person or agent) and the flags `--strict`, `--deep`
+and `--offline` (also `AIGATE_OFFLINE`) are all the same. Findings that depend on other files, on the network or on the change
+(dependency lookups, `api.*`, duplicate blocks, test rules, scope rules) are never stored; they are recomputed every time.
+Besides "found nothing" an entry holds the lexer note the check produced (`lang.fallback`, replayed under `-v`); a note that
+has a quote character or could carry a secret is not stored. The provider-key patterns (a key written out, a private key
+block) are never cached: they run every time. The entries are in `results-v3/` in your user cache folder, 256 files, each
+entry signed with HMAC-SHA256 under a random key (`results.key`); on POSIX all are created 0600, on Windows they inherit the
+folder's access list (`doctor` says that it does not check it). A bad entry is ignored alone (`-v` prints one note on stderr).
+Beyond `cache_max_mb` (a number above 0, at most 100000) the oldest entries are removed; entries unused for 14 days are
+dropped. A cache folder inside the repository turns the cache off for the run. A detected AI agent never reads or writes the
+cache and creates no folder or key for it (see [AI_AGENTS.md](AI_AGENTS.md)). `doctor` shows whether it is on, and how to turn it
+on when it is off; it creates nothing.
 
 Start-up (hooks): a hook installed in path or vendored mode (`install` or `install --vendor`) runs the gate through a
 small loader that keeps the compiled code of the gate in

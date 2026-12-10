@@ -49,3 +49,27 @@ Measured 2026-12-07T12:38:42 on Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-w
 | G | 700.8 | 700.8 | +0.0% | 724.9 | 725.4 | +0.1% | 7/7 | 507/507 |
 
 Start-up as a multiple of `python -c pass` (same run): origin/main 5.28x, new 4.61x.
+
+## Audit result cache (AUDIT-100K)
+
+Measured 2026-12-10T23:24:58 on Windows-11-10.0.26300-SP0, Python 3.12.10, `check --all --cache --offline`, medians of 5 runs, warm OS cache. Command:
+
+    python bench/bench.py --audit-100k 5 --markdown docs/PERF.md
+
+A generated repository of about 100,000 lines (Python, JavaScript and Go in equal parts). Off is `--no-cache`; cold is a fresh cache folder on every run (the cost of writing the entries); warm is the second and later runs. The cache is off by default; the result cache stores clean verdicts only, so a file with any finding is checked again on every run.
+
+| row | median s | p95 s |
+|---|---:|---:|
+| AUDIT-100K-nocache | 12.55 | 14.83 |
+| AUDIT-100K-cold | 14.08 | 15.08 |
+| AUDIT-100K-warm | 5.21 | 9.80 |
+
+Cold against off: +12.2%. Warm against off: -58.5% (5.21 s). The fixture has no findings, so every file can be answered from
+the cache; the p95 of the warm row (9.80 s) is its first run, and the machine was noisy (an earlier run of the same command the
+same day gave 6.38 s, 7.01 s and 3.16 s).
+
+The same three runs on this repository (`py check --all --cache --offline --no-commands --format json`, with `--no-cache`, with
+a fresh `AIGATE_CACHE_DIR` per run, and with a warm one; medians of 5): 19.44 s, 19.39 s and 12.30 s. This repository has
+findings in many files, and a file with any finding is checked again on every run (the cache stores only clean verdicts), so
+warm is about 63% of the uncached time here, and cold costs nothing measurable. How much the cache helps depends on how many
+files are clean: it is off by default for that reason.

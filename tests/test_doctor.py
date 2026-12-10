@@ -127,6 +127,7 @@ def test_scope_and_cache_are_reported(repo, monkeypatch):
     by_id = in_process(repo, monkeypatch, offline=True)
     assert "src/**" in by_id["scope"]["detail"] and by_id["cache"]["status"] in ("ok", "warn")
     assert "result cache off" in by_id["cache"]["detail"]
+    assert '[gate] cache = "audit"' in by_id["cache"]["detail"]              # and the message says how to turn it on
 
 
 def test_git_version_parsing_and_minimum():

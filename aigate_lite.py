@@ -811,7 +811,8 @@ def is_lockfile(path: str) -> bool:
 # --------------------------------------------------------------------------- configuration
 
 DEFAULT_CONFIG = {
-    "gate": {"fail_closed": True, "offline": "warn", "max_seconds": 20, "cache": False, "requires": ""},
+    "gate": {"fail_closed": True, "offline": "warn", "max_seconds": 20, "cache": False, "cache_max_mb": 50,
+             "requires": ""},
     "rules": {},
     "paths": {
         "ignore": ["**/node_modules/**", "**/vendor/**", "**/third_party/**", "dist/**", "build/**",
@@ -1059,9 +1060,13 @@ def validate_config(cfg: dict, problems: list) -> None:
     if not isinstance(requires, str) or (requires.strip() and parse_requires(requires) is None):
         problems.append('gate.requires must be a version range such as ">=0.4,<0.5" (release numbers only)')
         cfg["gate"]["requires"] = ""
-    if not isinstance(cfg["gate"].get("cache", False), bool):
-        problems.append("gate.cache must be true or false")
+    if not isinstance(cfg["gate"].get("cache", False), bool) and cfg["gate"].get("cache", False) != "audit":
+        problems.append('gate.cache must be true, false or "audit"')
         cfg["gate"]["cache"] = False
+    cap = cfg["gate"].get("cache_max_mb", 50)
+    if isinstance(cap, bool) or not isinstance(cap, (int, float)) or not 0 < cap <= 100000:
+        problems.append("gate.cache_max_mb must be a number of megabytes above 0 and at most 100000")
+        cfg["gate"]["cache_max_mb"] = 50
     if not isinstance(cfg["baseline"].get("apply_on_push", True), bool):
         problems.append("baseline.apply_on_push must be true or false")
         cfg["baseline"]["apply_on_push"] = True                   # not false: false restores the softer 0.6 behaviour
@@ -1295,6 +1300,7 @@ class Context:
         self._lex: dict = {}
         self._path_flags: dict = {}    # path -> (ignored, is_test): pure in the config, asked once per added line
         self.lang_notes: list = []     # "lang.fallback: ..." (shown with -v)
+        self.captures: list = []       # notes lists of the cached checks being computed (see add_lang_note)
         self.parse_failures: set = set()
         self.cache: dict = {}          # per-run memo shared by checkers
         self.baseline: set = set()     # (rule, path, fingerprint) accepted by .aigate/baseline.json
@@ -1329,9 +1335,20 @@ class Context:
             self._files = [p for p in out.split("\0") if p]
         return self._files
 
+    def add_lang_note(self, note) -> None:
+        """A "lang.fallback" note: kept once for the report, and handed to every cached check being computed so that its
+        cache entry can replay the note on a hit (also when another check already produced the same note)."""
+        if note not in self.lang_notes:
+            self.lang_notes.append(note)
+        for capture in self.captures:
+            if note not in capture:
+                capture.append(note)
+
     def py_tree(self, fc, which="new"):
-        """(tree, SyntaxError | None) for the new or old version of a Python file."""
-        key = (fc.path, which)
+        """(tree, SyntaxError | None) for the new or old version of a Python file. Memoised by the blob (new_spec or
+        old_spec), never by path: the old and the new text of one path are different texts."""
+        failure = (fc.path, which)
+        key = (fc.new_spec if which == "new" else fc.old_spec, which, bool(fc.symlink and which == "new"))
         if key not in self._asts:
             text = self.new_text(fc) if which == "new" else self.old_text(fc)
             tree = err = None
@@ -1343,7 +1360,7 @@ class Context:
                 except ValueError:
                     pass
                 except (RecursionError, MemoryError):
-                    self.parse_failures.add(key)     # transient: not a verdict the result cache may keep
+                    self.parse_failures.add(failure)     # transient: not a verdict the result cache may keep
             self._asts[key] = (tree, err)
         return self._asts[key]
 
@@ -1351,7 +1368,7 @@ class Context:
         """The Lexed view (code / string / comment per character) of the new or old version of a file in a language
         with a spec; None without a spec or text. If the lexer gives up the answer is None as well, a
         lang.fallback note is recorded, and the caller uses its line-based checks."""
-        key = (fc.path, which)
+        key = (fc.new_spec if which == "new" else fc.old_spec, which, bool(fc.symlink and which == "new"))
         if key not in self._lex:
             spec, text, lx = language_for(fc.path), None, None
             if spec is not None:
@@ -1360,15 +1377,15 @@ class Context:
                 try:
                     lx = lex_text(text, spec.lex)
                 except LexError as e:
-                    note = f"lang.fallback: {fc.path}: {e}; line-based checks used"
-                    if note not in self.lang_notes:
-                        self.lang_notes.append(note)
+                    if str(e) in LEX_TRANSIENT:           # out of time or stack: not a verdict the result cache may keep
+                        self.parse_failures.add((fc.path, which, "lex"))
+                    self.add_lang_note(f"lang.fallback: {fc.path}: {e}; line-based checks used")
             self._lex[key] = lx
         return self._lex[key]
 
     def py_lexed(self, fc, which="new"):
         """The Python lexed view (built on first use, shared by every check); see python_lex."""
-        key = (fc.path, which, "py")
+        key = (fc.new_spec if which == "new" else fc.old_spec, which, "py")
         got = self._lex.get(key)
         if got is None:
             got = self._lex[key] = PyLazy(self, fc, which)
@@ -1412,70 +1429,253 @@ class Context:
 
 # --------------------------------------------------------------------------- result cache
 
+# How far a rule's result depends on its own file. Only the checks of "file" rules (a pure function of one file's blobs, its
+# added and removed lines, its path and the configuration) are routed through the result cache, which remembers only that they
+# found nothing; no finding of any rule is ever stored. A test fails when a rule is added without a class here.
+RULE_CACHE_CLASS = {
+    **dict.fromkeys((
+        "secrets.hardcoded", "secrets.generic",
+        "suppress.security", "suppress.blanket", "suppress.type", "suppress.coverage", "suppress.lint", "suppress.type_cast",
+        "code.console_log", "code.todo", "code.placeholder", "code.stub", "code.swallowed_exception",
+        "code.generate_directive", "code.mutable_default", "code.bare_except", "code.debug_leftover", "code.unused_import",
+        "code.syntax_error",
+        "security.eval", "security.shell", "security.deserialization", "security.sql_injection",
+        "security.verification_disabled", "security.insecure_default", "security.weak_crypto", "security.xss",
+        "perf.nested_loops", "perf.quadratic_pattern", "perf.call_in_loop", "perf.exponential_recursion",
+        "size.function_length", "size.complexity"), "file"),
+    **dict.fromkeys(("secrets.env_file", "size.file_length"), "file-uncached"),   # per file, but not routed through the cache
+    **dict.fromkeys(("scope.forbidden_path", "scope.out_of_scope", "gate.config_changed",
+                     "tests.assertions_removed", "tests.skip_added", "tests.deleted", "tests.focused", "tests.trivial_assert",
+                     "tests.no_assertions", "tests.expected_changed", "tests.harness_tamper", "tests.config_changed",
+                     "tests.internals_touched"), "change"),                       # read other changes, provenance or the scope
+    **dict.fromkeys(("code.duplicate_block", "size.diff_budget"), "cross-file"),
+    **dict.fromkeys(("gate.baseline_changed", "gate.config_invalid", "gate.version_too_old", "gate.version_too_new",
+                     "gate.error"), "run"),
+    **dict.fromkeys((r for r in RULES if r.startswith("deps.")), "network"),
+    "secrets.env_not_ignored": "git",
+    **dict.fromkeys(("api.unknown_symbol", "api.bad_call", "api.broken_caller", "tests.missing_for_change",
+                     "review.claim_mismatch", "code.error_check_removed"), "review"),
+    **dict.fromkeys(("commands.failed", "commands.untrusted"), "commands"),
+}
+
+# The result cache stores clean verdicts only, never a finding, so nothing a check found about a file's text can reach a cache
+# file. What it does store besides "nothing found" is the lexer note a check produced (`lang.fallback: <path>: <parser
+# message>; ...`), replayed on a hit. A note is stored only when it holds no quote character and nothing that could carry a
+# secret: a long token with digits or symbols, a provider key in any spelling (as is, reversed, lower or upper case, base64
+# or hex), or anything the secrets checks flag.
+_WORD_SPLIT = re.compile(r"""[\s'"`()\[\]{},;:=<>|&]+""")
+_PLAIN_WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_.\-]*")
+_B64_RUN = re.compile(r"[A-Za-z0-9+/_\-]{16,}={0,2}")
+_HEX_RUN = re.compile(r"[0-9A-Fa-f]{24,}")
+
+
+def _spellings(text) -> set:
+    """`text` and what it decodes to when it holds base64 (standard or URL-safe, padded or not, at any alignment) or hex."""
+    out = {text}
+    if len(text) >= 16:
+        import base64
+        for run in _B64_RUN.findall(text):
+            plain = run.replace("-", "+").replace("_", "/").rstrip("=")
+            for skip in range(4):
+                part = plain[skip:]
+                part = part[:-1] if len(part) % 4 == 1 else part
+                try:
+                    out.add(base64.b64decode(part + "=" * (-len(part) % 4)).decode("latin-1"))
+                except ValueError:
+                    pass
+        for run in _HEX_RUN.findall(text):
+            for skip in (0, 1):
+                part = run[skip:]
+                out.add(bytes.fromhex(part[:len(part) // 2 * 2]).decode("latin-1"))
+    return out
+
+
+def _could_carry_secret(ctx, fc, text) -> bool:
+    text = text.replace(fc.path, " ")
+    if len(text) < 8:
+        return False
+    words = [w for w in _WORD_SPLIT.split(text) if len(w) >= 10]
+    for w in words:
+        if not (_PLAIN_WORD.fullmatch(w) and (not any(c.isdigit() for c in w) or "_" in w or "." in w)):
+            return True                                          # a long token with digits or symbols: a key or a password
+    try:
+        forms = _spellings(text) if any(len(w) >= 16 for w in words) else {text}
+        for form in forms:
+            for variant in {form, form.lower(), form.upper()}:
+                if provider_findings(ctx, fc, 1, variant, "", set()) or provider_findings(ctx, fc, 1, variant[::-1], "", set()):
+                    return True
+        probe = dataclasses.replace(fc, path="payload.txt", old_path=None, added={1: text}, removed=[], new_spec=None,
+                                    old_spec=None)
+        return bool(secret_findings(ctx, probe, 1, text))
+    except Exception:                                            # a guard that cannot decide says no
+        return True
+
+
+def _ci_env(env) -> bool:
+    """True on a CI runner (CI or GITHUB_ACTIONS set to something that is not false/0)."""
+    return any(str(env.get(v, "")).strip().lower() not in ("", "0", "false", "no") for v in ("CI", "GITHUB_ACTIONS"))
+
+
+def _inside(path, root) -> bool:
+    a, b = os.path.normcase(os.path.realpath(path)), os.path.normcase(os.path.realpath(root))
+    return a == b or a.startswith(b.rstrip(os.sep) + os.sep)
+
+
+def cache_decision(args, gate, full, agent, env, directory, repo_root) -> tuple:
+    """(use the result cache?, reason it is off when that is worth a note under -v). --no-cache is off, an agent is off (it
+    reads and writes nothing), --cache or `cache = true` is on, `cache = "audit"` is on for audits outside CI, and false (the
+    default) is off; a cache directory inside the repository is off whatever asked for it (the repository's own files could
+    plant it)."""
+    if getattr(args, "no_cache", False) or agent:
+        return False, None
+    cfg = gate.get("cache", False)
+    if getattr(args, "cache", False) or cfg is True:
+        on = True
+    else:
+        on = cfg == "audit" and full and not _ci_env(env)
+    if on and repo_root and directory and _inside(directory, repo_root):
+        return False, f"result cache off: the cache directory {directory} is inside the repository"
+    return on, None
+
+
+def _read_retry(path, mode="rb"):
+    """Read a file, retrying a sharing violation (Windows, a writer is replacing it) three times."""
+    for attempt in range(3):
+        try:
+            with open(path, mode) as fh:
+                return fh.read()
+        except PermissionError:
+            if attempt == 2 or os.name != "nt":
+                raise
+            time.sleep(0.01)
+
+
 class ResultCache:
     """Remembers which files the pure per-file checks found clean, keyed by everything those checks read.
 
-    Only checks that read nothing but one file's blobs, its added/removed lines, its path and the config are
-    cached (secrets line scan, suppressions, code lines, Python AST checks), and only a clean verdict is
-    stored: a file with findings is always checked again, so no finding text, key or secret ever reaches
-    the disk. The key covers both blob ids, a hash of the added/removed lines (git's diff settings can
-    change them), the path, the check, the tool version and source, RULES, the whole config and the Python
-    version. The file is JSON signed with HMAC-SHA256 under a random key kept next to it (both created
-    0600); a bad signature, a malformed entry, a file over 2 MB or any read error means the cache is
-    ignored, so tampering can only cause a re-check. It trusts the local user account: whoever can rewrite
-    the key file can rewrite the cache."""
+    Only checks that read nothing but one file's blobs, its added/removed lines, its path and the config are cached (the
+    secrets line heuristics, suppressions, code lines, language rules, Python AST checks), and only the verdict "found
+    nothing" is stored: a file with any finding is checked again every time and nothing a check found is ever written. The
+    key covers both blob ids, a hash of the added/removed lines (git's diff settings can change them), the path, the
+    check, the tool version and source, RULES, the whole config except the cache settings, the Python version, who is
+    checked and the flags that shape a run. Entries live in results-v3/<xx>.json, one shard per two key digits, each entry
+    signed with HMAC-SHA256 under a random key (results.key, both created 0600): a bad entry is dropped alone, a bad shard
+    counts as misses, so tampering can only cause a re-check. An AI agent never reads or writes the cache, and the
+    provider-key pass is never cached. It trusts the local user account: whoever can rewrite the key file can rewrite the
+    cache."""
 
-    VERSION = 2
+    VERSION = 3
     MAX_AGE = 14 * 86400
-    MAX_ENTRIES = 5000
-    MAX_BYTES = 2_000_000
+    MAX_SHARD_BYTES = 4_000_000
 
-    def __init__(self, directory=None, enabled=True):
-        self.entries: dict = {}
-        self.dirty = False
-        self.secret = None
-        self.path = self.key_path = None
+    def __init__(self, directory=None, enabled=True, max_mb=50):
+        self.dir, self.root, self._secret, self._wants_key = directory, None, None, False
+        self.cap = int(float(max_mb) * 1024 * 1024)
+        self.shards: dict = {}            # "ab" -> {key: [t, mac, payload]}, loaded on first use
+        self.dirty: set = set()           # shards with changes to write
+        self.dropped: dict = {}           # shard -> keys found bad (never merged back from disk)
+        self.touched: dict = {}           # path -> True while every cached check of the file hit
+        self.bad = self.bad_shards = 0
         self._salt = self._cfg = self._cfg_digest = None
         if not enabled or not directory:
             return
-        self.path = os.path.join(directory, f"results-v{self.VERSION}.json")
-        self.key_path = os.path.join(directory, "results.key")
-        try:
-            self.secret = self._load_secret(directory)
-        except OSError:
-            self.secret = None
-            return
-        try:
-            if os.path.getsize(self.path) > self.MAX_BYTES:
-                return
-            with open(self.path, encoding="utf-8") as fh:
-                doc = json.load(fh)
-            entries = doc["entries"]
-            if doc.get("v") != self.VERSION or not isinstance(entries, dict) or                     not _hmac_ok(self.secret, _canonical(entries), doc.get("mac")):
-                return
-            if all(isinstance(t, (int, float)) for t in entries.values()):
-                self.entries = entries
-        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, MemoryError):
-            return
+        self.root = os.path.join(directory, f"results-v{self.VERSION}")
+        self._wants_key = True
 
-    def _load_secret(self, directory):
-        try:
-            with open(self.key_path, "rb") as fh:
-                secret = fh.read()
-            if len(secret) == 32:
-                return secret
-        except FileNotFoundError:
-            pass
-        os.makedirs(directory, exist_ok=True)
-        secret = os.urandom(32)
-        _write_private(self.key_path, secret)
-        self.entries, self.dirty = {}, True           # a new key invalidates whatever was stored before
-        return secret
+    @property
+    def secret(self):
+        """The signing key, read (or created, 0600) on first use: a run that never touches the cache (an AI agent, a doctor
+        report, a repository with nothing to check) leaves no folder and no key behind."""
+        if self._secret is None and self._wants_key:
+            self._wants_key = False
+            try:
+                self._secret = _load_cache_secret(self.dir)
+            except OSError:
+                self._secret = None
+        return self._secret
 
     @property
     def enabled(self) -> bool:
         return self.secret is not None
 
+    # -- storage
+    def _shard(self, name) -> dict:
+        got = self.shards.get(name)
+        if got is None:
+            got = self.shards[name] = self._read_shard(name)
+        return got
+
+    def _read_shard(self, name, count=True) -> dict:
+        path = os.path.join(self.root, name + ".json")
+        try:
+            if os.path.getsize(path) > self.MAX_SHARD_BYTES:
+                raise ValueError("shard too large")
+            doc = json.loads(_read_retry(path).decode("utf-8"))
+            entries = doc["entries"]
+            if doc.get("v") != self.VERSION or not isinstance(entries, dict):
+                raise ValueError("bad shard")
+            return entries
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, MemoryError):
+            self.bad_shards += count                         # the merge in _save_shard reads it again: counted once
+            return {}
+
+    def _verified(self, key, entry):
+        """The payload of a stored entry when its signature holds, else None."""
+        try:
+            t, mac, payload = entry
+            if isinstance(t, bool) or not isinstance(t, (int, float)) or not isinstance(payload, list) or len(payload) != 2 \
+                    or payload[0] != [] or not isinstance(payload[1], list) \
+                    or not all(isinstance(n, str) for n in payload[1]) or not _hmac_ok(self.secret, _entry_bytes(key, payload), mac):
+                return None
+            return payload
+        except (TypeError, ValueError, AttributeError, RecursionError):
+            return None
+
+    def lookup(self, key):
+        """([], notes) of a good, fresh entry (an entry that holds a finding is not good), else None."""
+        if not self.enabled:
+            return None
+        name = key[:2]
+        shard = self._shard(name)
+        entry = shard.get(key)
+        if entry is None:
+            return None
+        payload = self._verified(key, entry)
+        now = time.time()
+        if payload is None or now - entry[0] > self.MAX_AGE:
+            if payload is None:
+                self.bad += 1
+            del shard[key]
+            self.dropped.setdefault(name, set()).add(key)
+            self.dirty.add(name)
+            return None
+        if now - entry[0] > 86400:                         # keep files that keep being checked
+            entry[0] = now
+            self.dirty.add(name)
+        return payload[0], payload[1]
+
+    def store(self, key, found, notes, path, fc=None, ctx=None) -> bool:
+        """Store the verdict "nothing found" and the lexer notes the check produced. A finding is never stored: with any
+        `found` nothing is written (counted in PROFILE["cache_refused"]). With the checked file (`fc`, `ctx`) a note that
+        could carry a secret or holds a quote character is not stored either, and nor is the entry (PROFILE["cache_unsafe"])."""
+        if not self.enabled:
+            return False
+        if found:
+            PROFILE["cache_refused"] += 1
+            return False
+        if fc is not None and any("'" in n or '"' in n or _could_carry_secret(ctx, fc, n) for n in notes):
+            PROFILE["cache_unsafe"] += 1
+            return False
+        payload = [[], list(notes)]
+        name = key[:2]
+        self._shard(name)[key] = [time.time(), _hmac(self.secret, _entry_bytes(key, payload)), payload]
+        self.dropped.get(name, set()).discard(key)
+        self.dirty.add(name)
+        return True
+
+    # -- keys
     def salt(self, ctx) -> str:
         """Digest of everything outside the file that the cached checks depend on (once per config)."""
         import hashlib
@@ -1485,43 +1685,176 @@ class ResultCache:
                     source = hashlib.sha256(fh.read()).hexdigest()
             except OSError:
                 source = "unknown"
-            self._salt = json.dumps([__version__, source, _RULE_ROWS, list(sys.version_info[:2])], default=str)
+            self._salt = json.dumps([__version__, source, _RULE_ROWS, list(sys.version_info[:3])], default=str)
         if self._cfg is not ctx.cfg:
-            text = self._salt + json.dumps(ctx.cfg.data, sort_keys=True, default=str)
+            data = dict(ctx.cfg.data)
+            data["gate"] = {k: v for k, v in data.get("gate", {}).items() if k not in ("cache", "cache_max_mb")}
+            text = self._salt + json.dumps(data, sort_keys=True, default=str)
             self._cfg, self._cfg_digest = ctx.cfg, hashlib.sha256(text.encode()).hexdigest()
         return self._cfg_digest
 
-    def run(self, check, ctx, fc, compute) -> list:
-        if not self.enabled or not fc.new_sha or set(fc.new_sha) == {"0"}:
-            return compute()
+    def key_for(self, check, ctx, fc) -> str:
+        """sha256 over everything the per-file checks read; the part shared by a file's checks is hashed once."""
         import hashlib
-        lines = hashlib.sha256(json.dumps([sorted(fc.added.items()), fc.removed]).encode()).hexdigest()
-        key = hashlib.sha256(json.dumps([check, fc.path, fc.old_path, fc.status, fc.new_mode, fc.new_sha,
-                                         fc.old_sha if fc.old_spec else None, lines, self.salt(ctx)]).encode()).hexdigest()
-        now = time.time()
-        if key in self.entries:
+        memo = ctx.cache.setdefault("result_key", {})
+        ident = (fc.path, fc.old_path, fc.new_sha, fc.old_sha, fc.status)
+        base = memo.get(ident)
+        if base is None:
+            lines = hashlib.sha256(json.dumps([sorted(fc.added.items()), fc.removed]).encode()).hexdigest()
+            base = memo[ident] = hashlib.sha256(json.dumps([
+                self.VERSION, fc.path, fc.old_path, fc.status, fc.new_mode, fc.new_sha, fc.old_sha if fc.old_spec else None,
+                lines, self.salt(ctx), ctx.provenance[0], bool(ctx.strict), bool(ctx.deep),
+                bool(getattr(ctx.registry, "offline", False)), bool(ctx.full)]).encode()).hexdigest()
+        return hashlib.sha256(f"{check}|{base}".encode()).hexdigest()
+
+    # -- use
+    def run(self, check, ctx, fc, compute, base=None) -> list:
+        """The findings of `compute()` for `fc`; a good entry says it found nothing, so a hit returns no findings. With `base`
+        (the findings that are always recomputed, e.g. the provider-key pass) a hit returns a copy of `base`."""
+        if ctx.agent or not fc.new_sha or set(fc.new_sha) == {"0"} or not self.enabled:     # an agent never even loads the key
+            return compute() if base is None else list(compute())
+        key = self.key_for(check, ctx, fc)
+        hit = self.lookup(key)
+        if hit is not None:
             PROFILE["cache_hits"] += 1
-            if now - self.entries[key] > 86400:            # keep files that keep being checked
-                self.entries[key], self.dirty = now, True
-            return []
-        failures = len(ctx.parse_failures)
-        found = compute()
-        if not found and len(ctx.parse_failures) == failures:   # a parser that ran out of memory/stack is no verdict
-            self.entries[key], self.dirty = now, True
+            self.touched.setdefault(fc.path, True)
+            for note in hit[1]:
+                ctx.add_lang_note(note)
+            return [] if base is None else list(base)
+        self.touched[fc.path] = False
+        capture = []
+        ctx.captures.append(capture)
+        try:
+            found = compute()
+        finally:
+            ctx.captures.pop()
+        self._maybe_store(key, check, ctx, fc, found, capture, base)
         return found
 
+    def _maybe_store(self, key, check, ctx, fc, found, notes, base) -> None:
+        if ctx.parse_failures and any(k[0] in (fc.path, fc.old_path) for k in ctx.parse_failures):
+            return                                         # a parser or lexer that gave up is no verdict
+        if not found:                                      # only "nothing at all" is stored, never a finding
+            self.store(key, [], notes, fc.path, fc=fc, ctx=ctx)
+
+    def from_cache(self) -> int:
+        """Files whose every cached check came from the cache."""
+        return sum(1 for ok in self.touched.values() if ok)
+
     def save(self) -> None:
-        if not self.enabled or not self.dirty:
+        if os.environ.get("AIGATE_PROFILE") == "1":
+            misses = sorted(p for p, ok in self.touched.items() if not ok)
+            if misses:
+                PROFILE["cache_miss_paths"] = misses
+        if not self.dirty or not self.enabled:
             return
-        now = time.time()
-        fresh = sorted(((k, t) for k, t in self.entries.items() if now - t < self.MAX_AGE),
-                       key=lambda kv: kv[1])[-self.MAX_ENTRIES:]
-        entries = dict(fresh)
-        doc = {"v": self.VERSION, "mac": _hmac(self.secret, _canonical(entries)), "entries": entries}
         try:
-            _write_private(self.path, json.dumps(doc).encode("utf-8"))
+            os.makedirs(self.root, exist_ok=True)
+            now = time.time()
+            for name in sorted(self.dirty):
+                self._save_shard(name, now)
+            self._tidy(now)
         except OSError:
             pass
+        self.dirty.clear()
+
+    def _save_shard(self, name, now) -> None:
+        mine = self.shards.get(name, {})
+        gone = self.dropped.get(name, set())
+        merged = {k: v for k, v in self._read_shard(name, count=False).items() if k not in gone}      # what others wrote meanwhile
+        for k, v in mine.items():
+            if k not in merged or (isinstance(v, list) and isinstance(merged[k], list) and v[0] >= merged[k][0]):
+                merged[k] = v
+        merged = {k: v for k, v in merged.items() if isinstance(v, list) and v and isinstance(v[0], (int, float))
+                  and now - v[0] < self.MAX_AGE}
+        limit = min(max(4096, self.cap // 64), self.MAX_SHARD_BYTES)            # a shard bigger than the read limit is ignored
+        data = json.dumps({"v": self.VERSION, "entries": merged}, separators=(",", ":"))
+        if len(data) > limit:                                          # one shard may not take more than its share
+            for k in sorted(merged, key=lambda k: (merged[k][0], k)):
+                del merged[k]
+                data = json.dumps({"v": self.VERSION, "entries": merged}, separators=(",", ":"))
+                if len(data) <= limit:
+                    break
+        self.shards[name] = merged
+        self._replace(os.path.join(self.root, name + ".json"), data.encode("utf-8"))
+
+    @staticmethod
+    def _replace(path, data) -> None:
+        for attempt in range(3):
+            try:
+                _write_private(path, data)
+                return
+            except PermissionError:                                    # Windows: a reader holds it open; a lost race is a recompute
+                if attempt == 2:
+                    return
+                time.sleep(0.01)
+
+    def _tidy(self, now) -> None:
+        """Remove stale temp files and the v2 file, then evict the oldest entries when the shards are over the cap."""
+        sizes = {}
+        for entry in os.scandir(self.root):
+            if entry.name.endswith(".tmp"):
+                try:
+                    if now - entry.stat().st_mtime > 3600:
+                        os.remove(entry.path)
+                except OSError:
+                    pass
+            elif entry.name.endswith(".json"):
+                try:
+                    sizes[entry.name[:-5]] = entry.stat().st_size
+                except OSError:
+                    pass
+        try:
+            os.remove(os.path.join(self.dir, "results-v2.json"))
+        except OSError:
+            pass
+        if sum(sizes.values()) <= self.cap:
+            return
+        everything = []                                                # (t, key, shard): oldest first
+        for name in sizes:
+            for k, v in self._shard(name).items():
+                if isinstance(v, list) and v and isinstance(v[0], (int, float)):
+                    everything.append((v[0], k, name))
+        everything.sort()
+        total, target = sum(sizes.values()), int(self.cap * 0.9)
+        touched = set()
+        for t, k, name in everything:
+            if total <= target:
+                break
+            total -= len(json.dumps(self.shards[name][k], separators=(",", ":"))) + len(k) + 4
+            del self.shards[name][k]
+            touched.add(name)
+        for name in touched:
+            data = json.dumps({"v": self.VERSION, "entries": self.shards[name]}, separators=(",", ":"))
+            self._replace(os.path.join(self.root, name + ".json"), data.encode("utf-8"))
+
+    def stats(self) -> tuple:
+        """(entries, bytes) on disk, read without verifying signatures (for doctor)."""
+        entries = size = 0
+        if self.root and os.path.isdir(self.root):
+            for entry in os.scandir(self.root):
+                if entry.name.endswith(".json"):
+                    try:
+                        size += entry.stat().st_size
+                        entries += len(self._read_shard(entry.name[:-5]))
+                    except OSError:
+                        pass
+        return entries, size
+
+    def note(self):
+        """One line for -v when entries or shards were ignored, else None."""
+        if not (self.bad or self.bad_shards):
+            return None
+        parts = []
+        if self.bad:
+            parts.append(f"{self.bad} entr{'y' if self.bad == 1 else 'ies'} ignored (the signature or format did not match)")
+        if self.bad_shards:
+            parts.append(f"{self.bad_shards} unreadable file{'' if self.bad_shards == 1 else 's'} ignored")
+        return "result cache: " + "; ".join(parts) + "; those files were checked again"
+
+
+def _entry_bytes(key, payload) -> bytes:
+    return key.encode("ascii", "replace") + _canonical(payload)
 
 
 def _write_private(path, data: bytes) -> None:
@@ -1552,6 +1885,31 @@ def _hmac(secret, data) -> str:
 def _hmac_ok(secret, data, mac) -> bool:
     import hmac
     return isinstance(mac, str) and hmac.compare_digest(_hmac(secret, data), mac)
+
+
+def _load_cache_secret(directory):
+    """The HMAC key shared by the result cache and the symbol index (results.key, 32 random bytes, 0600). Created with
+    O_EXCL so two first runs cannot each keep a different key; whoever loses re-reads the winner's."""
+    key_path = os.path.join(directory, "results.key")
+    for attempt in range(4):
+        try:
+            secret = _read_retry(key_path)
+            if len(secret) == 32:
+                return secret
+            time.sleep(0.01)                                       # perhaps another run is still writing it
+        except FileNotFoundError:
+            os.makedirs(directory, exist_ok=True)
+            try:
+                fd = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
+            except FileExistsError:
+                time.sleep(0.01)
+                continue
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(os.urandom(32))
+    os.makedirs(directory, exist_ok=True)
+    secret = os.urandom(32)
+    _write_private(key_path, secret)                               # a damaged key file is replaced
+    return secret
 
 
 # --------------------------------------------------------------------------- registry lookups
@@ -1949,6 +2307,7 @@ class Registry:
 
 CODE, STR, COM = 0, 1, 2
 LEX_SECONDS = 2.0          # per file; a slower lex is abandoned (fallback)
+LEX_TRANSIENT = ("timeout", "structure analysis too slow", "recursion")     # depend on the machine's speed or stack
 LEX_DEPTH = 40             # nested interpolations / block comments
 
 
@@ -2837,9 +3196,9 @@ def _lang_file(ctx, fc, spec) -> list:
         try:
             out += _structure_findings(ctx, fc, spec, lx)
         except LexError as e:                       # too large or too slow: skip the structure rules for this file
-            note = f"lang.fallback: {fc.path}: {e}; size and loop checks skipped"
-            if note not in ctx.lang_notes:
-                ctx.lang_notes.append(note)
+            if str(e) in LEX_TRANSIENT:
+                ctx.parse_failures.add((fc.path, "timeout"))
+            ctx.add_lang_note(f"lang.fallback: {fc.path}: {e}; size and loop checks skipped")
     return out
 
 
@@ -3250,7 +3609,19 @@ def check_secrets(ctx, changes=None, where="") -> list:
     for fc in changes if changes is not None else ctx.changes:
         if fc.deleted or fc.binary or fc.symlink or not fc.added:
             continue
-        out += ctx.results.run("secrets" + where, ctx, fc, lambda fc=fc: _secrets_file(ctx, fc, where))
+        # the provider-key and private-key patterns are always run (a forged "clean" entry cannot hide a key); the cache only
+        # remembers that the rest of the secrets checks (names and values, passphrases, folded and encoded keys) found nothing
+        provider = _provider_pass(ctx, fc, where)
+        found = ctx.results.run("secrets" + where, ctx, fc, lambda fc=fc: _secrets_file(ctx, fc, where), base=provider)
+        out += found
+    return out
+
+
+def _provider_pass(ctx, fc, where) -> list:
+    """The provider-key findings of a file, in the order _secrets_file reports them."""
+    out = []
+    for line_no, text in fc.added.items():
+        out.extend(provider_findings(ctx, fc, line_no, text, where, seen=set()))
     return out
 
 
@@ -4226,8 +4597,7 @@ def _encoded_key_findings(ctx, fc, where, have) -> list:
     if skipped:                                                   # counted with the other notes, visible with -v
         note = (f"decode.skipped: {fc.path}: {len(skipped)} encoded literal{'s' if len(skipped) != 1 else ''} "
                 f"over {ENCODED_LITERAL_MAX} characters not decoded")
-        if note not in ctx.lang_notes:
-            ctx.lang_notes.append(note)
+        ctx.add_lang_note(note)
         ctx.parse_failures.add((fc.path, "decode"))               # no verdict the result cache may keep: the note must come back
     import types
     shadow, out = types.SimpleNamespace(path=fc.path, added={}), []   # the decoded text is not a line of the file
@@ -7255,6 +7625,7 @@ class Result:
     extra: dict = dataclasses.field(default_factory=dict)      # review: what the reviewer collected (see check_review)
     fixable: int = 0                                           # findings `aigate-lite fix` can change (text report only)
     baseline_pending: bool = False                             # .aigate/baseline.json is on disk but not where the gate reads it
+    from_cache: int = 0                                        # files whose cached checks all came from the result cache (text report only)
 
 
 def _baseline_accepts(ctx, f, baseline, granted) -> bool:
@@ -7458,8 +7829,9 @@ def _summary(res: Result, active, allowed, baselined, stage, sym, s) -> str:
     mark = sym[{"pass": "pass", "warn": "warnmark", "fix": "fixmark", "block": "blockmark"}[res.verdict]]
     tail = " (risk score escalated it)" if res.escalated else ""
     stopped = f" {sym['dash']} {stage} stopped" if res.verdict in ("fix", "block") and stage != "scan" else ""
+    cached = f" ({res.from_cache} file{'s' if res.from_cache != 1 else ''} from cache)" if res.from_cache else ""
     return (f"{s(res.verdict)}{mark}{s('reset')}{tail} {dot} risk {res.risk:g}/100{f' {dot} ' + tally if tally else ''}"
-            f" {dot} {res.stats['seconds']:.1f}s{stopped}")
+            f" {dot} {res.stats['seconds']:.1f}s{cached}{stopped}")
 
 
 AGENT_ASK = "stop and ask the human: a person must add the allow entry"
@@ -8174,22 +8546,6 @@ def js_symbols(text: str, path="x.ts"):
     return {"k": "js", "names": names, "default": default, "dyn": dyn, "cjs": cjs}
 
 
-def _load_cache_secret(directory):
-    """The HMAC key shared with ResultCache (results.key, 32 random bytes, 0600); created when missing."""
-    key_path = os.path.join(directory, "results.key")
-    try:
-        with open(key_path, "rb") as fh:
-            secret = fh.read()
-        if len(secret) == 32:
-            return secret
-    except FileNotFoundError:
-        pass
-    os.makedirs(directory, exist_ok=True)
-    secret = os.urandom(32)
-    _write_private(key_path, secret)
-    return secret
-
-
 class SymbolIndex:
     """Symbol entries keyed by git blob id, so an unchanged file is never parsed twice (incremental by blob hash, and
     shared by every HEAD that contains the blob). Stored next to the result cache as symbols-v1.json, signed with the
@@ -8290,8 +8646,11 @@ class SymbolIndex:
 
 def symbol_index(ctx) -> SymbolIndex:
     if "symbols" not in ctx.cache:
-        enabled = not getattr(ctx, "no_cache", False)
-        ctx.cache["symbols"] = SymbolIndex(ctx, default_cache_dir() if enabled else None, enabled)
+        directory = os.path.abspath(default_cache_dir())
+        # an AI agent's run neither reads nor writes the index (it is signed with the user's key, which the agent can read),
+        # and a cache directory inside the repository is not used
+        enabled = not getattr(ctx, "no_cache", False) and not ctx.agent and not _inside(directory, ctx.repo.root)
+        ctx.cache["symbols"] = SymbolIndex(ctx, directory if enabled else None, enabled)
     return ctx.cache["symbols"]
 
 
@@ -9979,8 +10338,11 @@ def run_check(args, env, collect=False):
     registry = Registry(offline=args.offline or env.get("AIGATE_OFFLINE") == "1",
                         budget=float(pre["gate"].get("max_seconds", 20)), use_cache=not args.no_cache,
                         fixture=env.get("AIGATE_REGISTRY_FIXTURE"))
-    results = ResultCache(default_cache_dir(),
-                          enabled=(args.cache or pre["gate"].get("cache") is True) and not args.no_cache)
+    cache_dir = os.path.abspath(default_cache_dir())
+    use_cache, cache_off_note = cache_decision(args, pre["gate"], full, quick[0] == "agent", env, cache_dir, repo.root)
+    results = ResultCache(cache_dir, enabled=use_cache, max_mb=pre["gate"].get("cache_max_mb", 50))
+    if cache_off_note and args.verbose:
+        print(f"aigate-lite: {cache_off_note}", file=sys.stderr)
     findings, notes, stats, label = [], [], Counter(), runs[0][0] if len(runs) == 1 else f"push ({len(runs)} refs)"
     provenance, cfg = quick, pre
     baseline_pending = False
@@ -10100,6 +10462,8 @@ def run_check(args, env, collect=False):
             notes.append("merge commit: incoming changes from the merged branch are checked too")
     registry.save()
     results.save()
+    if args.verbose and results.note():
+        print(f"aigate-lite: {results.note()}", file=sys.stderr)      # stderr only: the report is the same with and without the cache
     notes += registry_notes(registry)
     if baseline_pending:
         notes.append(BASELINE_PENDING)
@@ -10127,7 +10491,8 @@ def run_check(args, env, collect=False):
     stats["seconds"] = round(time.monotonic() - started, 2)
     res = Result(findings, verdict, escalated, risk, provenance, label,
                  {"files": stats["files"], "added": stats["added"], "removed": stats["removed"],
-                  "seconds": stats["seconds"]}, cfg.origin, notes, baseline_pending=baseline_pending)
+                  "seconds": stats["seconds"]}, cfg.origin, notes, baseline_pending=baseline_pending,
+                 from_cache=0 if any_agent else results.from_cache())
     if getattr(args, "deep", False):
         res.extra["review"] = final_ctx.cache.get("review")
         if full:
@@ -11896,30 +12261,46 @@ def _doctor_commands(repo, cfg):
                   "review them, then run: aigate-lite trust")
 
 
-def _doctor_cache(cfg):
-    path = default_cache_dir()
-    state = "result cache on" if cfg["gate"].get("cache") is True else "result cache off (enable: --cache)"
-    try:
-        os.makedirs(path, exist_ok=True)
-        probe = os.path.join(path, f".doctor-{os.getpid()}")
-        with open(probe, "w") as fh:
-            fh.write("")
-        os.remove(probe)
+def _doctor_cache(cfg, repo=None, env=None):
+    path = os.path.abspath(default_cache_dir())
+    env = os.environ if env is None else env
+    mode = cfg["gate"].get("cache", False)
+    if repo is not None and _inside(path, repo.root):
+        state = "result cache off: the cache directory is inside the repository"
+    elif mode is True:
+        state = "result cache on for audit and check"
+    elif mode == "audit":
+        state = "result cache off in CI (enable: --cache or [gate] cache = true)" if _ci_env(env) else "result cache on for audit"
+    else:
+        state = 'result cache off (enable: [gate] cache = "audit" for audits, or --cache on a check)'
+    try:                                                       # doctor creates no cache folder, key or entry
+        if os.path.isdir(path):
+            probe = os.path.join(path, f".doctor-{os.getpid()}")
+            with open(probe, "w") as fh:
+                fh.write("")
+            os.remove(probe)
+        else:                                                  # the folder is made by the first run that stores a result
+            nearest = path
+            while not os.path.exists(nearest) and os.path.dirname(nearest) != nearest:
+                nearest = os.path.dirname(nearest)
+            if not os.access(nearest, os.W_OK):
+                raise PermissionError(13, "permission denied")
     except OSError as e:
         return _check("cache", "warn", f"{state}; cache dir {path} is not writable ({e.strerror})",
                       "set AIGATE_CACHE_DIR to a writable directory")
-    size, loose = 0, []
-    for name in os.listdir(path):
-        full = os.path.join(path, name)
-        if os.path.isfile(full):
-            size += os.path.getsize(full)
+    entries, size = ResultCache(path, max_mb=cfg["gate"].get("cache_max_mb", 50)).stats()
+    loose = []
+    for base, _dirs, names in os.walk(path):
+        for name in names:
+            full = os.path.join(base, name)
             if os.name != "nt" and name.endswith((".json", ".key")) and os.stat(full).st_mode & 0o077:
-                loose.append(name)
-    detail = f"{state}; {path} ({size // 1024} KB)"
+                loose.append(os.path.relpath(full, path))
+    detail = f"{state}; {entries} entries, {size / 1048576:.1f} MB; {path}"
     if loose:
-        return _check("cache", "warn", f"{detail}; readable by others: {', '.join(loose)}",
-                      f"run: chmod 600 {path}/*.json {path}/*.key")
-    return _check("cache", "ok", detail)
+        return _check("cache", "warn", f"{detail}; readable by others: {', '.join(loose[:5])}",
+                      f"run: chmod -R go-rwx {path}")
+    return _check("cache", "ok", detail,
+                  "file permissions are not checked on Windows (the folder's access list applies)" if os.name == "nt" else "")
 
 
 def _redact_proxy(value: str) -> str:
@@ -12049,7 +12430,8 @@ def doctor_report(env, offline=False, fetch=None) -> list:
             checks.append(_check("repo", "ok", repo.root))
         cfg = load_config(repo, "worktree")
         checks += [_doctor_hooks(repo, hooks_dir), _doctor_hook_manager(repo), _doctor_version(repo),
-                   _doctor_install(repo, cfg, hooks_dir), _doctor_config(cfg), _doctor_commands(repo, cfg), _doctor_cache(cfg), _doctor_baseline(repo)]
+                   _doctor_install(repo, cfg, hooks_dir), _doctor_config(cfg), _doctor_commands(repo, cfg), _doctor_cache(cfg, repo, env),
+                   _doctor_baseline(repo)]
         scope = load_scope(repo)
         checks.append(_check("scope", "ok", "task scope: " + ", ".join(scope) if scope else
                              "no task scope set (every path is in scope)"))
@@ -12144,7 +12526,7 @@ def build_parser():
     c.add_argument("--json", dest="format", action="store_const", const="json", help="same as --format json")
     c.add_argument("--offline", action="store_true", help="skip registry lookups")
     c.add_argument("--cache", action="store_true",
-                   help="use the result cache (remembers files found clean; off unless [gate] cache = true)")
+                   help="use the result cache (remembers files found clean; off unless [gate] cache = true, or \"audit\" for an audit)")
     c.add_argument("--no-cache", action="store_true", help="ignore the local lookup and result caches")
     c.add_argument("--no-commands", action="store_true", help="skip [[commands]] from the config")
     c.add_argument("--config", help="use this config file instead of .aigate/lite.toml")

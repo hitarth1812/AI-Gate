@@ -22,6 +22,11 @@ adds the gate uses its own copy, with a warning), writes annotations with `--for
 job where code scanning is not enabled). `--no-commands` keeps `[[commands]]` from the pull request from
 running in CI. The gate runs twice (annotations, then SARIF); only the first run decides the result.
 
+The result cache is off by default, and `[gate] cache = "audit"` does nothing when `CI` or `GITHUB_ACTIONS` is set. Do not
+restore the tool's cache folder between jobs: a gate you rely on is run from a fresh runner, not from entries an earlier job or
+a pull request could have left (`--no-cache` makes sure). The evaluation job in this repository compares every training case
+with the cache off and on (`python eval/run.py --cache-compare`).
+
 **GitLab CI** — `examples/gitlab-ci.yml` runs on merge-request pipelines and keeps `aigate.sarif` as an
 artifact. Make it blocking with Settings → Merge requests → **Pipelines must succeed**, and run fork
 merge-request pipelines in the parent project (otherwise a fork is checked against its own copy).
