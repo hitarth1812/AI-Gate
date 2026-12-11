@@ -124,7 +124,7 @@ def test_review_markdown_ends_with_a_reviewed_by_line(repo):
 
 CHECK_KEYS = {"tool": str, "version": str, "schema": int, "schema_version": int, "label": str, "tool_info": dict, "provenance": dict,
               "config": str, "verdict": str, "escalated": bool, "risk": (int, float), "exit_code": int, "stats": dict,
-              "notes": list, "findings": list}
+              "notes": list, "not_scanned": list, "findings": list}
 FINDING_KEYS = {"rule": str, "action": str, "severity": str, "confidence": float, "path": str, "line": (int, type(None)),
                 "message": str, "hint": str, "fingerprint": str, "legacy_fingerprint": str, "sensitive_path": bool,
                 "allowed": (str, type(None))}

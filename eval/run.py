@@ -259,6 +259,9 @@ def clean_checkout(case: Case, cache: Path):
 
 # ---------------------------------------------------------------------------------------------------- running the CLI
 
+PROFILE_CHECKS = False             # --slowest: the tool also reports the time of each per-file check (off in every other run)
+
+
 def run_env(who: str, tmp: Path) -> dict:
     env = {k: v for k, v in os.environ.items() if k not in STRIP and not k.startswith("AIGATE_")}
     env.update({"AIGATE_REGISTRY_FIXTURE": str(FIXTURE), "AIGATE_NOW": NOW, "AIGATE_CACHE_DIR": str(tmp / "cache"),
@@ -266,6 +269,8 @@ def run_env(who: str, tmp: Path) -> dict:
                 "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"})
     if who == "agent":
         env["CLAUDECODE"] = "1"
+    if PROFILE_CHECKS:
+        env["AIGATE_PROFILE_CHECKS"] = "1"
     return env
 
 
@@ -286,6 +291,11 @@ def gate(script: Path, cwd: Path, env: dict, args: list, timeout=300, input=None
         if line.startswith("aigate-profile: "):
             try:
                 res["profile"] = json.loads(line[len("aigate-profile: "):])
+            except ValueError:
+                pass
+        elif line.startswith("aigate-slowest: "):            # [[seconds, check, path], ...] (only with AIGATE_PROFILE_CHECKS=1)
+            try:
+                res["slowest"] = json.loads(line[len("aigate-slowest: "):])
             except ValueError:
                 pass
     if "Traceback (most recent call last)" in err or "Traceback (most recent call last)" in out:
@@ -459,6 +469,20 @@ def agent_softer(case: Case, person: dict, agent: dict) -> list:
     return out
 
 
+def slowest_lines(cases, results, n=10) -> list:
+    """The n slowest (check, file) pairs over the training cases, slowest first. A check is one group of per-file rules (see
+    FILE_STAGES in aigate_lite.py). A held-out case is never named: only training cases are looked at."""
+    rows = []
+    for c in cases:
+        if c.holdout:
+            continue
+        for who in ("person", "agent"):
+            for seconds, check, path in (results.get((c.id, who)) or {}).get("slowest", []):
+                rows.append((seconds, check, path, c.id, who))
+    rows.sort(key=lambda r: (-r[0], r[1:]))
+    return [f"{round(seconds, 3):g}s  {check:<12} {path}  ({case}, {who})" for seconds, check, path, case, who in rows[:n]]
+
+
 def pct(values, q):
     values = sorted(values)
     return round(values[min(len(values) - 1, int(len(values) * q))], 1) if values else 0.0
@@ -580,9 +604,13 @@ def main(argv=None):
     ap.add_argument("--no-write", action="store_true", help="do not write eval/scoreboard.json")
     ap.add_argument("--failures", action="store_true", help="list every failing key of the training set")
     ap.add_argument("--perf", action="store_true", help="with --check: also fail when p95 runtime is >25%% over the ratchet")
+    ap.add_argument("--slowest", action="store_true", help="also print the 10 slowest (check, file) pairs of the training cases "
+                    "(the tool times each per-file check only for this run; used by the nightly workflow)")
     ap.add_argument("--cache-compare", action="store_true", help="run every training case with the result cache off, then on twice, "
                     "and fail on any difference in the output or the scoreboard (the held-out set is not used)")
     args = ap.parse_args(argv)
+    global PROFILE_CHECKS
+    PROFILE_CHECKS = bool(args.slowest)
     for stream in (sys.stdout, sys.stderr):                  # a finding message may hold characters a legacy console cannot print
         try:
             stream.reconfigure(errors="replace")
@@ -630,6 +658,9 @@ def main(argv=None):
         SCOREBOARD.write_text(json.dumps(board, indent=1, sort_keys=True) + "\n", encoding="utf-8")
         HOLDOUT_DETAIL.write_text(json.dumps(s_hold["failing"], indent=1) + "\n", encoding="utf-8")
     print_summary(board, s_train, s_hold, held)
+    if args.slowest:
+        print("slowest 10 (check, file) pairs, training cases:")
+        print("\n".join("  " + ln for ln in slowest_lines(cases, results, 10)) or "  (none)")
     if args.failures:
         print("\n".join(s_train["failing"]))
     ratchet = json.loads(RATCHET.read_text(encoding="utf-8")) if RATCHET.is_file() else None

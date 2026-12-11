@@ -6,6 +6,7 @@ version = 1
 fail_closed = true        # if a check crashes, stop the commit instead of passing it
 offline = "warn"          # registry unreachable: warn | block | skip
 max_seconds = 20          # time budget for registry lookups
+# file_time_limit = 20    # off by default; seconds the per-file rules may take for one file (0 = no limit; a timed-out file is listed, not scanned further; an AI agent cannot change it)
 cache = false             # remember files the per-file checks found clean (same as --cache); off by default
 # requires = ">=0.4,<0.5" # the aigate-lite versions this team uses: older blocks with an upgrade command, newer warns.
 #                         # Release numbers only (>=, <=, >, <, ==, !=, ~=). An AI agent's commit is judged by the HEAD copy.

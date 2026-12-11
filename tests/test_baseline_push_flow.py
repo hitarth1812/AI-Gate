@@ -250,6 +250,8 @@ def agent_output(repo, script, fmt, scenario):
     if fmt == "json":
         doc = json.loads(text)
         doc["stats"].pop("seconds")
+        if "not_scanned" in doc:                   # a key 0.6.1 does not have: it must be there, and empty for this change
+            assert doc.pop("not_scanned") == []
         text = json.dumps(doc, indent=1, sort_keys=True)
     return proc.returncode, normal(text, aigate.__version__)
 

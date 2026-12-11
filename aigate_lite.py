@@ -80,12 +80,19 @@ VERSION_LINE = f"aigate-lite {__version__} · by {__author__} · {__license__} �
 ATTRIBUTION_NOTICE = ("SPDX-License-Identifier: Apache-2.0", "Copyright (c) 2026 Hitarth Khatiwala")
 
 MAX_BYTES = 1_000_000            # files larger than this skip content checks
+FILE_TIME_LIMIT = 0.0            # default of [gate] file_time_limit: seconds the per-file rules (not the secrets checks) may take for
+                                 # one file; 0 = off, which it is unless the config sets it (a timed-out stage reports nothing for the file)
+HOOK_FILE_TIME_LIMIT = FILE_TIME_LIMIT     # the same in a hook run: one value, set in the config, applies everywhere
+MAX_TIME_LIMIT = 86400           # the largest file_time_limit that is accepted
+KEY_SCAN_CAP = 30.0              # seconds the secrets checks of one file may take (provider pass and all); file_time_limit = 0 does not remove it
+LONG_LINE = 4000                 # a line over this many characters is read by the provider-key patterns only
 ACTION_RANK = {"off": 0, "pass": 1, "warn": 2, "fix": 3, "block": 4}
 WEIGHTS = {"critical": 40, "high": 20, "medium": 8, "low": 2}
 BLOCK_AT = 60                    # risk score that escalates a Fix verdict to Block
 FIXED_RULES = {"commands.untrusted"}   # [rules] overrides cannot change these (a repo config must not hide or
                                        # weaponise the notice that its own commands are unapproved)
 PROFILE = Counter(git_calls=0, blobs_read=0)   # AIGATE_PROFILE=1 prints these to stderr on exit
+SLOWEST: list = []                             # (seconds, check, path) of every per-file check; AIGATE_PROFILE_CHECKS=1 prints the 10 slowest
 
 
 # --------------------------------------------------------------------------- rules
@@ -236,6 +243,8 @@ _RULE_ROWS = [
     ("commands.failed", "fix", "high", 1.0, "Configured command failed", "See the command output above."),
     ("commands.untrusted", "warn", "low", 1.0, "Configured commands not approved yet, so they did not run",
      "Review the [[commands]] in .aigate/lite.toml, then run `aigate-lite trust`."),
+    ("gate.not_scanned", "fix", "medium", 1.0, "File was not fully scanned (time limit, size, long line or encoding)",
+     "Exclude generated files with [paths] ignore; if [gate] file_time_limit is set, raise it (0 turns it off)."),
     ("gate.config_invalid", "warn", "low", 1.0, "Problem in .aigate/lite.toml", "Fix the entry named in the message."),
     ("gate.version_too_old", "block", "high", 1.0, "aigate-lite is older than this repository requires",
      "Upgrade aigate-lite (pipx upgrade aigate-lite, uv tool upgrade aigate-lite or pip install -U aigate-lite), or ask "
@@ -812,7 +821,7 @@ def is_lockfile(path: str) -> bool:
 
 DEFAULT_CONFIG = {
     "gate": {"fail_closed": True, "offline": "warn", "max_seconds": 20, "cache": False, "cache_max_mb": 50,
-             "requires": ""},
+             "requires": "", "file_time_limit": None},        # None: off (see file_time_limit())
     "rules": {},
     "paths": {
         "ignore": ["**/node_modules/**", "**/vendor/**", "**/third_party/**", "dist/**", "build/**",
@@ -1067,6 +1076,11 @@ def validate_config(cfg: dict, problems: list) -> None:
     if isinstance(cap, bool) or not isinstance(cap, (int, float)) or not 0 < cap <= 100000:
         problems.append("gate.cache_max_mb must be a number of megabytes above 0 and at most 100000")
         cfg["gate"]["cache_max_mb"] = 50
+    limit = cfg["gate"].get("file_time_limit")
+    if limit is not None and not valid_time_limit(limit):
+        problems.append(f"gate.file_time_limit must be a number of seconds from 0 to {MAX_TIME_LIMIT:g} (0 turns the limit off); "
+                        "the default applies")
+        cfg["gate"]["file_time_limit"] = None
     if not isinstance(cfg["baseline"].get("apply_on_push", True), bool):
         problems.append("baseline.apply_on_push must be true or false")
         cfg["baseline"]["apply_on_push"] = True                   # not false: false restores the softer 0.6 behaviour
@@ -1281,9 +1295,212 @@ def _removed_keys(ctx, path) -> Counter:
     return memo[path]
 
 
+# --------------------------------------------------------------------------- resource limits
+
+# Everything that is not fully scanned is counted in one list (Context.not_scanned_list): binary, oversize, a long line,
+# not UTF-8, timed out. The reasons are stable strings (docs/CONTRACT.md). Only the last four have text a rule could read, so only
+# they get a `gate.not_scanned` finding: a person's WARN, an AI agent's FIX (a change must not pass unscanned).
+NOT_SCANNED_REASONS = {
+    "timed_out": "time limit reached",
+    "binary": "binary file",
+    "oversize": f"larger than {MAX_BYTES // 1000} KB",
+    "undecodable": "not valid UTF-8",
+    "long_line": f"a line over {LONG_LINE} characters",
+}
+
+# The per-file rules run as stages, in this order, each for every changed file (the "secrets" stage first). A stage that
+# runs out of time takes the rest of that file's stages with it. The table names the rules a stage can report, so the
+# message can say how many rules did not run; a test keeps it complete.
+FILE_STAGES = (
+    ("secrets", ("secrets.generic",)),
+    ("suppressions", ("suppress.security", "suppress.blanket", "suppress.type", "suppress.coverage", "suppress.lint",
+                      "suppress.type_cast")),
+    ("code_lines", ("code.placeholder", "code.todo", "code.console_log", "code.debug_leftover", "code.swallowed_exception",
+                    "security.weak_crypto", "security.verification_disabled", "security.eval", "security.shell",
+                    "security.sql_injection", "security.insecure_default", "security.xss")),
+    ("lang", ("code.generate_directive", "code.placeholder", "code.swallowed_exception", "security.shell",
+              "security.sql_injection", "security.weak_crypto", "size.function_length", "size.complexity",
+              "perf.nested_loops")),
+    ("python", ("code.syntax_error", "code.placeholder", "code.stub", "code.swallowed_exception", "code.mutable_default",
+                "code.bare_except", "code.unused_import", "code.debug_leftover", "security.eval", "security.shell",
+                "security.deserialization", "security.sql_injection", "security.verification_disabled",
+                "security.insecure_default", "security.xss", "perf.call_in_loop", "perf.exponential_recursion",
+                "perf.nested_loops", "perf.quadratic_pattern", "size.complexity", "size.function_length")),
+)
+_STAGE_RULES = dict(FILE_STAGES)
+
+
+class FileTimeout(BaseException):
+    """The running file's time is up. Not an Exception on purpose: no `except Exception` inside a rule may swallow it."""
+
+
+# The deadline of the file whose rules are running now (time.perf_counter() value), or None. It is set only around one
+# file's rules (and around the provider-key scan), so a lexer or a loop that asks outside them is never interrupted. No
+# signal and no thread is involved: the rules and the lexer loops ask every few dozen lines or a few hundred steps.
+_FILE_DEADLINE = None
+_clock = time.perf_counter
+
+
+def _check_file_deadline() -> None:
+    if _FILE_DEADLINE is not None and _clock() > _FILE_DEADLINE:
+        raise FileTimeout
+
+
+def valid_time_limit(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= MAX_TIME_LIMIT
+
+
+def file_time_limit(gate, hook=False) -> float:
+    """Seconds one file's rules (other than the secrets checks) may take: [gate] file_time_limit when it is set (0 = no limit),
+    else none: the limit is off unless the config sets it, in a hook run as well."""
+    value = gate.get("file_time_limit")
+    if valid_time_limit(value):
+        return float(value)
+    return HOOK_FILE_TIME_LIMIT if hook else FILE_TIME_LIMIT
+
+
+def key_scan_cap(env) -> float:
+    """The cap of the secrets checks of one file (the provider-key pass and the secrets stage together): 30 seconds. The test
+    variable AIGATE_TEST_KEY_SCAN_CAP can only lower it."""
+    try:
+        value = float(env.get("AIGATE_TEST_KEY_SCAN_CAP", ""))
+    except ValueError:
+        return KEY_SCAN_CAP
+    return value if 0 < value < KEY_SCAN_CAP else KEY_SCAN_CAP
+
+
+def slow_rule(env):
+    """(rule id, path glob) from the test variable AIGATE_TEST_SLOW_RULE=<rule id>[@<glob>], or None. It makes the stage that
+    would report the rule wait for the file's deadline, so a test gets a timeout without real slowness. It only ever adds a
+    timeout (a finding that is as strict or stricter), and without a running deadline it does nothing."""
+    rule, at, glob = str(env.get("AIGATE_TEST_SLOW_RULE", "")).partition("@")
+    if not rule or (at and not glob):
+        return None
+    return rule, glob or "*"
+
+
+class FileBudget:
+    """The per-file time limit of one run. Each file's stages (secrets, suppressions, code_lines, lang, python) draw from one
+    allowance; a file that uses it up gets one gate.not_scanned finding and the run goes on with the other files. The secrets
+    checks of a file (the provider-key pass and the whole "secrets" stage: plain, folded, split, encoded and generic) run first
+    and are not part of the allowance, only of a hard cap that they share: a key must never be lost to a timer."""
+
+    def __init__(self, limit, key_cap=KEY_SCAN_CAP, slow=None, timings=False):
+        self.limit, self.key_cap, self.slow = limit, key_cap, slow
+        self.spent: dict = {}          # key -> seconds the file's stages (not the secrets checks) have used
+        self.key_spent: dict = {}      # key -> seconds the file's secrets checks have used (against key_cap)
+        self.done: dict = {}           # key -> stages that finished (or came from the result cache)
+        self.dead: set = set()         # keys that ran out of time: their later stages do not run
+        self.out: dict = {}            # path -> (kind "limit" | "cap", rules that did not run)
+        self.timings = [] if timings else None      # (seconds, stage, path), for the nightly report
+
+    # -- the deadline
+    @staticmethod
+    def arm(seconds):
+        global _FILE_DEADLINE
+        prev, _FILE_DEADLINE = _FILE_DEADLINE, _clock() + seconds
+        return prev
+
+    @staticmethod
+    def disarm(prev) -> None:
+        global _FILE_DEADLINE
+        _FILE_DEADLINE = prev
+
+    def slows(self, stage_or_rule, path) -> bool:
+        """Does the test variable slow this stage (or rule) of this file? Every secrets.* rule slows the "secrets" stage."""
+        if self.slow is None or not fnmatch.fnmatchcase(path, self.slow[1]):
+            return False
+        rule = self.slow[0]
+        if stage_or_rule == "secrets":
+            return rule.startswith("secrets.")
+        return rule == stage_or_rule or rule in _STAGE_RULES.get(stage_or_rule, ())
+
+    def burn(self, stage_or_rule, path) -> None:
+        """The test variable: wait for the deadline, which then raises FileTimeout. No deadline running: return at once."""
+        if _FILE_DEADLINE is None:
+            return
+        if self.slows(stage_or_rule, path):
+            while True:
+                _check_file_deadline()
+                time.sleep(0.002)
+
+    # -- one stage of one file
+    def begin(self, key, stage, fc) -> bool:
+        if key in self.dead:
+            return False
+        if stage != "secrets" and self.limit and self.spent.get(key, 0.0) >= self.limit:
+            self.mark(key, stage, fc, "limit")
+            return False
+        return True
+
+    def timed(self, key, stage, fc, compute):
+        start, end = _clock(), None
+        secrets = stage == "secrets"
+        if secrets:                                          # the cap, shared with the provider pass, and never the limit
+            prev = self.arm(max(self.key_cap - self.key_spent.get(key, 0.0), 0.0))
+        else:
+            prev = self.arm(self.limit - self.spent.get(key, 0.0)) if self.limit else None
+        try:
+            if secrets:
+                found = compute()
+                end = _clock()                               # the test variable's wait is not part of the time spent
+                try:
+                    self.burn(stage, fc.path)                # it waits after the scan: what the scan found stays
+                except FileTimeout:
+                    self.mark(key, stage, fc, "cap", simulated=True)
+                return found
+            self.burn(stage, fc.path)
+            return compute()
+        finally:
+            if secrets or self.limit:
+                self.disarm(prev)
+            if end is None:
+                end = _clock()
+            if secrets:
+                self.key_spent[key] = self.key_spent.get(key, 0.0) + (end - start)
+            else:
+                self.spent[key] = self.spent.get(key, 0.0) + (end - start)
+            if self.timings is not None:
+                self.timings.append((round(end - start, 6), stage, fc.path))
+
+    def finish(self, key, stage) -> None:
+        self.done.setdefault(key, set()).add(stage)
+
+    def mark(self, key, stage, fc, kind, simulated=False) -> None:
+        """The file ran out of time in `stage` (kind "limit"), or its secrets checks hit the cap (kind "cap"). A simulated stop
+        (the test variable, after the scan) lists the file but lets its other stages run."""
+        if not simulated:
+            self.dead.add(key)
+        done = self.done.get(key, ())
+        rules = set()
+        for name, names in FILE_STAGES:
+            if name not in done and stage_applies(name, fc):
+                rules.update(names)
+        rules.discard("secrets.hardcoded")
+        if self.out.get(fc.path, ("",))[0] != "cap":
+            self.out[fc.path] = (kind, len(rules))
+
+
+def stage_applies(name, fc) -> bool:
+    if name == "secrets":
+        return True
+    if name == "python":
+        return fc.ext in PY_EXTS
+    if fc.ext not in CODE_EXTS:
+        return False
+    if name == "lang":
+        spec = language_for(fc.path)
+        return spec is not None and bool(spec.rules or spec.func)
+    return True
+
+
+def stage_name(check) -> str:
+    return check.partition(" ")[0]
+
+
 class Context:
     def __init__(self, repo, cfg, changes, *, mode, base, head, provenance, registry, merge=False, label="",
-                 results=None, full=False, messages=(), deep=False, no_cache=False, strict=False):
+                 results=None, full=False, messages=(), deep=False, no_cache=False, strict=False, hook=False, env=None):
         self.repo, self.cfg, self.changes = repo, cfg, changes
         self.strict = strict                   # `audit --strict`: judge a person's tree by the agent's rule set
         self.messages = list(messages)         # commit messages (and PR text) of the change, for review.claim_mismatch
@@ -1302,6 +1519,10 @@ class Context:
         self.lang_notes: list = []     # "lang.fallback: ..." (shown with -v)
         self.captures: list = []       # notes lists of the cached checks being computed (see add_lang_note)
         self.parse_failures: set = set()
+        self.oversize: set = set()     # blobs a check asked for as text and that were over MAX_BYTES (not parsed)
+        env = os.environ if env is None else env
+        self.budget = FileBudget(file_time_limit(cfg["gate"], hook), key_scan_cap(env), slow_rule(env),
+                                 timings=env.get("AIGATE_PROFILE_CHECKS") == "1")
         self.cache: dict = {}          # per-run memo shared by checkers
         self.baseline: set = set()     # (rule, path, fingerprint) accepted by .aigate/baseline.json
         self.baseline_whole = False    # a person's first push of a branch the remote has none of: judged like an audit
@@ -1314,7 +1535,10 @@ class Context:
         if spec is None:
             return None
         if spec not in self._texts:
-            self._texts[spec] = as_text(self.repo.read(spec))
+            data = self.repo.read(spec)
+            if data is not None and len(data) > MAX_BYTES:
+                self.oversize.add(spec)
+            self._texts[spec] = as_text(data)
         return self._texts[spec]
 
     def new_text(self, fc):
@@ -1443,7 +1667,7 @@ RULE_CACHE_CLASS = {
         "security.verification_disabled", "security.insecure_default", "security.weak_crypto", "security.xss",
         "perf.nested_loops", "perf.quadratic_pattern", "perf.call_in_loop", "perf.exponential_recursion",
         "size.function_length", "size.complexity"), "file"),
-    **dict.fromkeys(("secrets.env_file", "size.file_length"), "file-uncached"),   # per file, but not routed through the cache
+    **dict.fromkeys(("secrets.env_file", "size.file_length", "gate.not_scanned"), "file-uncached"),   # per file, but not routed through the cache
     **dict.fromkeys(("scope.forbidden_path", "scope.out_of_scope", "gate.config_changed",
                      "tests.assertions_removed", "tests.skip_added", "tests.deleted", "tests.focused", "tests.trivial_assert",
                      "tests.no_assertions", "tests.expected_changed", "tests.harness_tamper", "tests.config_changed",
@@ -1576,6 +1800,7 @@ class ResultCache:
         self.dropped: dict = {}           # shard -> keys found bad (never merged back from disk)
         self.touched: dict = {}           # path -> True while every cached check of the file hit
         self.bad = self.bad_shards = 0
+        self.deferred: list = []          # clean verdicts waiting for their file's total time (see _maybe_store)
         self._salt = self._cfg = self._cfg_digest = None
         if not enabled or not directory:
             return
@@ -1709,9 +1934,28 @@ class ResultCache:
 
     # -- use
     def run(self, check, ctx, fc, compute, base=None) -> list:
+        """The findings of `compute()` for `fc` under the file's time limit (see FileBudget). A file that runs out of time keeps
+        `base` (the provider-key findings) and loses the rest of its rules; it is listed as not scanned and never stored."""
+        budget, stage = ctx.budget, stage_name(check)
+        key = (fc.path, fc.new_sha, fc.old_sha, check[len(stage):].strip())
+        if not budget.begin(key, stage, fc):
+            return [] if base is None else list(base)
+        try:
+            found = self._run(check, ctx, fc, lambda: budget.timed(key, stage, fc, compute), base)
+        except FileTimeout:
+            budget.mark(key, stage, fc, "cap" if stage == "secrets" else "limit")
+            return [] if base is None else list(base)
+        budget.finish(key, stage)
+        if base and key in budget.dead and found is not base:      # the secrets stage hit its cap: keep what the provider pass found
+            have = {(f.rule, f.line, f.key) for f in found}
+            found = list(found) + [f for f in base if (f.rule, f.line, f.key) not in have]
+        return found
+
+    def _run(self, check, ctx, fc, compute, base=None) -> list:
         """The findings of `compute()` for `fc`; a good entry says it found nothing, so a hit returns no findings. With `base`
         (the findings that are always recomputed, e.g. the provider-key pass) a hit returns a copy of `base`."""
-        if ctx.agent or not fc.new_sha or set(fc.new_sha) == {"0"} or not self.enabled:     # an agent never even loads the key
+        if ctx.agent or not fc.new_sha or set(fc.new_sha) == {"0"} or ctx.budget.slows(stage_name(check), fc.path) \
+                or not self.enabled:                  # an agent never even loads the key; a file the test variable slows skips the cache
             return compute() if base is None else list(compute())
         key = self.key_for(check, ctx, fc)
         hit = self.lookup(key)
@@ -1732,10 +1976,28 @@ class ResultCache:
         return found
 
     def _maybe_store(self, key, check, ctx, fc, found, notes, base) -> None:
+        if (fc.path, fc.new_sha, fc.old_sha, check[len(stage_name(check)):].strip()) in ctx.budget.dead:
+            return                                         # a file that ran out of time is no verdict (not even for an earlier stage)
         if ctx.parse_failures and any(k[0] in (fc.path, fc.old_path) for k in ctx.parse_failures):
             return                                         # a parser or lexer that gave up is no verdict
-        if not found:                                      # only "nothing at all" is stored, never a finding
+        if fc.new_spec in ctx.oversize:
+            return                                         # a file that was not parsed is no verdict either (it is listed every run)
+        if found:
+            return                                         # only "nothing at all" is stored, never a finding
+        if ctx.budget.limit:
+            # A file's stages share one time limit, and a cached stage costs no time. So that the answer for a file does not
+            # depend on the cache, a verdict is stored only when the file's stages together stayed inside the limit (then no
+            # stage of it can time out, cached or not); see save().
+            self.deferred.append((key, notes, fc, ctx, (fc.path, fc.new_sha, fc.old_sha, check[len(stage_name(check)):].strip())))
+        else:
             self.store(key, [], notes, fc.path, fc=fc, ctx=ctx)
+
+    def _store_deferred(self) -> None:
+        for key, notes, fc, ctx, bkey in self.deferred:
+            budget = ctx.budget
+            if bkey not in budget.dead and budget.spent.get(bkey, 0.0) < budget.limit:
+                self.store(key, [], notes, fc.path, fc=fc, ctx=ctx)
+        self.deferred.clear()
 
     def from_cache(self) -> int:
         """Files whose every cached check came from the cache."""
@@ -1746,6 +2008,8 @@ class ResultCache:
             misses = sorted(p for p, ok in self.touched.items() if not ok)
             if misses:
                 PROFILE["cache_miss_paths"] = misses
+        if self.deferred:                                  # (never touches the key of a run that stored nothing)
+            self._store_deferred()
         if not self.dirty or not self.enabled:
             return
         try:
@@ -2444,8 +2708,11 @@ class _Scanner:
 
     def tick(self):
         self.steps += 1
-        if self.steps & 255 == 0 and time.monotonic() > self.deadline:
-            raise LexError("timeout")
+        if self.steps & 255 == 0:
+            if time.monotonic() > self.deadline:
+                raise LexError("timeout")
+            if _FILE_DEADLINE is not None:
+                _check_file_deadline()
 
     def code(self, pos, depth, in_braces):
         """Scan code from `pos`; with in_braces, return just after the `}` that closes an interpolation."""
@@ -3024,6 +3291,7 @@ def analyze_functions(lx, spec) -> list:
     for op, (name, header) in sorted(found.items()):
         if time.monotonic() > deadline:
             raise LexError("structure analysis too slow")
+        _check_file_deadline()
         close = pairs[op]
         loops = []
         for m in spec.loop.finditer(ct, op, close + 1) if spec.loop else ():
@@ -3178,7 +3446,10 @@ def _lang_file(ctx, fc, spec) -> list:
             continue
         if rule.needs is not None and not _needs(lx, rule.needs, needs):
             continue
-        for line, text in fc.added.items():
+        _check_file_deadline()
+        for i, (line, text) in enumerate(fc.added.items()):
+            if not i & 63 and _FILE_DEADLINE is not None:
+                _check_file_deadline()
             if len(text) > 2000 or not hit(lx, rule.rx, line, text, rule.where):
                 continue
             if rule.also is not None and not rule.also.search(lx.masked(line, (COM,))):
@@ -3489,6 +3760,8 @@ def provider_findings(ctx, fc, line_no, text, where, seen) -> list:
     import hashlib
     out = []
     for label, rx in PROVIDER_SECRETS if PROVIDER_LITERALS.search(text) else ():
+        if _FILE_DEADLINE is not None:
+            _check_file_deadline()
         for m in rx.finditer(text):
             val = m.group(1)
             if val in seen:
@@ -3618,17 +3891,48 @@ def check_secrets(ctx, changes=None, where="") -> list:
 
 
 def _provider_pass(ctx, fc, where) -> list:
-    """The provider-key findings of a file, in the order _secrets_file reports them."""
-    out = []
-    for line_no, text in fc.added.items():
-        out.extend(provider_findings(ctx, fc, line_no, text, where, seen=set()))
+    """The provider-key findings of a file, in the order _secrets_file reports them. It runs first for every file and is not under
+    the file's time limit, only under the cap (KEY_SCAN_CAP, shared with the secrets stage): a file that hits the cap keeps
+    what was found and is listed."""
+    out, budget = [], ctx.budget
+    key = (fc.path, fc.new_sha, fc.old_sha, where.strip())
+    start = scanned = _clock()
+    prev = budget.arm(max(budget.key_cap - budget.key_spent.get(key, 0.0), 0.0))
+    try:
+        for i, (line_no, text) in enumerate(fc.added.items()):
+            if not i & 63:
+                _check_file_deadline()
+            out.extend(provider_findings(ctx, fc, line_no, text, where, seen=set()))
+        scanned = _clock()
+        try:
+            budget.burn("secrets.hardcoded", fc.path)           # the test variable waits after the scan: what it found stays
+        except FileTimeout:
+            budget.mark(key, "secrets", fc, "cap", simulated=True)
+    except FileTimeout:
+        scanned = _clock()
+        budget.mark(key, "secrets", fc, "cap")
+    finally:
+        budget.disarm(prev)
+        budget.key_spent[key] = budget.key_spent.get(key, 0.0) + (scanned - start)
     return out
 
 
 def _secrets_file(ctx, fc, where) -> list:
+    """The findings of the whole secrets stage. It runs under the cap of the key scan and never under the file's time limit; a
+    cap hit keeps the findings so far, and the file is listed (the stage then is no verdict and is not cached)."""
     out = []
-    for line_no, text in fc.added.items():
-        if len(text) <= 4000:
+    try:
+        _secrets_scan(ctx, fc, where, out)
+    except FileTimeout:
+        ctx.budget.mark((fc.path, fc.new_sha, fc.old_sha, where.strip()), "secrets", fc, "cap")
+    return out
+
+
+def _secrets_scan(ctx, fc, where, out) -> None:
+    for i, (line_no, text) in enumerate(fc.added.items()):
+        if not i & 63 and _FILE_DEADLINE is not None:
+            _check_file_deadline()
+        if len(text) <= LONG_LINE:
             out.extend(secret_findings(ctx, fc, line_no, text, where))
         else:
             # a line this long is not judged by the value and name patterns (too slow on minified code), but a provider
@@ -3639,7 +3943,6 @@ def _secrets_file(ctx, fc, where) -> list:
     elif fc.ext in _FOLD_LANG_EXTS and _may_fold_js_go(fc.added, _SPEC_EXT[fc.ext] == "go"):
         out.extend(_folded_key_findings_js_go(ctx, fc, where, {(f.line, f.key) for f in out}, _SPEC_EXT[fc.ext] == "go"))
     out.extend(_encoded_key_findings(ctx, fc, where, {(f.line, f.key) for f in out}))
-    return out
 
 
 # A provider key written as a constant string operation (`'AKIA' + 'QWERTY...'`, `''.join([...])`, adjacent literals) is
@@ -6770,7 +7073,9 @@ def _suppressions_file(ctx, fc) -> list:
             if _suppression_hit(old_view, rx, old_line, text):
                 before[rule] += 1
                 break
-    for line, text in fc.added.items():
+    for i, (line, text) in enumerate(fc.added.items()):
+        if not i & 63 and _FILE_DEADLINE is not None:
+            _check_file_deadline()
         view = None if lx is None or (guard and _untrusted(lx, line)) else lx
         for rule, rx in SUPPRESSIONS:
             m = _suppression_hit(view, rx, line, text)
@@ -6900,7 +7205,9 @@ def _code_lines_file(ctx, fc) -> list:
     test = ctx.is_test(fc.path)
     lx = None if is_py else ctx.lexed(fc)           # code / string / comment view; None = line-based as before
     sv = None if is_py else string_view(ctx, fc)    # the same view, unless the string-aware reading is off for this language
-    for line, text in fc.added.items():
+    for i, (line, text) in enumerate(fc.added.items()):
+        if not i & 63 and _FILE_DEADLINE is not None:
+            _check_file_deadline()
         if len(text) > 2000:
             continue
         lxl = None if lx is None or (sv is not None and _untrusted(lx, line)) else lx     # after an unclosed quote: read as code
@@ -7204,6 +7511,7 @@ def _python_file(ctx, fc) -> list:
 
     # functions: stubs, size, complexity, loops, recursion
     for fn, cls, qual in iter_functions(tree):
+        _check_file_deadline()
         end = fn.end_lineno or fn.lineno
         if not any(ln in added for ln in range(fn.lineno, end + 1)):
             continue
@@ -7626,6 +7934,7 @@ class Result:
     fixable: int = 0                                           # findings `aigate-lite fix` can change (text report only)
     baseline_pending: bool = False                             # .aigate/baseline.json is on disk but not where the gate reads it
     from_cache: int = 0                                        # files whose cached checks all came from the result cache (text report only)
+    not_scanned: list = dataclasses.field(default_factory=list)   # [{"path", "reason"}], everything not fully scanned
 
 
 def _baseline_accepts(ctx, f, baseline, granted) -> bool:
@@ -7691,6 +8000,76 @@ def version_findings(cfg) -> list:
         return [make("gate.version_too_new", cfg.path, None,
                      f"this repository expects aigate-lite {text} and this is {__version__} ({why})", key=text)]
     return []
+
+
+def _text_gaps(ctx, fc):
+    """(has a line over LONG_LINE, is not valid UTF-8) for a changed file. The decode is tried only for a file whose added lines
+    hold U+FFFD (git's diff shows an invalid byte so), and then on the blob itself: a real U+FFFD in valid UTF-8 is fine."""
+    long_line = bad = False
+    for text in fc.added.values():
+        if len(text) > LONG_LINE:
+            long_line = True
+        if not bad and "\ufffd" in text:
+            bad = True
+        if long_line and bad:
+            break
+    if bad:
+        data = ctx.repo.read(fc.new_spec) if fc.new_spec else None
+        try:
+            if data is not None:
+                data.decode("utf-8")
+            bad = False
+        except UnicodeDecodeError:
+            pass
+    return long_line, bad
+
+
+def scan_gaps(ctx) -> tuple:
+    """([(path, reason)], [findings]): every changed file that was not fully scanned, with one reason each (timed out, then binary,
+    oversize, not UTF-8, long line), and a gate.not_scanned finding for each one that has text the rules could not read. A binary
+    file is listed only. A person's finding is a WARN and an AI agent's a FIX; the key scan's cap is a FIX and a BLOCK."""
+    gaps, findings = [], []
+    budget = ctx.budget
+    for fc in ctx.changes:
+        if fc.deleted or fc.symlink or ctx.ignored(fc.path) or is_lockfile(fc.path):
+            continue
+        timed = budget.out.get(fc.path)
+        if timed:
+            kind, n = timed
+            if kind == "cap":
+                msg = (f"the provider-key scan and the other secrets checks stopped at their {budget.key_cap:g}s cap; this file was not fully checked "
+                       "for keys")
+                hint = "Split the file, or exclude it with [paths] ignore."
+            else:
+                msg = (f"time limit ({budget.limit:g}s) reached; the secrets checks completed, {n} other "
+                       f"rule{'' if n == 1 else 's'} did not")
+                hint = None
+            reason = "timed_out"
+        elif fc.binary:
+            gaps.append((fc.path, "binary"))
+            continue
+        elif fc.new_spec in ctx.oversize:
+            reason, kind = "oversize", "limit"
+            msg = (f"larger than {MAX_BYTES // 1000} KB, so it was not parsed; the provider-key scan covered every added line")
+            hint = "Exclude generated or vendored files with [paths] ignore, or split the file."
+        else:
+            long_line, bad = _text_gaps(ctx, fc)
+            if bad:
+                reason, kind = "undecodable", "limit"
+                msg = "not valid UTF-8; it was read with replacement characters, so some text may be changed"
+                hint = "Save the file as UTF-8, or exclude it with [paths] ignore."
+            elif long_line:
+                reason, kind = "long_line", "limit"
+                msg = (f"a line over {LONG_LINE} characters; only the provider-key patterns read it (minified or generated code?)")
+                hint = "Exclude generated or minified files with [paths] ignore, or break the long lines."
+            else:
+                continue
+        gaps.append((fc.path, reason))
+        f = make("gate.not_scanned", fc.path, None, msg, key=reason, hint=hint,
+                 action="block" if kind == "cap" else None)
+        f.human = "fix" if kind == "cap" else "warn"
+        findings.append(f)
+    return gaps, findings
 
 
 def apply_policy(findings, ctx, env) -> list:
@@ -7820,7 +8199,7 @@ def use_color(choice: str, stream, env) -> bool:
     return bool(env.get("FORCE_COLOR")) or stream.isatty()
 
 
-def _summary(res: Result, active, allowed, baselined, stage, sym, s) -> str:
+def _summary(res: Result, active, allowed, baselined, stage, sym, s, verbose=False) -> str:
     dot = sym["dot"]
     counts = Counter(f.action for f in active)
     tally = f" {dot} ".join(f"{counts[a]} {a}" for a in ("block", "fix", "warn") if counts[a])
@@ -7830,8 +8209,10 @@ def _summary(res: Result, active, allowed, baselined, stage, sym, s) -> str:
     tail = " (risk score escalated it)" if res.escalated else ""
     stopped = f" {sym['dash']} {stage} stopped" if res.verdict in ("fix", "block") and stage != "scan" else ""
     cached = f" ({res.from_cache} file{'s' if res.from_cache != 1 else ''} from cache)" if res.from_cache else ""
+    gaps = len({e["path"] for e in res.not_scanned})
+    gap = f" {dot} {gaps} file{'s' if gaps != 1 else ''} not fully scanned{'' if verbose else ' (use -v)'}" if gaps else ""
     return (f"{s(res.verdict)}{mark}{s('reset')}{tail} {dot} risk {res.risk:g}/100{f' {dot} ' + tally if tally else ''}"
-            f" {dot} {res.stats['seconds']:.1f}s{cached}{stopped}")
+            f" {dot} {res.stats['seconds']:.1f}s{cached}{gap}{stopped}")
 
 
 AGENT_ASK = "stop and ask the human: a person must add the allow entry"
@@ -7844,6 +8225,8 @@ def shown_hint(res, f):
         return f"{f.meta.hint} If this value is not a secret, {AGENT_ASK}."       # the rotate advice stays; no allow route
     if res.provenance[0] == "agent" and f.rule == "scope.out_of_scope":
         return "Unstage it, or stop and ask the human to widen the scope."        # an agent cannot change its own scope
+    if res.provenance[0] == "agent" and f.rule == "gate.not_scanned":             # it cannot edit .aigate/ either
+        return "Split or shrink the file, or stop and ask the human to add it to [paths] ignore or raise [gate] file_time_limit."
     return f.hint
 
 
@@ -7857,6 +8240,8 @@ def _block_advice(rule: str) -> str:
         return "check the package name and version, a made-up name can be a typosquat"
     if rule.startswith("scope."):
         return "keep the change out of the forbidden paths"
+    if rule == "gate.not_scanned":
+        return "split the file so every part is scanned"
     return "fix the cause"
 
 
@@ -8017,6 +8402,7 @@ def render_text(res: Result, *, color=False, verbose=False, quiet=False, stage="
                    f"file{'' if st['files'] == 1 else 's'} (+{st['added']} -{st['removed']}) {sym['dot']} {prov} "
                    f"{sym['dot']} config: {res.config}{s('reset')}")
         out += [f"{s('dim')}  note: {note}{s('reset')}" for note in res.notes]
+        out += [f"{s('dim')}  not scanned: {e['path']} ({NOT_SCANNED_REASONS[e['reason']]}){s('reset')}" for e in res.not_scanned]
         if view.get("summary"):
             out += _summary_lines(active, s, sym, width)
         for n, f in enumerate([] if view.get("summary") else active):
@@ -8038,7 +8424,7 @@ def render_text(res: Result, *, color=False, verbose=False, quiet=False, stage="
                 tag = "BASELINE" if f.allowed == "baseline" else "ALLOW"
                 out.append(f"  {s('dim')}{tag} {f.rule:<28} {f.path}{':' + str(f.line) if f.line else ''} "
                            f"({f.allowed}) fingerprint {f.fingerprint}{s('reset')}")
-        summary = _summary(res, active, allowed, baselined, stage, sym, s)
+        summary = _summary(res, active, allowed, baselined, stage, sym, s, verbose=True)
         if baselined:
             summary += f" {sym['dot']} {len(baselined)} in baseline (hidden; -v shows them)" if not verbose \
                 else f" {sym['dot']} {len(baselined)} in baseline"
@@ -8192,9 +8578,10 @@ def report_json(res: Result, view=None) -> None:
         "provenance": {"kind": res.provenance[0], "source": res.provenance[1]}, "config": res.config,
         "verdict": res.verdict, "escalated": res.escalated, "risk": res.risk,
         "exit_code": 1 if res.verdict in ("fix", "block") else 0, "stats": res.stats, "notes": res.notes,
+        "not_scanned": res.not_scanned,
         "findings": [{"rule": f.rule, "action": f.action, "severity": f.meta.severity, "confidence": f.meta.confidence,
                       "path": f.path, "line": f.line, "message": f.message,
-                "hint": (shown_hint(res, f) if f.rule == "scope.out_of_scope" else f.hint) or f.meta.hint,
+                "hint": (shown_hint(res, f) if f.rule in ("scope.out_of_scope", "gate.not_scanned") else f.hint) or f.meta.hint,
                       "fingerprint": f.fingerprint, "legacy_fingerprint": f.legacy_fingerprint,
                       "sensitive_path": f.sensitive, "allowed": f.allowed}
                      for f in shown],
@@ -8211,7 +8598,9 @@ def report_github(res: Result) -> None:
         level = "warning" if f.action == "warn" else "error"
         where = "" if f.path.startswith("(") else f"file={esc(f.path, True)}" + (f",line={f.line}" if f.line else "") + ","
         print(f"::{level} {where}title={esc(f.rule, True)}::{esc(f.message)}")
-    print(f"aigate-lite verdict: {res.verdict.upper()} (risk {res.risk:g}/100, {len(res.findings)} findings)")
+    gaps = len({e["path"] for e in res.not_scanned})
+    gap = f", {gaps} file{'s' if gaps != 1 else ''} not fully scanned" if gaps else ""
+    print(f"aigate-lite verdict: {res.verdict.upper()} (risk {res.risk:g}/100, {len(res.findings)} findings{gap})")
 
 
 def report_sarif(res: Result) -> None:
@@ -8242,7 +8631,8 @@ def report_sarif(res: Result) -> None:
         "runs": [{"tool": {"driver": {"name": "aigate-lite", "version": __version__, "informationUri": __url__,
                                       "organization": __author__, "rules": rules}},
                   "results": results,
-                  "properties": {"verdict": res.verdict, "risk": res.risk, "escalated": res.escalated}}],
+                  "properties": {"verdict": res.verdict, "risk": res.risk, "escalated": res.escalated,
+                                 **({"notScanned": res.not_scanned} if res.not_scanned else {})}}],
     }, indent=2))
 
 
@@ -10344,6 +10734,7 @@ def run_check(args, env, collect=False):
     if cache_off_note and args.verbose:
         print(f"aigate-lite: {cache_off_note}", file=sys.stderr)
     findings, notes, stats, label = [], [], Counter(), runs[0][0] if len(runs) == 1 else f"push ({len(runs)} refs)"
+    gap_list: set = set()                              # (path, reason) of everything not fully scanned, over every run
     provenance, cfg = quick, pre
     baseline_pending = False
     any_agent, on_push_path, per_run, note_source = False, False, [], None
@@ -10390,7 +10781,7 @@ def run_check(args, env, collect=False):
                       provenance=provenance, registry=registry, merge=merge, label=run_label, results=results,
                       full=full, messages=[*messages, *(getattr(args, "extra_messages", None) or [])],
                       deep=bool(getattr(args, "deep", False)), no_cache=bool(args.no_cache),
-                      strict=bool(getattr(args, "strict", False)))
+                      strict=bool(getattr(args, "strict", False)), hook=bool(args.staged or args.push), env=env)
         on_disk = os.path.exists(os.path.join(repo.root, BASELINE_PATH))
         if not on_disk:
             bl_source = None                          # no git reads for repositories without a baseline
@@ -10455,6 +10846,11 @@ def run_check(args, env, collect=False):
                 except Exception as e:
                     findings.append(make("gate.error", "(gate)", None, f"secret scan of {sha[:8]} failed: {e}",
                                          action=fail_action, key=sha))
+        gaps, gap_findings = scan_gaps(ctx)
+        gap_list.update(gaps)
+        findings += gap_findings
+        if ctx.budget.timings:
+            SLOWEST.extend(ctx.budget.timings)
         if not args.no_commands and not full:
             paths = [fc.path for fc in changes if not fc.deleted]
             findings += run_commands(ctx, stage, paths, trusted=bool(args.config))
@@ -10492,7 +10888,8 @@ def run_check(args, env, collect=False):
     res = Result(findings, verdict, escalated, risk, provenance, label,
                  {"files": stats["files"], "added": stats["added"], "removed": stats["removed"],
                   "seconds": stats["seconds"]}, cfg.origin, notes, baseline_pending=baseline_pending,
-                 from_cache=0 if any_agent else results.from_cache())
+                 from_cache=0 if any_agent else results.from_cache(),
+                 not_scanned=[{"path": p, "reason": r} for p, r in sorted(gap_list)])
     if getattr(args, "deep", False):
         res.extra["review"] = final_ctx.cache.get("review")
         if full:
@@ -12674,6 +13071,8 @@ def main(argv=None) -> int:
     finally:
         if os.environ.get("AIGATE_PROFILE") == "1":
             sys.stderr.write("aigate-profile: " + json.dumps(dict(sorted(PROFILE.items()))) + "\n")
+        if SLOWEST and os.environ.get("AIGATE_PROFILE_CHECKS") == "1":
+            sys.stderr.write("aigate-slowest: " + json.dumps(sorted(SLOWEST, reverse=True)[:10]) + "\n")
 
 
 if __name__ == "__main__":

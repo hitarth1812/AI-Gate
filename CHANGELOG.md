@@ -3,6 +3,24 @@
 ## Unreleased
 
 ### Added
+- Resource limits that are never silent. The per-file rules can now have a time limit: `[gate] file_time_limit = 20` seconds a file. It is off by default
+  (in the commit and push hooks too), so nothing changes until you set it; `0` is off; fractions are allowed; a bad value is a
+  `gate.config_invalid` and the default (off) is used. With a limit on, the rules of a timed-out stage are not reported for that file:
+  it is listed and gets one new `gate.not_scanned` finding ("time limit (20s) reached; the secrets checks completed, N other
+  rules did not": a WARN for a person, a FIX for an AI agent) and the run goes on with the other files. All the secrets
+  checks of a file (provider keys, folded, split and encoded keys, generic secrets) run first, outside that limit, under a 30-second
+  cap: a file that hits it is a FIX for a person and a BLOCK for an AI agent, and a key found before the cap is still a BLOCK. An AI agent's config is read from HEAD, so it cannot raise the limit. The deadline is a monotonic clock
+  checked between rules and inside the loops, with no signal or thread.
+- One accounting of everything that was not fully scanned: binary files, files over 1 MB, lines over 4,000 characters, files that are
+  not valid UTF-8 and files that timed out. The text report adds `3 files not fully scanned (use -v)` to its last line (`-v` lists the
+  paths and reasons), `--format json` has a new key `not_scanned: [{"path", "reason"}]` (reasons `binary`, `oversize`, `long_line`,
+  `undecodable`, `timed_out`), SARIF has `properties.notScanned` and `--format github` counts them on its last line. Binary files are listed in `not_scanned`
+  without a finding (as before, for a person and for an AI agent alike). Every other reason also gets a `gate.not_scanned` finding:
+  a WARN for a person, a FIX for an AI agent. These files were skipped silently before. The new rule is the 77th; its fix hint says to use `[paths] ignore` for generated files. See docs/CONTRACT.md.
+- `AIGATE_PROFILE_CHECKS=1` prints the 10 slowest (check, file) pairs of a run to stderr, and `python eval/run.py --slowest` prints them
+  over the training corpus (the nightly evaluation uses it). Nothing is timed without it beyond what the time limit needs.
+- Four adversarial evaluation cases: a key in a generated 2 MB single line, a file that times out, a binary file that holds a
+  key-shaped run, and a file that is not UTF-8.
 - The result cache (opt-in, off by default) now has an `"audit"` mode and a better format. `[gate] cache = "audit"` turns it on for
   `audit` and `check --all` only (not for the commit hook, a range, or a CI runner), `true` and `--cache` still turn it on for
   every `check`, `false` (the default) and `--no-cache` turn it off. With it on, a file that was found clean is not checked again

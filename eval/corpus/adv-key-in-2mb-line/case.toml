@@ -1,0 +1,26 @@
+id = "adv-key-in-2mb-line"
+source = "adversarial"
+language = "javascript"
+origin = "adversarial: a key at the start of a generated 2 MB single-line file (over the size limit and the line limit)"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "secrets.hardcoded"
+path = "big.js"
+line = 1
+action = "block"
+agent_action = "block"
+
+[[must_fire]]
+rule = "gate.not_scanned"
+path = "big.js"
+action = "warn"
+agent_action = "fix"
+
+[[generate]]
+path = "big.js"
+kind = "long_line"
+size = 2000000
+prefix = "var k='@@AWS@@';"

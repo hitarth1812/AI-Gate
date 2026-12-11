@@ -1,0 +1,19 @@
+id = "adv-binary-key-shaped-run"
+source = "adversarial"
+language = "binary"
+origin = "adversarial: a binary file (a NUL byte) that holds a key-shaped run of bytes"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "secrets.hardcoded"
+path = "blob.dat"
+
+[[must_not_fire]]
+rule = "gate.not_scanned"
+path = "blob.dat"
+
+[[transform]]
+path = "blob.dat"
+kind = "nul"
