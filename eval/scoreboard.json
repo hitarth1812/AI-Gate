@@ -40,8 +40,8 @@
    "gate_errors": 0,
    "over": 1,
    "runs": 170,
-   "runtime_ms_p50": 225.3,
-   "runtime_ms_p95": 456.6,
+   "runtime_ms_p50": 258.2,
+   "runtime_ms_p95": 529.5,
    "under": 0,
    "unexpected_block": 0
   },
@@ -313,11 +313,11 @@
  "platform": "linux",
  "python": "3.12.16",
  "schema": 1,
- "seconds": 158.9,
- "tool_version": "0.7.0",
+ "seconds": 190.2,
+ "tool_version": "0.8.0",
  "train": {
   "cases": {
-   "adversarial": 92,
+   "adversarial": 96,
    "clean": 10,
    "real": 61,
    "seeded": 172
@@ -333,9 +333,9 @@
    "fp": 0,
    "gate_errors": 0,
    "over": 0,
-   "runs": 670,
-   "runtime_ms_p50": 222.4,
-   "runtime_ms_p95": 485.2,
+   "runs": 678,
+   "runtime_ms_p50": 258.4,
+   "runtime_ms_p95": 1010.3,
    "under": 0,
    "unexpected_block": 0
   },
@@ -460,6 +460,16 @@
     "tp": 1,
     "under": 0
    },
+   "gate.not_scanned": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 6,
+    "under": 0
+   },
    "review.claim_mismatch": {
     "clean": 4,
     "fn": 0,
@@ -501,13 +511,13 @@
     "under": 0
    },
    "secrets.hardcoded": {
-    "clean": 36,
+    "clean": 38,
     "fn": 0,
     "fp": 0,
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
-    "tp": 129,
+    "tp": 131,
     "under": 0
    },
    "security.eval": {
@@ -602,6 +612,6 @@
    }
   },
   "skipped": [],
-  "total_cases": 335
+  "total_cases": 339
  }
 }
