@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 — 2026-12-11: faster start-up, an opt-in audit cache, files not fully scanned are counted and listed
 
 ### Added
 - Resource limits that are never silent. The per-file rules can now have a time limit: `[gate] file_time_limit = 20` seconds a file. It is off by default
