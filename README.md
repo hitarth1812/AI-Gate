@@ -36,7 +36,7 @@ aigate-lite review               # read the staged change like a careful reviewe
 
 The full table (each kind of mistake, its rules and their default actions), what each language gets, and the size and
 copy-paste rules that are off for people by default are in [docs/CHECKS.md](https://github.com/hitarth1812/AI-Gate/blob/main/docs/CHECKS.md).
-`aigate-lite explain` lists all 76 rules. `aigate-lite explain <rule>` shows how to change or allow one.
+`aigate-lite explain` lists all 77 rules. `aigate-lite explain <rule>` shows how to change or allow one.
 
 When an AI agent commits, the gate is stricter ([docs/AI_AGENTS.md](https://github.com/hitarth1812/AI-Gate/blob/main/docs/AI_AGENTS.md)).
 `aigate-lite review` also reads the rest of the repository for invented APIs, broken callers and claims the diff does not
@@ -173,6 +173,16 @@ for anything wrong. Errors from other commands also end in a `fix:` line.
   approval works: [docs/CONFIGURATION.md](https://github.com/hitarth1812/AI-Gate/blob/main/docs/CONFIGURATION.md#commands-need-your-approval).
 - **A vendored gate is code from the repo too.** With `install --vendor` the hook runs
   `.aigate/aigate_lite.py` as committed; review changes to that file like any other code you execute.
+- **Resource limits are never silent.** The per-file time limit is off by default, in the commit and push
+  hooks too. `[gate] file_time_limit = 20` turns it on (a number of seconds, fractions are fine, `0` is off; an AI agent cannot
+  change it: its config is read from HEAD). With a limit on, the rules of a timed-out stage are not reported for that file; the
+  file is listed and gets one `gate.not_scanned` finding (a WARN for a person, a FIX for an AI agent). A file over 1 MB is not parsed, a line over 4,000 characters is read by the provider-key patterns only,
+  and a file that is not valid UTF-8 is read with replacement characters. All the secrets checks of a file (provider keys, folded,
+  split and encoded keys, generic secrets) run first for every file, outside the time limit, under a 30-second cap. Every file that was not fully scanned (binary, over 1 MB, a long line, not
+  UTF-8, timed out) is counted: `3 files not fully scanned (use -v)` in the text report, `not_scanned` in the JSON. A binary
+  file is only listed, with no finding (as before). Every other one also gets one `gate.not_scanned` finding: a WARN for a person, a FIX for an AI agent (it must not pass unscanned);
+  a secrets scan that hits its cap is a FIX for a person and a BLOCK for an agent. Use `[paths] ignore` for generated files. The
+  1 MB and 4,000-character limits are fixed.
 - **Offline:** if PyPI/npm can't be reached, dependency findings become `deps.unverified` warnings (a person sees one
   line with the count: package and vulnerability checks did NOT run; `-v` lists each one). Set `[gate] offline = "block"`
   to stop instead. A failure on your own machine (an unwritable `SSLKEYLOGFILE`, a file permission) is reported as that,

@@ -1,0 +1,17 @@
+id = "adv-undecodable-file"
+source = "adversarial"
+language = "text"
+origin = "adversarial: a text file that is not valid UTF-8 (latin-1)"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "gate.not_scanned"
+path = "notes.txt"
+action = "warn"
+agent_action = "fix"
+
+[[transform]]
+path = "notes.txt"
+kind = "latin1"

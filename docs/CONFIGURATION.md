@@ -27,6 +27,18 @@ expires = 2027-06-30
 To allow a fix- or warn-level finding for one commit: `AIGATE_ALLOW=tests.deleted git commit ...`.
 Blocking findings can only be allowed through `[[allow]]`.
 
+Resource limits: `[gate] file_time_limit = 20` is the time, in seconds, the per-file rules may take for one file (a number from 0 to
+86400). The limit is off by default, in the commit and push hooks too; set the key to turn it on (`0` is off), and the one value
+applies to every run. When a limit is on, the rules of a timed-out stage are not reported for that file: it gets one
+`gate.not_scanned` finding (a WARN for a person, a FIX for an AI agent), the other files are checked as usual, and the file's
+secrets findings are kept:
+all the secrets checks (provider keys, folded, split and encoded keys, generic secrets) run first for every file, outside this
+limit, under a 30-second cap that `file_time_limit = 0` does not remove. An AI
+agent's change is judged by the config at HEAD, so it cannot change the limit. A bad value is reported as
+`gate.config_invalid` and the default is used. The 1 MB file size limit and the 4,000-character line limit are fixed (there is no
+`max_file_kb` key). Setting `AIGATE_PROFILE_CHECKS=1` prints the 10 slowest (check, file) pairs of a run to stderr
+(`eval/run.py --slowest` collects them over the corpus; the nightly run prints them).
+
 Result cache (off by default): `[gate] cache = "audit"` | `true` | `false`, and `[gate] cache_max_mb = 50`. `--cache` turns it on
 for one `check`, `cache = true` for every `check` and `audit`, and `cache = "audit"` for `audit` and `check --all` only (not for
 the commit hook or a range). `--no-cache` turns it off even when the config turns it on, and also skips the registry lookup and
@@ -36,6 +48,9 @@ per-file checks of a file that was found clean are not run again while the file'
 (`PASS - risk 0/100 - <seconds>s (N files from cache)` in the text report; the output is otherwise byte for byte the same, with
 and without the cache). Only the verdict "found nothing" is stored: a file with any finding, in any mode, is checked again
 on every run, and nothing a check found (no message, key, name, line or number of the source) is ever written to the cache.
+A file served clean from the cache is not re-timed: with the cache on, a run that
+comes after a clean run can list fewer files in `not_scanned` for `file_time_limit` than the same run with the cache off (a file that
+timed out is never stored as clean, and an AI agent never uses the cache, so this concerns a person's run only).
 That makes the cache a help for large repositories that are mostly clean, and no help for a file that has findings; see
 [PERF.md](PERF.md) for measured times, which is also where to look before turning it on.
 An entry is used only when the file's blob ids, the tool version and source, the rule table, the configuration (except
