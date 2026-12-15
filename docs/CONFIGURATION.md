@@ -101,3 +101,7 @@ change that rule) until a person runs
 list in `.git/aigate/trusted`. Any change to any command needs a new approval; `trust --rev <branch>`
 approves a config you push but have not checked out; AI agents can't approve. `--config FILE` on the
 command line counts as your own choice and is trusted (so don't point it at a file a pull request controls).
+
+`AIGATE_NO_COMMANDS=1` makes `check` skip every `[[commands]]` entry, trusted or not, and say so in one note (only when the
+config has any). `aigate-lite ci` never runs them, with or without the variable. Set it wherever a pull request's
+configuration must not run code (see [CI.md](CI.md)).

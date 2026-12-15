@@ -153,5 +153,7 @@ them on. The full table of what each preset changes is in
 - `-q` prints only what stops the commit; `-v` adds hints, fingerprints and allowed findings. A text report that prints
   a finding ends with a one-line credit (see [CREDIT.md](CREDIT.md)).
 - Exit codes: `0` pass or warnings only, `1` fix or block, `2` usage, git or internal error (one line, never a traceback). `--format json` carries `schema_version`. What stays stable (exit codes, JSON keys, rule ids, versioning and deprecation) is in [docs/CONTRACT.md](https://github.com/hitarth1812/AI-Gate/blob/main/docs/CONTRACT.md).
+- `aigate-lite ci` is `check --range` for a CI job: it works out the range from the CI variables, judges it by the config and
+  baseline of the range's base and never runs `[[commands]]`; see [CI.md](CI.md).
 - The verdict is the strongest action found. A Fix verdict becomes Block when the risk score is 60 or
   higher; the score uses the same formula as the full gate.

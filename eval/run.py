@@ -102,6 +102,7 @@ class Case:
         self.must_not_fire = m.get("must_not_fire", [])
         self.messages = m.get("messages", [])
         self.mode = m.get("mode", "staged")
+        self.commits = m.get("commits", [])          # [[commits]] message + dir: one commit each, for mode = "range" or "ci"
 
 
 def load_cases(families=None, only=None, training_only=False) -> list:
@@ -200,6 +201,15 @@ def build_repo(case: Case, root: Path, env: dict) -> Path:
             (repo / "README.md").write_text("# base\n")
         git(repo, "add", "-A", env=env)
         git(repo, "commit", "-q", "--no-verify", "-m", "base", env=env)
+    if case.mode == "ci":                                        # what a full checkout of a pull request leaves: the base as origin/main
+        git(repo, "update-ref", "refs/remotes/origin/main", "HEAD", env=env)
+    if case.commits and case.mode in ("range", "ci"):          # several commits: the folder of each is committed with its own message
+        git(repo, "checkout", "-q", "-b", "topic", env=env)
+        for c in case.commits:
+            copy_tree(case.path / "commits" / c["dir"], repo)
+            git(repo, "add", "-A", env=env)
+            git(repo, "commit", "-q", "--no-verify", "-m", c["message"], env=env)
+        return repo
     if case.mode == "detached":
         git(repo, "checkout", "-q", "--detach", env=env)
     if case.mode == "merge":
@@ -224,7 +234,7 @@ def build_repo(case: Case, root: Path, env: dict) -> Path:
         git(repo, "add", "-A", env=env)
         git(repo, "commit", "-q", "--no-verify", "-m", "main work", env=env)
         git(repo, "merge", "--no-commit", "--no-ff", "topic", env=env, check=False)
-    elif case.mode in ("range", "push"):
+    elif case.mode in ("range", "push", "ci"):
         git(repo, "commit", "-q", "--no-verify", "-m", "the change", env=env)
     return repo
 
@@ -364,8 +374,12 @@ def run_case(case: Case, script: Path, who: str, cache: Path, tmp_root: Path, cl
                 "ms": 0, "verdict": None}
     args = ["check", "--deep", "--no-cache", "--format", "json"]
     stdin = None
-    if case.mode == "range":
-        args += ["--range", "HEAD~1..HEAD"]
+    if case.mode == "ci":                  # `aigate-lite ci` for a pull request against origin/main, as GitHub names it
+        args = ["ci", "--no-cache", "--format", "json"]
+        env.update({"GITHUB_BASE_REF": "main", "GITHUB_EVENT_NAME": "pull_request", "GITHUB_EVENT_PATH": "", "GITHUB_OUTPUT": "",
+                    "CI_MERGE_REQUEST_TARGET_BRANCH_NAME": "", "CI_MERGE_REQUEST_DIFF_BASE_SHA": ""})
+    elif case.mode == "range":
+        args += ["--range", "main..HEAD" if case.commits else "HEAD~1..HEAD"]
     elif case.mode == "push":              # the first push of a new branch to a remote that holds none of it (git's pre-push input)
         tip = git(repo, "rev-parse", "HEAD", env=env).stdout.decode().strip()
         args += ["--push"]

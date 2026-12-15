@@ -61,7 +61,12 @@ pick a tag as the branch.
 
 5. Open the run (Actions → release). When `build` and `test-wheel` are green, `publish` waits for the `pypi` environment:
    open it and choose *Approve and deploy*.
-6. Check the result from a clean place:
+6. **Publish the wheel's SHA-256 in the release notes.** The `build` job prints the SHA-256 of the wheel and the sdist (the log of
+   the run); copy the wheel's line into the notes of the GitHub release, with the full SHA of the release commit. A tag cannot
+   contain the hash of the wheel built from it, so this is where users of the packaged action (`sha256` input, installed with
+   `--require-hashes`) find it. Check it against the file on PyPI (`pip download aigate-lite==X.Y.Z --no-deps` and
+   `sha256sum` the wheel) before you publish the notes.
+7. Check the result from a clean place:
 
    ```bash
    pipx install aigate-lite==0.5.0     # or: pip install aigate-lite==0.5.0 / uvx aigate-lite@0.5.0 --version

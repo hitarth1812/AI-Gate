@@ -142,7 +142,8 @@ for anything wrong. Errors from other commands also end in a `fix:` line.
 
 - **Hooks are bypassable.** `git commit --no-verify` and `git push --no-verify` skip them, and some
   agents commit that way. The pre-push hook catches what the commit hook missed, but only a
-  server-side check is enforceable: see [docs/CI.md](https://github.com/hitarth1812/AI-Gate/blob/main/docs/CI.md).
+  server-side check is enforceable: see [docs/CI.md](https://github.com/hitarth1812/AI-Gate/blob/main/docs/CI.md), which also
+  describes the packaged GitHub Action and `aigate-lite ci`.
 - **Static heuristics, not proof.** Time complexity is flagged from code shape, not measured. Test
   tampering for JS/TS is line-based.
 - **Encoded and assembled keys are found only in simple shapes.** A provider key is a block when it sits behind one decoder
@@ -196,7 +197,7 @@ for anything wrong. Errors from other commands also end in a `fix:` line.
 - [AI agents](https://github.com/hitarth1812/AI-Gate/blob/main/docs/AI_AGENTS.md): what changes for an agent's commit, and `--format agent`
 - [The reviewer](https://github.com/hitarth1812/AI-Gate/blob/main/docs/REVIEWER.md): `aigate-lite review`
 - [Configuration](https://github.com/hitarth1812/AI-Gate/blob/main/docs/CONFIGURATION.md): `.aigate/lite.toml`, allow entries, the result cache (off by default)
-- [Enforce it in CI](https://github.com/hitarth1812/AI-Gate/blob/main/docs/CI.md): GitHub Actions, GitLab CI and others
+- [Enforce it in CI](https://github.com/hitarth1812/AI-Gate/blob/main/docs/CI.md): the GitHub Action and `aigate-lite ci`, GitLab CI and others
 - [Stability contract](https://github.com/hitarth1812/AI-Gate/blob/main/docs/CONTRACT.md): exit codes, JSON keys, rule ids, deprecation
 - [Performance](https://github.com/hitarth1812/AI-Gate/blob/main/docs/PERF.md) and [how accuracy is measured](https://github.com/hitarth1812/AI-Gate/blob/main/eval/README.md)
 - [All documentation](https://github.com/hitarth1812/AI-Gate/blob/main/docs/README.md)

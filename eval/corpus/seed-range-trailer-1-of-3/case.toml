@@ -1,0 +1,28 @@
+id = "seed-range-trailer-1-of-3"
+source = "seeded"
+language = "python"
+origin = "authored for a range of three commits with an AI trailer on one of them: the long function is reported at the agent level, for a person's run too"
+who = "both"
+mode = "range"
+label_status = "frozen"
+
+# three commits; the second one carries an AI trailer, so the whole range is judged by the agent rules, for a person too
+[[commits]]
+message = "add a name helper"
+dir = "c1"
+
+[[commits]]
+message = """add the report
+
+Co-Authored-By: Claude <noreply@anthropic.com>"""
+dir = "c2"
+
+[[commits]]
+message = "add a ratio helper"
+dir = "c3"
+
+[[must_fire]]
+rule = "size.function_length"
+path = "app/report.py"
+line = 1
+action = "warn"

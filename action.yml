@@ -1,0 +1,140 @@
+# aigate-lite as a GitHub Action: the check on a pull request that cannot be skipped with --no-verify.
+# Use it by commit, never by tag or branch:  uses: hitarth1812/AI-Gate@<full commit sha>
+# It installs the exact release named by `version` into a virtual environment, runs `aigate-lite ci`, and (optionally)
+# uploads the SARIF report to code scanning. It needs no secret. See docs/CI.md for the workflow around it.
+name: aigate-lite
+description: Check a pull request with aigate-lite (the version you name, the base branch's config, no repository commands).
+author: hitarth1812
+inputs:
+  version:
+    description: The exact aigate-lite release to install, for example 0.9.0. A range, a tag name or an empty value is refused.
+    required: true
+  sha256:
+    description: The SHA-256 of that release's wheel (published in its release notes). When set, pip installs only a file with this hash.
+    required: false
+    default: ""
+  strict:
+    description: Set to true to judge every change by the AI-agent rules (size, complexity, copy-paste and loop findings too).
+    required: false
+    default: "false"
+  offline:
+    description: Set to true to skip the registry lookups for dependencies (no network use besides the install).
+    required: false
+    default: "false"
+  upload-sarif:
+    description: Set to true to upload a SARIF report to code scanning. The job needs the security-events write permission.
+    required: false
+    default: "false"
+  args:
+    description: Extra flags for aigate-lite ci, separated by spaces (for example --summary). They are passed as data, never run by a shell.
+    required: false
+    default: ""
+outputs:
+  verdict:
+    description: pass, warn, fix or block.
+    value: ${{ steps.gate.outputs.verdict }}
+  risk:
+    description: The risk score, 0 to 100.
+    value: ${{ steps.gate.outputs.risk }}
+  findings:
+    description: The number of findings that count (allowed ones are not included).
+    value: ${{ steps.gate.outputs.findings }}
+runs:
+  using: composite
+  steps:
+    - id: install
+      name: Install aigate-lite
+      shell: bash
+      env:
+        AIGATE_VERSION: ${{ inputs.version }}
+        AIGATE_SHA256: ${{ inputs.sha256 }}
+        AIGATE_STRICT: ${{ inputs.strict }}
+      run: |
+        set -eu
+        if [ "$AIGATE_STRICT" != "true" ] && [ "$AIGATE_STRICT" != "false" ]; then
+          echo "::error title=aigate-lite::strict must be exactly true or false"
+          exit 2
+        fi
+        version_re='^[0-9]+(\.[0-9]+)+((a|b|rc)[0-9]+)?(\.post[0-9]+)?(\.dev[0-9]+)?$'
+        if ! [[ "$AIGATE_VERSION" =~ $version_re ]]; then
+          echo "::error title=aigate-lite::version must be one exact release such as 0.9.0 (not a range, a tag name or an empty value)"
+          exit 2
+        fi
+        sha=""
+        if [ -n "$AIGATE_SHA256" ]; then
+          sha="$(printf '%s' "$AIGATE_SHA256" | tr 'A-F' 'a-f')"
+          if ! [[ "$sha" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error title=aigate-lite::sha256 must be 64 hexadecimal digits"
+            exit 2
+          fi
+        fi
+        PY="$(command -v python3 || command -v python || true)"
+        if [ -z "$PY" ]; then
+          echo "::error title=aigate-lite::python3 is not on the PATH of this runner"
+          exit 2
+        fi
+        VENV="${RUNNER_TEMP:-$(mktemp -d)}/aigate-lite-venv"
+        rm -rf "$VENV"
+        "$PY" -m venv "$VENV"
+        if [ -d "$VENV/Scripts" ]; then BIN="$VENV/Scripts"; else BIN="$VENV/bin"; fi
+        if [ -n "$sha" ]; then
+          REQ="${RUNNER_TEMP:-$VENV}/aigate-lite-requirements.txt"
+          printf 'aigate-lite==%s --hash=sha256:%s\n' "$AIGATE_VERSION" "$sha" > "$REQ"
+          "$BIN/python" -m pip install --disable-pip-version-check --no-input --no-deps --only-binary :all: --require-hashes -r "$REQ"
+        else
+          "$BIN/python" -m pip install --disable-pip-version-check --no-input --no-deps --only-binary :all: "aigate-lite==$AIGATE_VERSION"
+        fi
+        "$BIN/aigate-lite" --version
+        echo "bin=$BIN" >> "$GITHUB_OUTPUT"
+    - id: gate
+      name: Check the pull request
+      shell: bash
+      env:
+        AIGATE_BIN: ${{ steps.install.outputs.bin }}
+        AIGATE_STRICT: ${{ inputs.strict }}
+        AIGATE_OFFLINE: ${{ inputs.offline }}
+        AIGATE_ARGS: ${{ inputs.args }}
+        AIGATE_NO_COMMANDS: "1"
+      run: |
+        FLAGS=()
+        if [ "$AIGATE_STRICT" = "true" ]; then FLAGS+=(--strict); fi
+        if [ "$AIGATE_OFFLINE" = "true" ]; then FLAGS+=(--offline); fi
+        set -f
+        EXTRA=($AIGATE_ARGS)
+        set +f
+        "$AIGATE_BIN/aigate-lite" ci --format github ${FLAGS[@]+"${FLAGS[@]}"} ${EXTRA[@]+"${EXTRA[@]}"}
+    - id: sarif
+      name: Write the SARIF report
+      if: always() && inputs.upload-sarif == 'true' && steps.install.outcome == 'success'
+      shell: bash
+      env:
+        AIGATE_BIN: ${{ steps.install.outputs.bin }}
+        AIGATE_STRICT: ${{ inputs.strict }}
+        AIGATE_OFFLINE: ${{ inputs.offline }}
+        AIGATE_ARGS: ${{ inputs.args }}
+        AIGATE_NO_COMMANDS: "1"
+      run: |
+        # Reporting only: the step above decides the result. No outputs are written by this second pass.
+        OUT="$GITHUB_OUTPUT"
+        FLAGS=()
+        if [ "$AIGATE_STRICT" = "true" ]; then FLAGS+=(--strict); fi
+        if [ "$AIGATE_OFFLINE" = "true" ]; then FLAGS+=(--offline); fi
+        set -f
+        EXTRA=($AIGATE_ARGS)
+        set +f
+        SARIF="$RUNNER_TEMP/aigate-lite.sarif"
+        rm -f "$SARIF"
+        rc=0
+        GITHUB_OUTPUT="" "$AIGATE_BIN/aigate-lite" ci ${FLAGS[@]+"${FLAGS[@]}"} ${EXTRA[@]+"${EXTRA[@]}"} --format sarif > "$SARIF" || rc=$?
+        if [ "$rc" -le 1 ] && [ -s "$SARIF" ]; then
+          echo "written=true" >> "$OUT"
+        fi
+        exit 0
+    - id: upload
+      name: Upload the SARIF report
+      if: always() && inputs.upload-sarif == 'true' && steps.sarif.outputs.written == 'true'
+      uses: github/codeql-action/upload-sarif@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+      continue-on-error: true       # code scanning may be off, or a fork pull request has no right to write: never turn the check red
+      with:
+        sarif_file: ${{ runner.temp }}/aigate-lite.sarif
+        category: aigate-lite

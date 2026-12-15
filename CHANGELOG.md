@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `aigate-lite ci`: check the pull request this CI job is for. It works out the range from the CI variables (`GITHUB_BASE_REF`, the
+  event file of a GitHub push or merge queue event, `CI_MERGE_REQUEST_DIFF_BASE_SHA` and `CI_MERGE_REQUEST_TARGET_BRANCH_NAME`
+  for GitLab) or from `--range`, prints which one it used (`aigate-lite 0.9.0 · range origin/main..HEAD (from GITHUB_BASE_REF) · 6 files
+  +88 −3 · agent trailer on 2 of 3 commits`: before the report in text format, on stderr in every other format) and never guesses a
+  branch. For a person and an AI agent alike it reads `.aigate/lite.toml` and `.aigate/baseline.json` as committed at the left end of the
+  range (the base branch's tip), so a pull request cannot loosen its own gate; the configured `[[commands]]` never run. A range with any AI trailer, and `--strict`,
+  are judged by the AI-agent rules. It appends `verdict`, `risk` and `findings` to `$GITHUB_OUTPUT` when that is set. A base that is not
+  in the clone, a shallow cut that hides part of the range, no history joining the head, an empty range from a CI variable (a checkout
+  of the base itself) and an unreadable event file exit 2 with the fix (`fetch-depth: 0` for the first three), never a pass. `check
+  --range` is unchanged. See docs/CI.md and docs/CONTRACT.md.
+- A packaged GitHub Action, `action.yml` at the repository root (a composite action; use it by commit SHA, there is no Marketplace
+  listing). Inputs: `version` (required, exact: it installs `aigate-lite==<version>` into a virtual environment and never the latest),
+  `sha256` (installs with `--require-hashes`), `strict` (exactly `true` or `false`), `offline`, `upload-sarif` and `args` (passed as data, never to a shell);
+  outputs `verdict`, `risk` and `findings`. Every action it uses is pinned by commit. docs/CI.md is rewritten around it: required status
+  check, CODEOWNERS for `.github/workflows/**` and `.aigate/**`, `pull_request` and never `pull_request_target`, fork pull requests.
+  The release process now publishes the wheel's SHA-256 in the release notes.
+- `AIGATE_NO_COMMANDS=1`: `check` skips every `[[commands]]` entry and says so in one note.
+- The evaluation harness can build a range of several commits (`[[commits]]` with `message` and `dir`) and run `aigate-lite ci` (`mode = "ci"`);
+  two training cases (a range of three commits with an AI trailer on one of them, as a range and as `ci`).
+
+### Changed
+- `examples/github-actions.yml` uses the action pins of this repository's own workflows (checkout v7.0.1, setup-python v7.1.0).
+
 ## 0.8.0 — 2026-12-11: faster start-up, an opt-in audit cache, files not fully scanned are counted and listed
 
 ### Added

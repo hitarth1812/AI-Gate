@@ -6,9 +6,10 @@
 # this file can change what runs. Protect .github/workflows/** and .aigate/** with CODEOWNERS and
 # "Require review from Code Owners" (or a ruleset-required workflow), as docs/CI.md explains.
 #
-# Actions are pinned to full commit SHAs (tags can be moved). Pins checked with `git ls-remote --tags`:
-#   actions/checkout v5.1.0, actions/setup-python v6.3.0, github/codeql-action v4.39.1.
-# Update them deliberately (e.g. with Dependabot), never to a tag.
+# Actions are pinned to full commit SHAs (tags can be moved): actions/checkout v7.0.1 and actions/setup-python v7.1.0 as in this
+# repository's own workflows, github/codeql-action v4.39.1. Update them deliberately (e.g. with Dependabot), never to a tag.
+# Prefer the packaged action (action.yml in the aigate-lite repository, see docs/CI.md) unless you want the gate's script
+# committed in your own repository.
 name: aigate-lite
 on:
   pull_request:
@@ -25,11 +26,11 @@ jobs:
       contents: read
       security-events: write          # upload the SARIF report to code scanning
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       # Use the gate and its config from the base branch, so a pull request cannot weaken what checks it.

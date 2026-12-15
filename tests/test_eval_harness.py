@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
+import zlib
 
 import pytest
 
@@ -48,7 +49,7 @@ def test_every_case_is_well_formed():
         if c.family == "clean":
             assert re.fullmatch(r"[0-9a-f]{40}", m["sha"]) and m["repo"].startswith("https://github.com/")
             continue
-        assert c.mode in ("staged", "range", "merge", "detached", "empty", "push")
+        assert c.mode in ("staged", "range", "merge", "detached", "empty", "push", "ci")
         for spec_ in c.must_fire + c.must_not_fire:
             assert spec_["rule"] and spec_["path"], c.id
         for spec_ in c.must_fire:
@@ -62,7 +63,8 @@ def test_labelled_paths_exist_in_the_case(tmp_path):
     for c in CASES:
         if c.family == "clean":
             continue
-        files = {p.relative_to(c.path / d).as_posix() for d in ("before", "after") for p in (c.path / d).rglob("*") if p.is_file()}
+        folders = ("before", "after", *(f"commits/{m['dir']}" for m in c.meta.get("commits", [])))
+        files = {p.relative_to(c.path / d).as_posix() for d in folders for p in (c.path / d).rglob("*") if p.is_file()}
         generated = {g["path"] for g in c.meta.get("generate", [])} | {r["to"] for r in c.meta.get("rename", [])} \
             | {s["path"] for s in c.meta.get("symlink", [])}
         for spec_ in c.must_fire + c.must_not_fire:
@@ -618,6 +620,90 @@ def test_the_push_and_range_baseline_cases_meet_their_labels(tmp_path):
     ids = {"r5-push-newbranch-baselined", "r5-push-newbranch-baselined-agent", "r5-range-selfbaseline"}
     cases = ev.load_cases(only=ids)
     assert {c.id for c in cases} == ids and all(not c.holdout for c in cases)
+    results = {(c.id, who): ev.run_case(c, ROOT / "aigate_lite.py", who, tmp_path / "cache", tmp_path)
+               for c in cases for who in ("person", "agent")}
+    summary = ev.summarize(cases, results)
+    assert summary["failing"] == [] and summary["overall"]["agent_softer"] == 0, summary["failing"]
+
+
+# ---------------------------------------------------------------------------------------------------- commits and mode = "ci"
+
+TRAILER = "Co-Authored-By: Claude <noreply@anthropic.com>"
+
+
+def long_function_text(n=70):
+    return "def long_fn(x):\n" + "".join(f"    x = x + {i}\n" for i in range(n)) + "    return x\n"
+
+
+def write_case(tmp_path, name, mode, who="both", must_fire=()):
+    """A case of three commits, the second with an AI trailer and a function that is long enough for the size rule (agent rules
+    only), in `tmp_path/name`."""
+    folder = tmp_path / name
+    for sub in ("before", "commits/c1", "commits/c2", "commits/c3"):
+        (folder / sub).mkdir(parents=True)
+    (folder / "before" / "base.py").write_text("x = 1\n", encoding="utf-8", newline="\n")
+    (folder / "commits" / "c1" / "a.py").write_text("y = 2\n", encoding="utf-8", newline="\n")
+    (folder / "commits" / "c2" / "long.py").write_text(long_function_text(), encoding="utf-8", newline="\n")
+    (folder / "commits" / "c3" / "c.py").write_text("z = 3\n", encoding="utf-8", newline="\n")
+    head = (f'id = "{name}"\nsource = "seeded"\nlanguage = "python"\norigin = "test"\nwho = "{who}"\nmode = "{mode}"\n'
+            'label_status = "frozen"\n\n[[commits]]\nmessage = "first"\ndir = "c1"\n\n'
+            f'[[commits]]\nmessage = """second\n\n{TRAILER}"""\ndir = "c2"\n\n[[commits]]\nmessage = "third"\ndir = "c3"\n')
+    labels = "".join(f'\n[[must_fire]]\nrule = "{r}"\npath = "{p}"\naction = "{a}"\n' for r, p, a in must_fire)
+    (folder / "case.toml").write_text(head + labels, encoding="utf-8", newline="\n")
+    return ev.Case(folder, holdout=False)
+
+
+def test_a_range_case_with_commits_is_built_as_one_commit_per_entry_with_its_own_message(tmp_path):
+    case = write_case(tmp_path, "case-range-three", "range")
+    (tmp_path / "built").mkdir()
+    repo = ev.build_repo(case, tmp_path / "built", ev.run_env("person", tmp_path))
+    log = ev.git(repo, "log", "--reverse", "--format=%s", env=None).stdout.decode().split("\n")
+    assert log[:4] == ["base", "first", "second", "third"], log
+    body = ev.git(repo, "log", "-1", "--format=%B", "HEAD~1").stdout.decode()
+    assert TRAILER in body
+    assert ev.git(repo, "rev-parse", "--abbrev-ref", "HEAD").stdout.decode().strip() == "topic"
+    assert ev.git(repo, "rev-parse", "main").stdout.decode() != ev.git(repo, "rev-parse", "HEAD").stdout.decode()
+
+
+def test_a_ci_case_leaves_the_base_as_origin_main_and_a_range_case_does_not(tmp_path):
+    ci_case, range_case = write_case(tmp_path, "case-ci-three", "ci"), write_case(tmp_path, "case-range-three", "range")
+    for case, expected in ((ci_case, True), (range_case, False)):
+        (tmp_path / f"built-{case.id}").mkdir()
+        repo = ev.build_repo(case, tmp_path / f"built-{case.id}", ev.run_env("person", tmp_path))
+        probe = subprocess.run(["git", "rev-parse", "--verify", "-q", "refs/remotes/origin/main"], cwd=repo, capture_output=True)
+        assert (probe.returncode == 0) is expected
+
+
+def test_a_range_case_with_commits_is_checked_over_the_whole_range_and_a_trailer_makes_it_agent_for_a_person_too(tmp_path):
+    case = write_case(tmp_path, "case-range-three", "range", must_fire=[("size.function_length", "long.py", "warn")])
+    for who in ("person", "agent"):
+        res = ev.run_case(case, ROOT / "aigate_lite.py", who, tmp_path / "cache", tmp_path / "run")
+        assert res["crash"] is None, res
+        assert res["data"]["label"] == "range main..HEAD" and res["data"]["provenance"]["kind"] == "agent", (who, res["data"]["label"])
+        assert {(f["rule"], f["path"]) for f in res["findings"] if ev.active(f)} >= {("size.function_length", "long.py")}
+
+
+def test_a_ci_case_is_run_as_aigate_lite_ci_whatever_the_runner_has_in_its_environment(tmp_path, monkeypatch):
+    for name, value in (("GITHUB_BASE_REF", "elsewhere"), ("GITHUB_EVENT_NAME", "push"), ("GITHUB_OUTPUT", str(tmp_path / "leak.txt")),
+                        ("CI_MERGE_REQUEST_TARGET_BRANCH_NAME", "elsewhere"), ("CI_MERGE_REQUEST_DIFF_BASE_SHA", "0" * 40)):
+        monkeypatch.setenv(name, value)
+    case = write_case(tmp_path, "case-ci-three", "ci", must_fire=[("size.function_length", "long.py", "warn")])
+    for who in ("person", "agent"):
+        res = ev.run_case(case, ROOT / "aigate_lite.py", who, tmp_path / "cache", tmp_path / "run")
+        assert res["crash"] is None, res
+        assert res["data"]["label"] == "range origin/main..HEAD" and res["data"]["provenance"]["kind"] == "agent"
+        assert {(f["rule"], f["path"]) for f in res["findings"] if ev.active(f)} >= {("size.function_length", "long.py")}
+    assert not (tmp_path / "leak.txt").exists()
+
+
+def test_the_new_commit_cases_meet_their_labels_and_an_agent_is_never_softer(tmp_path):
+    ids = {"seed-range-trailer-1-of-3", "seed-ci-trailer-1-of-3"}
+    cases = ev.load_cases(only=ids)
+    assert {c.id for c in cases} == ids and all(not c.holdout and c.family == "seeded" for c in cases)
+    assert {c.mode for c in cases} == {"range", "ci"}
+    for c in cases:
+        assert len(c.meta["commits"]) == 3 and sum("Co-Authored-By" in m["message"] for m in c.meta["commits"]) == 1, c.id
+        assert zlib.crc32(c.id.encode()) % 5 != 0, c.id                       # a training id
     results = {(c.id, who): ev.run_case(c, ROOT / "aigate_lite.py", who, tmp_path / "cache", tmp_path)
                for c in cases for who in ("person", "agent")}
     summary = ev.summarize(cases, results)

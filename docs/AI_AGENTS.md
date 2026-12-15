@@ -7,6 +7,8 @@ author name, or AI co-author trailers in pushed commits. You can add your own va
 
 - `forbidden_for_agents` paths are blocked: `.aigate/`, CI workflows and hook configs.
 - The config is read from the last commit, so an agent cannot loosen the gate in the same commit.
+- In CI (`aigate-lite ci`, see [CI.md](CI.md)) a range with any AI co-author trailer is judged by these rules as a whole, and the config and
+  baseline of the range's base are read for a person and an agent alike. `ci` changes nothing, so an agent may run it.
 - `AIGATE_ALLOW` and `AIGATE_SKIP` are ignored.
 - These commands refuse to run (exit 1, "refuses to run for an AI agent"), because each one would let an agent loosen or remove
   its own gate: `baseline`, `trust`, `scope set`, `scope add`, `scope clear` and `uninstall`. `scope show` still works. When a
