@@ -10711,13 +10711,22 @@ def run_check(args, env, collect=False):
                         else f"{args.config} is not a config file",
                         "check the path (a relative path is read from the folder you run it in)")
     full = bool(getattr(args, "all", False))
+    ci = bool(getattr(args, "ci", False))           # `aigate-lite ci`: the base of the range is the only source of config and baseline
     stage = "scan" if full else "push" if (args.push or args.range) else "commit"
-    pre = load_config(repo, "worktree", args.config)
+    runs = None
+    if ci:
+        runs = plan_runs(repo, args, env)
+        if getattr(args, "ci_label", None):               # the range was resolved to commit ids: show the name it came from
+            runs = [(f"range {args.ci_label}", *run[1:]) for run in runs]
+        base_rev = getattr(args, "ci_left", None) or runs[0][1]      # the range's left end, not the merge base
+        pre = load_config(repo, base_rev if base_rev and base_rev != repo.empty_tree() else "__none__")
+    else:
+        pre = load_config(repo, "worktree", args.config)
     quick = detect_provenance(env, pre["provenance"]["agent_env"], pre["provenance"]["default"])
-    if env.get("AIGATE_SKIP") == "1" and quick[0] == "human":
+    if env.get("AIGATE_SKIP") == "1" and quick[0] == "human" and not ci:
         print("aigate-lite: skipped (AIGATE_SKIP=1)")
         return 0
-    runs = plan_runs(repo, args, env)
+    runs = runs or plan_runs(repo, args, env)
     if not runs:
         if args.format == "text" and not args.quiet:
             print("aigate-lite: nothing to check")
@@ -10745,11 +10754,13 @@ def run_check(args, env, collect=False):
         agent = provenance[0] == "agent"
         any_agent = any_agent or agent
         ranged = head is not None and not full        # a push or a range: --config then picks the config, never the baseline
+        from_base = agent or ci                       # config and baseline are those of the change's base (ci: for a person too)
         if args.config and not ranged:
             cfg, bl_source = pre, "worktree"
-        elif agent:                                   # an agent cannot loosen the gate for its own change
+        elif from_base:                               # an agent cannot loosen the gate for its own change
             # its change's base; for `check --all` (an audit of HEAD, not a change) HEAD itself
-            source = (repo.commit("HEAD") or "") if head is None else head if full else base
+            source = (repo.commit("HEAD") or "") if head is None else head if full else \
+                (getattr(args, "ci_left", None) or base) if ci else base
             committed = bool(source) and source != repo.empty_tree()
             cfg = pre if args.config else load_config(repo, source) if committed else load_config(repo, "__none__")
             bl_source = source if committed else None
@@ -10785,17 +10796,17 @@ def run_check(args, env, collect=False):
         on_disk = os.path.exists(os.path.join(repo.root, BASELINE_PATH))
         if not on_disk:
             bl_source = None                          # no git reads for repositories without a baseline
-        elif not baseline_applied(repo, bl_source):
+        elif not baseline_applied(repo, bl_source) and not ci:
             baseline_pending = True                   # written but not committed (or staged): the gate does not read it
         if ranged and baseline_from is None:
             bl_source = None                          # a push with no baseline source: nothing applies, to anyone
         ctx.baseline, bl_problems = load_baseline(repo, bl_source)
-        if ranged and agent and bl_source and bl_source != head:
+        if ranged and from_base and bl_source and bl_source != head:
             ctx.baseline &= load_baseline(repo, head)[0]          # what a person reads too: the base's AND the tip's entries
         if bl_source == "" and repo.read(":" + BASELINE_PATH) != repo.read("HEAD:" + BASELINE_PATH):
             bl_problems.append(f"using the staged {BASELINE_PATH}, which differs from HEAD")
         applies = False
-        if ranged and not agent and bl_source:
+        if ranged and not from_base and bl_source:
             applies, apply_problems = baseline_on_push(repo, cfg, baseline_from, bool(args.config))
             bl_problems += apply_problems
         if applies:
@@ -10837,8 +10848,11 @@ def run_check(args, env, collect=False):
         if head is not None:
             if len(commits) > 300:
                 notes.append(f"{len(commits)} commits: secrets scanned in the first 300 only")
+            cut = shallow_commits(repo) if ci else ()
             for sha in commits[:300]:
                 parent = (parents[sha] if sha in parents else repo.commit(sha + "^")) or repo.empty_tree()
+                if sha in cut:                          # a shallow clone hides its parent: the range's base is the nearest known one
+                    parent = base
                 try:
                     per_commit = collect_changes(repo, parent, sha)
                     findings += check_secrets(ctx, per_commit, f" (commit {sha[:8]})")
@@ -10851,9 +10865,19 @@ def run_check(args, env, collect=False):
         findings += gap_findings
         if ctx.budget.timings:
             SLOWEST.extend(ctx.budget.timings)
+        if ci and any(fc.path in (CONFIG_PATH, BASELINE_PATH) for fc in changes):
+            note = (f"this change edits {CONFIG_PATH} or {BASELINE_PATH}: ci judges it by the base of the range, "
+                    "so the edit counts once it is merged")
+            notes += [note] if note not in notes else []
         if not args.no_commands and not full:
-            paths = [fc.path for fc in changes if not fc.deleted]
-            findings += run_commands(ctx, stage, paths, trusted=bool(args.config))
+            if ci or env.get("AIGATE_NO_COMMANDS") == "1":
+                note = ("[[commands]] are never run by `aigate-lite ci`" if ci
+                        else "[[commands]] not run (AIGATE_NO_COMMANDS=1)")
+                if cfg["commands"] and note not in notes:
+                    notes.append(note)
+            else:
+                paths = [fc.path for fc in changes if not fc.deleted]
+                findings += run_commands(ctx, stage, paths, trusted=bool(args.config))
         if merge:
             notes.append("merge commit: incoming changes from the merged branch are checked too")
     registry.save()
@@ -10898,6 +10922,8 @@ def run_check(args, env, collect=False):
         return res
     if args.format == "text" and not args.quiet and verdict in ("fix", "block") and stage != "push":
         res.fixable = _count_fixable(repo, findings, full)
+    if getattr(args, "announce", None):                 # `ci`: its source line and $GITHUB_OUTPUT, before the report
+        args.announce(res)
     view = {"summary": getattr(args, "summary", False), "group_by": getattr(args, "group_by", "path"),
             "max": getattr(args, "max_findings", None)}
     if view["max"] is not None and view["max"] < 0:
@@ -10921,6 +10947,173 @@ def run_check(args, env, collect=False):
     except BrokenPipeError:                      # the reader stopped early: the verdict is known, so exit with it, quietly
         silence_stdout()
     return 1 if verdict in ("fix", "block") else 0
+
+
+# --------------------------------------------------------------------------- aigate-lite ci
+
+CI_FULL_HISTORY = ("fetch the full history: `fetch-depth: 0` on actions/checkout (GitHub Actions), `GIT_DEPTH: 0` "
+                   "(GitLab CI), or `git fetch --unshallow`")
+CI_NAME_THE_RANGE = "name the range yourself: aigate-lite ci --range origin/main..HEAD"
+SHA_RE = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+BRANCH_RE = re.compile(r"[\w@+][\w./@+-]*")
+
+
+def shallow_commits(repo) -> set:
+    """The commits a shallow clone cut off at (their parents are not here); empty for a full clone."""
+    try:
+        with open(repo.git_path("shallow"), encoding="ascii") as fh:
+            return {ln.strip() for ln in fh if ln.strip()}
+    except (OSError, GitError, UnicodeDecodeError):
+        return set()
+
+
+def _event(env) -> dict:
+    """The GitHub event file as a mapping, or a clean exit 2: a file that is missing, huge, not JSON or nested too deeply."""
+    path = env.get("GITHUB_EVENT_PATH")
+    try:
+        if path and os.path.getsize(path) <= 5_000_000:
+            with open(path, encoding="utf-8") as fh:
+                data = json.load(fh)
+            if isinstance(data, dict):
+                return data
+    except (OSError, ValueError, RecursionError, MemoryError):
+        pass
+    raise GitError(f"cannot read the event file {path!r} (GITHUB_EVENT_PATH)", CI_NAME_THE_RANGE)
+
+
+def ci_range(explicit, env) -> tuple:
+    """(BASE..HEAD to show, where it came from, the exact left end, the exact right end): `--range`, a GitHub pull request (GITHUB_BASE_REF), a GitHub push or merge-queue
+    event (the commits its event file names), or a GitLab merge request. Never a guess: without a source it is an error. The two
+    exact ends are what to resolve (a full ref name or a commit id), never the shown name: a tag or a branch called `origin/main`
+    must not take the place of the remote-tracking ref. They are None for `--range`, which is read as git reads it."""
+    if explicit:
+        return explicit, "--range", None, None
+    base = env.get("GITHUB_BASE_REF", "")
+    if base:
+        if not BRANCH_RE.fullmatch(base) or ".." in base:
+            raise GitError(f"GITHUB_BASE_REF is not a branch name: {base!r}", CI_NAME_THE_RANGE)
+        return f"origin/{base}..HEAD", "GITHUB_BASE_REF", f"refs/remotes/origin/{base}", None
+    name = env.get("GITHUB_EVENT_NAME", "")
+    if env.get("GITHUB_EVENT_PATH") and name in ("push", "merge_group"):
+        event = _event(env)
+        pair = (event.get("before"), event.get("after")) if name == "push" else \
+            ((event.get("merge_group") or {}).get("base_sha"), (event.get("merge_group") or {}).get("head_sha")) \
+            if isinstance(event.get("merge_group"), dict) else (None, None)
+        if all(isinstance(v, str) and SHA_RE.fullmatch(v) for v in pair) and set(pair[0]) != {"0"}:
+            return f"{pair[0]}..{pair[1]}", "GITHUB_EVENT_PATH", pair[0], pair[1]
+        raise GitError(f"the {name} event names no base commit (a push that creates a branch has none)", CI_NAME_THE_RANGE)
+    sha = env.get("CI_MERGE_REQUEST_DIFF_BASE_SHA", "")
+    if sha:
+        if not SHA_RE.fullmatch(sha):
+            raise GitError(f"CI_MERGE_REQUEST_DIFF_BASE_SHA is not a commit id: {sha!r}", CI_NAME_THE_RANGE)
+        return f"{sha}..HEAD", "CI_MERGE_REQUEST_DIFF_BASE_SHA", sha, None
+    target = env.get("CI_MERGE_REQUEST_TARGET_BRANCH_NAME", "")
+    if target:
+        if not BRANCH_RE.fullmatch(target) or ".." in target:
+            raise GitError(f"CI_MERGE_REQUEST_TARGET_BRANCH_NAME is not a branch name: {target!r}", CI_NAME_THE_RANGE)
+        return f"origin/{target}..HEAD", "CI_MERGE_REQUEST_TARGET_BRANCH_NAME", f"refs/remotes/origin/{target}", None
+    raise GitError("cannot tell the range: none of GITHUB_BASE_REF, a GitHub push or merge-queue event, "
+                   "CI_MERGE_REQUEST_DIFF_BASE_SHA or CI_MERGE_REQUEST_TARGET_BRANCH_NAME is set", CI_NAME_THE_RANGE)
+
+
+def _parents_are_known(repo, sha, start) -> bool:
+    """Whether every real parent of the shallow commit `sha` is in this clone and already part of `start`'s history, so
+    nothing hidden by the shallow cut can belong to the range (a commit's own parent lines are still in its object)."""
+    header = repo.git("cat-file", "commit", sha).split("\n\n", 1)[0]
+    for parent in (ln.split()[1] for ln in header.splitlines() if ln.startswith("parent ") and len(ln.split()) > 1):
+        if not repo.commit(parent):
+            return False
+        probe = subprocess.run(["git", "merge-base", "--is-ancestor", parent, start], cwd=repo.root, capture_output=True)
+        if probe.returncode != 0:
+            return False
+    return True
+
+
+def _exact_commit(repo, name):
+    """The commit `name` is, read as a full ref name or a commit id and nothing else (git's own short-name rules would let a tag
+    or a branch called `origin/main` win), or None."""
+    PROFILE["git_calls"] += 1
+    proc = subprocess.run(["git", "rev-parse", "--verify", "--quiet", "--end-of-options", name + "^{commit}"], cwd=repo.root,
+                          capture_output=True, text=True)
+    return proc.stdout.strip() if proc.returncode == 0 else None
+
+
+def ci_history(repo, spec, source, left=None, right=None) -> tuple:
+    """(left end, right end, the non-merge commits, how many commits the range holds), or exit 2 (a GitError) with the fix when its
+    base or the common history is not in this clone, or a shallow cut hides part of the range: a gate must never pass because
+    it could not see the change."""
+    a, b = re.split(r"\.\.\.?", spec, maxsplit=1) if ".." in spec else (spec, "HEAD")
+    a, b = a or "HEAD", b or "HEAD"
+    shallow = run_git(repo.root, "rev-parse", "--is-shallow-repository", check=False).strip() == "true"
+    why = " (this clone is shallow)" if shallow else ""
+    start = _exact_commit(repo, left) if left else repo.commit(a)
+    head = _exact_commit(repo, right) if right else repo.commit(b)
+    if not start or not head:
+        raise GitError(f"cannot resolve the range {spec} (from {source}): {a if not start else b} is not in this clone{why}",
+                       CI_FULL_HISTORY)
+    if run_git(repo.root, "merge-base", start, head, check=False).strip() == "":
+        raise GitError(f"the range {spec} (from {source}) has no common history in this clone{why}: the base of the pull "
+                       "request cannot be told apart from its own changes", CI_FULL_HISTORY)
+    listed = repo.git("rev-list", f"{start}..{head}").split()
+    hidden = [sha for sha in listed if sha in shallow_commits(repo)] if shallow else []
+    if any(not _parents_are_known(repo, sha, start) for sha in hidden):
+        raise GitError(f"the range {spec} (from {source}) reaches commits whose parents this shallow clone does not hold: "
+                       "part of the pull request is not visible, so it cannot be judged", CI_FULL_HISTORY)
+    commits = repo.git("rev-list", "--reverse", "--no-merges", f"{start}..{head}").split()
+    return start, head, commits, len(listed)
+
+
+def _ci_line(res, spec, source, commits, repo) -> str:
+    messages, authors, _ = _commit_info(repo, commits) if commits else ((), (), {})
+    marked = sum(1 for i, m in enumerate(messages)
+                 if AI_TRAILER_RE.search(m or "") or any("(aider)" in (x or "") for x in authors[2 * i:2 * i + 2]))
+    n, files = len(commits), res.stats["files"]
+    trailer = f"agent trailer on {marked} of {_plural(n, 'commit')}" if marked else f"no agent trailer in {_plural(n, 'commit')}"
+    return (f"aigate-lite {__version__} · range {spec} (from {source}) · {_plural(files, 'file')} "
+            f"+{res.stats['added']} \u2212{res.stats['removed']} · {trailer}")
+
+
+def _ci_output(path, res) -> None:
+    """Append verdict, risk and findings (the active ones) to $GITHUB_OUTPUT: values the tool made, never text of the change."""
+    active = sum(1 for f in res.findings if not f.allowed)
+    try:
+        with open(path, "a", encoding="utf-8", newline="\n") as fh:
+            fh.write(f"verdict={res.verdict}\nrisk={res.risk:g}\nfindings={active}\n")
+    except OSError as e:
+        print(f"aigate-lite: cannot write $GITHUB_OUTPUT ({e.strerror or e})", file=sys.stderr)
+
+
+def cmd_ci(args) -> int:
+    """`aigate-lite ci`: check the pull request this CI job is for. The range comes from the CI variables (or --range) and is
+    printed with its source; the config and the baseline are those of the range's BASE for a person and an AI agent alike; the
+    configured [[commands]] never run. A range with an AI trailer, and --strict, are judged by the agent rules."""
+    import argparse
+    env = dict(os.environ)
+    repo = Repo.discover()
+    spec, source, exact_left, exact_right = ci_range(args.range, env)
+    left, tip, commits, held = ci_history(repo, spec, source, exact_left, exact_right)
+    if not held:
+        if source != "--range":
+            raise GitError(f"the range is empty: is the checkout the base branch? ({spec}, from {source})",
+                           "check out the pull request's own commit (on GitHub: the `pull_request` event, not "
+                           "`pull_request_target`), or name the range yourself: aigate-lite ci --range BASE..HEAD")
+        print(f"aigate-lite: note: the range is empty ({spec} holds no commits), so nothing was checked", file=sys.stderr)
+    if args.strict:
+        env["AIGATE_PROVENANCE"] = "agent"
+    out_path = env.get("GITHUB_OUTPUT")
+
+    def announce(res):
+        line = _ci_line(res, spec, source, commits, repo)
+        print(line, file=sys.stdout if args.format == "text" and not args.quiet else sys.stderr)
+        if out_path:
+            _ci_output(out_path, res)
+
+    ns = argparse.Namespace(staged=False, range=spec if source == "--range" else f"{left}..{tip}", push=False, all=False, remote=None, format=args.format,
+                            offline=args.offline, cache=args.cache, no_cache=args.no_cache, no_commands=False, config=None,
+                            quiet=args.quiet, verbose=args.verbose, color=args.color, summary=args.summary,
+                            group_by=args.group_by, max_findings=args.max_findings, deep=False, strict=args.strict,
+                            ci=True, ci_left=left, ci_label=spec if source != "--range" else None, announce=announce)
+    return run_check(ns, env)
 
 
 # --------------------------------------------------------------------------- hooks and small commands
@@ -12936,6 +13129,24 @@ def build_parser():
                    help="how the text report groups findings (default: path)")
     c.add_argument("--max-findings", type=int, metavar="N", default=None,
                    help="show at most N findings (the verdict still counts all of them)")
+    ci = sub.add_parser("ci", help="check the pull request this CI job is for: its range from the CI variables, the config and "
+                                   "baseline of its base, no [[commands]]")
+    ci.add_argument("--range", metavar="BASE..HEAD",
+                    help="the range to check; without it: GITHUB_BASE_REF, a GitHub push or merge-queue event, or a GitLab merge request")
+    ci.add_argument("--strict", action="store_true", help="judge everything by the AI-agent rule set, as for a range with an AI trailer")
+    ci.add_argument("--format", choices=("text", "json", "github", "sarif", "agent"), default="text")
+    ci.add_argument("--offline", action="store_true", help="skip registry lookups")
+    ci.add_argument("--cache", action="store_true", help="use the result cache (off in CI unless the config asks for it)")
+    ci.add_argument("--no-cache", action="store_true", help="ignore the local lookup and result caches")
+    ci.add_argument("-q", "--quiet", action="store_true", help="print only problems that stop the merge")
+    ci.add_argument("-v", "--verbose", action="store_true", help="show hints, fingerprints and allowed findings")
+    ci.add_argument("--color", choices=("auto", "always", "never"), default="auto")
+    ci.add_argument("--summary", action="store_true",
+                    help="counts per rule and per top directory and the biggest files, instead of every finding")
+    ci.add_argument("--group-by", choices=("path", "rule"), default="path",
+                    help="how the text report groups findings (default: path)")
+    ci.add_argument("--max-findings", type=int, metavar="N", default=None,
+                    help="show at most N findings (the verdict still counts all of them)")
     a = sub.add_parser("audit", help="check every tracked file (same as `check --all`)")
     a.add_argument("--format", choices=("text", "json", "github", "sarif", "agent"), default="text")
     a.add_argument("--offline", action="store_true", help="skip registry lookups")
@@ -13040,11 +13251,11 @@ def main(argv=None) -> int:
         args = build_parser().parse_args(argv)
         command = args.command
         global ANNOUNCE_REPO       # a hook run (check --staged / --push) starts at the top of the repository: nothing to say
-        ANNOUNCE_REPO = command in ("check", "audit", "review", "setup", "install", "unvendor", "uninstall", "init", "scope",
+        ANNOUNCE_REPO = command in ("check", "audit", "review", "ci", "setup", "install", "unvendor", "uninstall", "init", "scope",
                                     "trust", "baseline", "fix") and not (command == "check" and (args.staged or args.push))
         if args.command == "check":
             return run_check(args, dict(os.environ))
-        return {"review": cmd_review, "setup": cmd_setup, "audit": cmd_audit, "install": cmd_install, "unvendor": cmd_unvendor, "uninstall": cmd_uninstall, "init": cmd_init, "scope": cmd_scope,
+        return {"ci": cmd_ci, "review": cmd_review, "setup": cmd_setup, "audit": cmd_audit, "install": cmd_install, "unvendor": cmd_unvendor, "uninstall": cmd_uninstall, "init": cmd_init, "scope": cmd_scope,
                 "explain": cmd_explain, "trust": cmd_trust,
                 "doctor": cmd_doctor, "baseline": cmd_baseline,
                 "fix": cmd_fix}[args.command](args)

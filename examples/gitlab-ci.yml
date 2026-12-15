@@ -2,6 +2,8 @@
 # .aigate/aigate_lite.py. To make it blocking: Settings > Merge requests > "Pipelines must succeed".
 #
 # The gate and its config are taken from the target branch, so a merge request cannot weaken them.
+# A job that installs a pinned release can run `aigate-lite ci` instead (pip install aigate-lite==<version>, GIT_DEPTH: 0): it names
+# the range from GitLab's variables and reads the config from the target branch itself (docs/CI.md).
 # Fork merge requests: by default their pipelines run in the fork, where "origin" is the fork itself.
 # Run them in the parent project (Settings > CI/CD > "Run pipelines in the parent project for merge
 # requests from forks") or this job only checks the fork against its own copy.

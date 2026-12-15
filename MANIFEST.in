@@ -2,7 +2,7 @@
 # only aigate_lite.py and its dist-info, which scripts/release_check.py checks).
 include CHANGELOG.md README.md LICENSE NOTICE requirements-dev.txt
 include SECURITY.md CONTRIBUTING.md CODE_OF_CONDUCT.md AGENTS.md PROGRESS.md
-include .gitattributes .pre-commit-hooks.yaml .editorconfig
+include .gitattributes .pre-commit-hooks.yaml .editorconfig action.yml
 graft tests
 graft bench
 graft docs

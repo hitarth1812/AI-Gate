@@ -1,7 +1,8 @@
 # The contract: what stays stable
 
 This page says what you can depend on when you run aigate-lite from a script, a CI job or an agent. Everything here is tested
-(`tests/test_json_contract.py`, `tests/test_output.py`, `tests/test_agent_format.py`, `tests/test_ci.py`).
+(`tests/test_json_contract.py`, `tests/test_output.py`, `tests/test_agent_format.py`, `tests/test_ci.py`,
+`tests/test_ci_command.py`, `tests/test_action.py`).
 
 ## Exit codes
 
@@ -13,6 +14,36 @@ This page says what you can depend on when you run aigate-lite from a script, a 
 
 An internal error never passes silently. A check that fails becomes a `gate.error` finding: a BLOCK by default; `[gate]
 fail_closed = false` softens it to a warning for a person only, and it stays a BLOCK for an AI agent whatever the config says.
+
+## `aigate-lite ci`
+
+`ci` is `check --range` for a CI job, with the same formats (`text`, `json`, `github`, `sarif`, `agent`) and the same exit
+codes: `0` pass or warnings only, `1` fix or block, `2` for anything that stops it from judging the change. Exit `2` is
+never a pass: no range source, a base commit that is not in the clone (a shallow checkout), no common history between
+the base and the head, a shallow cut that hides part of the range, an empty range from a CI variable (`the range is empty: is the
+checkout the base branch?`; an explicit `--range` that is empty exits `0` with a note on stderr), an event file that cannot be
+read (`cannot read the event file`), an unknown option (`ci` has no `--config` and no `--no-commands`), an internal error. Each prints one
+`aigate-lite: ...` line with a `fix:` line (the usual one is `fetch-depth: 0` / `GIT_DEPTH: 0`).
+
+- **One source line**, before the report in `--format text`, on stderr for every other format (so stdout stays one clean
+  document):
+
+  ```
+  aigate-lite 0.9.0 · range origin/main..HEAD (from GITHUB_BASE_REF) · 6 files +88 −3 · agent trailer on 2 of 3 commits
+  ```
+
+  The text after `range` is the range; `(from ...)` is `--range`, `GITHUB_BASE_REF`, `GITHUB_EVENT_PATH` (a push or merge-queue
+  event: its two commits), `CI_MERGE_REQUEST_DIFF_BASE_SHA` or `CI_MERGE_REQUEST_TARGET_BRANCH_NAME`, in that order of
+  preference after an explicit `--range`. The last part is `no agent trailer in N commits` when no commit carries an AI
+  trailer. The words and the order are stable; the numbers are the change's.
+- **Config and baseline come from the left end of the range, for everyone.** `.aigate/lite.toml` and `.aigate/baseline.json` as
+  committed at the left end (the base branch's tip, not the merge base) are the only ones read, for a person and for an AI agent; the change's own copies are ignored
+  (a note says so when it edits them). `[[commands]]` never run; one note says so when the base config has any.
+- **Who is judged:** a range with any AI-attributed commit, an AI agent's environment, and `--strict` are judged by the AI
+  agent rules (see [AI_AGENTS.md](AI_AGENTS.md)); a range of person commits only is judged by the person rules.
+- **`$GITHUB_OUTPUT`**: when set, `ci` appends three lines: `verdict=pass|warn|fix|block`, `risk=<0 to 100>`, `findings=<n>`
+  (findings that count; allowed ones are not). Nothing is written when `ci` exits 2. A file that cannot be written is a
+  one-line note on stderr and does not change the exit code.
 
 ## `--format json`
 

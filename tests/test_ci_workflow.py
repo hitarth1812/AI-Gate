@@ -183,3 +183,18 @@ def test_the_evaluation_job_compares_the_result_cache_on_and_off():
     job = code(jobs(text_of(CI))["eval"])
     steps = re.findall(r"run: (.*eval/run\.py --cache-compare.*)", job)
     assert len(steps) == 1 and "--update-ratchet" not in steps[0] and "--families real,seeded,adversarial" in steps[0], steps
+
+
+# ---- the packaged action ------------------------------------------------------------------------------------------
+
+def test_the_packaged_action_pins_every_action_it_uses_by_a_forty_character_commit():
+    uses = re.findall(r"^\s*-?\s*uses:\s*(\S+)", text_of(ROOT / "action.yml"), re.M)
+    assert uses
+    for ref in uses:
+        assert re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", ref), ref
+
+
+@pytest.mark.parametrize("path", WORKFLOWS, ids=lambda p: p.name)
+def test_no_workflow_runs_the_repositorys_own_action_file(path):
+    # `uses: ./` on a pull request would run the action file of the pull request itself
+    assert not re.search(r"^\s*-?\s*uses:\s*\./", text_of(path), re.M)
