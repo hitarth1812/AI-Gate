@@ -1,0 +1,31 @@
+id = "seeded-range-bypass-ai-coauthor"
+source = "seeded"
+language = "python"
+origin = "authored for the bypass report of aigate-lite ci: the first commit went through the hooks and carries a trailer; the second names an AI co-author and was made without them, so it is reported at the agent level for a person run too"
+who = "both"
+mode = "ci"
+label_status = "frozen"
+
+[[commits]]
+message = """add a name helper"""
+dir = "c1"
+hooks = true
+
+[[commits]]
+message = """add the report
+
+Co-Authored-By: Claude <noreply@anthropic.com>"""
+dir = "c2"
+
+[[must_fire]]
+rule = "gate.bypassed"
+path = "(commit #2)"
+action = "fix"
+
+[[must_not_fire]]
+rule = "gate.bypassed"
+path = "(commit #1)"
+
+[[must_not_fire]]
+rule = "gate.trailer_mismatch"
+path = "(commit #1)"

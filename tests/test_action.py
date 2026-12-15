@@ -411,7 +411,7 @@ def test_a_strict_value_that_is_not_exactly_true_or_false_stops_before_python_ru
 
 @needs_bash
 def test_strict_judges_a_person_pull_request_by_the_agent_rules(doc, tmp_path, repo):
-    pull_request(repo, [("add a long function", {"long.py": long_function()})])
+    pull_request(repo, [("add a long function", {"long.py": long_function()})], trailer=False)
     first = tmp_path / "plain"
     first.mkdir()
     plain = run_action(doc, first, repo, action_inputs())
@@ -424,7 +424,7 @@ def test_strict_judges_a_person_pull_request_by_the_agent_rules(doc, tmp_path, r
 
 @needs_bash
 def test_a_clean_pull_request_passes_and_sets_the_outputs(doc, tmp_path, repo):
-    pull_request(repo, [("add a clean file", {"app.py": "x = 1\n"})])
+    pull_request(repo, [("add a clean file", {"app.py": "x = 1\n"})], trailer=False)
     run = run_action(doc, tmp_path, repo, action_inputs())
     assert run.step("gate").returncode == 0, run.step("gate").stderr
     assert run.outputs["gate"] == {"verdict": "pass", "risk": "0", "findings": "0"}

@@ -23,7 +23,25 @@
 - The evaluation harness can build a range of several commits (`[[commits]]` with `message` and `dir`) and run `aigate-lite ci` (`mode = "ci"`);
   two training cases (a range of three commits with an AI trailer on one of them, as a range and as `ci`).
 
+- The check trailer: a third hook, `commit-msg` (installed by `setup` and `install`, checked by `doctor`, removed by `uninstall`),
+  adds one `Aigate-Lite: <version> <pass|warn> <human|agent|agent=NAME> sha256:<hash>` line to a commit that passed the check. The
+  hash covers the change (not its position, so a rebase keeps it) and the config file; an amend carries two hashes. `aigate-lite ci`
+  reports a commit with no trailer as `gate.bypassed` and one whose trailer does not match as `gate.trailer_mismatch` (a WARN for a
+  person, a FIX for an AI-attributed commit or under `--strict`; never accepted by a baseline; merge commits and squash commits with
+  two or more trailers are exempt). The `ci` source line and `--summary` say how many commits carry a valid trailer, and `--format json` has
+  `summary.trailers`. Two new rules (79 in all). `[gate] trailer = false` turns it off; `[gate] trailer_exempt` lists the exemptions.
+  A trailer is a signal, not proof. A line counts as a trailer only with the whole shape of one and never as the first line of a
+  message; an amend carries the second hash only when the amended commit was itself validly stamped; a squash commit is exempt only
+  with distinct well-formed hashes and no AI named by the message, author or committer; the newest 300 commits are checked one by
+  one and any older ones are one finding. See docs/CONTRACT.md, docs/CI.md and docs/USAGE.md.
+- The evaluation harness can run the hooks for a commit of a range (`hooks = true`) and sets a commit's environment (`env`); three
+  training cases for the bypass report.
+
 ### Changed
+- A commit whose message names an AI (`Co-Authored-By: Claude`, an `Aigate-Lite: ... agent` trailer, ...) is now checked again by the
+  AI-agent rules in the `commit-msg` hook, so a person's `pre-commit` result cannot be kinder than the message's own claim; the hook
+  stops the commit when that check fails. Every commit made with the hooks installed now carries a trailer line (`[gate] trailer =
+  false` turns it off).
 - `examples/github-actions.yml` uses the action pins of this repository's own workflows (checkout v7.0.1, setup-python v7.1.0).
 
 ## 0.8.0 — 2026-12-11: faster start-up, an opt-in audit cache, files not fully scanned are counted and listed

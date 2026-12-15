@@ -188,7 +188,35 @@ def apply_generators(case: Case, repo: Path):
         p.write_bytes(data)
 
 
-def build_repo(case: Case, root: Path, env: dict) -> Path:
+def hook_flow(repo: Path, script: Path, env: dict, message: str, who: str) -> None:
+    """What the installed hooks do for one commit, without installing them: `check --staged`, then `check --commit-msg FILE`,
+    then the commit itself without the hooks. `who` ("person" | "agent") is the provenance of the whole flow, whatever the case
+    is later run as, so the repository is the same for both runs. A change the gate stops is a mistake in the case."""
+    hook_env = {k: v for k, v in env.items() if k not in STRIP and not k.startswith("AIGATE_AGENT")}
+    hook_env.pop("AIGATE_PROVENANCE", None)
+    if who == "agent":
+        hook_env["CLAUDECODE"] = "1"
+    subprocess.run([sys.executable, "-S", str(script), "check", "--staged", "--no-cache", "--no-commands"], cwd=repo, env=hook_env,
+                   capture_output=True, check=True)
+    msg = repo / ".git" / "COMMIT_EDITMSG"
+    msg.write_text(message + "\n", encoding="utf-8", newline="\n")
+    subprocess.run([sys.executable, "-S", str(script), "check", "--commit-msg", str(msg)], cwd=repo, env=hook_env,
+                   capture_output=True, check=True)
+    git(repo, "commit", "-q", "--no-verify", "-F", str(msg), env=env)
+
+
+def number_commit_paths(findings: list, shas: list) -> list:
+    """`(commit <12 hex>)` -> `(commit #N)`, N the place of that commit among the case's own commits (1 is the oldest): a finding
+    about a commit then has the same name in every build of the case, and a label can name it."""
+    out = []
+    for f in findings:
+        m = re.fullmatch(r"\(commit ([0-9a-f]{12})\)", f.get("path") or "")
+        n = next((i for i, sha in enumerate(shas, 1) if m and sha.startswith(m.group(1))), None)
+        out.append({**f, "path": f"(commit #{n})"} if n else f)
+    return out
+
+
+def build_repo(case: Case, root: Path, env: dict, script: Path | None = None) -> Path:
     repo = root / "repo"
     repo.mkdir()
     git(repo, "init", "-q", "-b", "main", env=env)
@@ -208,7 +236,10 @@ def build_repo(case: Case, root: Path, env: dict) -> Path:
         for c in case.commits:
             copy_tree(case.path / "commits" / c["dir"], repo)
             git(repo, "add", "-A", env=env)
-            git(repo, "commit", "-q", "--no-verify", "-m", c["message"], env=env)
+            if c.get("hooks"):                                      # hooks = true: the commit goes through the hook flow
+                hook_flow(repo, script or ROOT / "aigate_lite.py", env, c["message"], c.get("env", "person"))
+            else:
+                git(repo, "commit", "-q", "--no-verify", "-m", c["message"], env=env)
         return repo
     if case.mode == "detached":
         git(repo, "checkout", "-q", "--detach", env=env)
@@ -368,7 +399,7 @@ def run_case(case: Case, script: Path, who: str, cache: Path, tmp_root: Path, cl
         got[0]["passes"] = got
         return got[0]
     try:
-        repo = build_repo(case, tmp, env)
+        repo = build_repo(case, tmp, env, script)
     except subprocess.CalledProcessError as e:
         return {"crash": "case setup failed: " + (e.stderr or b"").decode(errors="replace")[-160:], "findings": [],
                 "ms": 0, "verdict": None}
@@ -397,6 +428,10 @@ def run_case(case: Case, script: Path, who: str, cache: Path, tmp_root: Path, cl
             for f in data.get("must_fix", []) + data.get("should_check", []):
                 if (f["rule"], f["path"], f.get("line")) not in seen:
                     res["findings"].append({**f, "allowed": f.get("allowed", False)})
+    if case.mode == "ci" and case.commits:                  # a finding about a commit is named by its number, not by its id
+        shas = git(repo, "rev-list", "--reverse", "refs/remotes/origin/main..HEAD", env=env).stdout.decode().split()
+        for res in got:
+            res["findings"] = number_commit_paths(res["findings"], shas)
     shutil.rmtree(tmp, ignore_errors=True)
     got[0]["passes"] = got
     return got[0]

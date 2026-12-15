@@ -96,7 +96,11 @@ checks `HEAD~1..HEAD`; with `mode = "push"` it is committed the same way and the
 new branch to a remote that holds none of the history (`check --push`, fed `refs/heads/main <HEAD> refs/heads/main 000...0`). With `[[commits]]` (`message`, `dir`) a range or `ci` case is built as one commit per entry: the files of `commits/<dir>/` are
 overlaid and committed with that message, on a branch `topic` made from `before/` (the range is `main..HEAD`). `mode = "ci"` runs
 `aigate-lite ci` for a pull request against `origin/main` (`GITHUB_BASE_REF=main`, every other CI variable emptied); without
-`[[commits]]` the overlay of `after/` is committed as one commit. Extra keys: `delete = [...]`, `[[rename]] from/to`,
+`[[commits]]` the overlay of `after/` is committed as one commit. A commit may also say `hooks = true` (the commit goes through the
+hook flow: `check --staged`, then `check --commit-msg`, then the commit without the hooks, so it carries the `Aigate-Lite:` trailer;
+a change the gate stops is an error in the case) and `env = "person"` (the default) or `env = "agent"` (the flow runs as an AI agent),
+the same whatever the case is later run as. In a `ci` case a finding about a commit has the path `(commit #N)`, N being the place of
+the commit among the case's own commits (1 is the oldest), so a label can name it. Extra keys: `delete = [...]`, `[[rename]] from/to`,
 `[[symlink]] path/target`, `[[gitlink]] path/sha`, `[[transform]] path/kind` (`crlf mixed latin1 bom nul utf16`) and
 `[[generate]] path/kind/size` (`long_line binary deep_json deep_python many_lines many_files big_text empty`): content
 that is huge, binary or oddly encoded is made at run time and never committed.

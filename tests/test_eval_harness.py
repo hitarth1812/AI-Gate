@@ -708,3 +708,92 @@ def test_the_new_commit_cases_meet_their_labels_and_an_agent_is_never_softer(tmp
                for c in cases for who in ("person", "agent")}
     summary = ev.summarize(cases, results)
     assert summary["failing"] == [] and summary["overall"]["agent_softer"] == 0, summary["failing"]
+
+
+# ---------------------------------------------------------------------------------------------------- hooks = true, env, commit names
+
+def write_hook_case(tmp_path, name, commits, mode="ci", who="both", must_fire=()):
+    """A case whose [[commits]] are (message, extra toml lines) pairs; each commit adds one clean file `fN.py`."""
+    folder = tmp_path / name
+    (folder / "before").mkdir(parents=True)
+    (folder / "before" / "base.py").write_text("x = 1\n", encoding="utf-8", newline="\n")
+    body = ""
+    for n, (message, extra) in enumerate(commits, 1):
+        (folder / "commits" / f"c{n}").mkdir(parents=True)
+        (folder / "commits" / f"c{n}" / f"f{n}.py").write_text("def f():\n    return %d\n" % n, encoding="utf-8", newline="\n")
+        body += f'\n[[commits]]\nmessage = """{message}"""\ndir = "c{n}"\n{extra}'
+    labels = "".join(f'\n[[must_fire]]\nrule = "{r}"\npath = "{p}"\naction = "{a}"\n' + (f'agent_action = "{g}"\n' if g else "")
+                     for r, p, a, g in must_fire)
+    head = (f'id = "{name}"\nsource = "seeded"\nlanguage = "python"\norigin = "test"\nwho = "{who}"\nmode = "{mode}"\n'
+            'label_status = "frozen"\n')
+    (folder / "case.toml").write_text(head + body + labels, encoding="utf-8", newline="\n")
+    return ev.Case(folder, holdout=False)
+
+
+def build(case, tmp_path, who="person"):
+    (tmp_path / f"b-{case.id}-{who}").mkdir()
+    return ev.build_repo(case, tmp_path / f"b-{case.id}-{who}", ev.run_env(who, tmp_path))
+
+
+def body_of(repo, rev):
+    return ev.git(repo, "log", "-1", "--format=%B", rev).stdout.decode()
+
+
+def test_a_commit_with_hooks_true_goes_through_the_hook_flow_and_carries_a_trailer(tmp_path):
+    case = write_hook_case(tmp_path, "case-hooks", [("first", 'hooks = true\n'), ("second", ""),
+                                                     ("third", 'hooks = true\nenv = "agent"\n')])
+    repo = build(case, tmp_path)
+    first, second, third = (body_of(repo, f"HEAD~{n}") for n in (2, 1, 0))
+    assert re.search(r"^Aigate-Lite: \S+ pass human sha256:[0-9a-f]{32}$", first, re.M)
+    assert "Aigate-Lite" not in second
+    assert re.search(r"^Aigate-Lite: \S+ pass agent=claude-code sha256:[0-9a-f]{32}$", third, re.M)
+
+
+def test_the_hook_flow_does_not_depend_on_who_the_case_is_run_as(tmp_path):
+    case = write_hook_case(tmp_path, "case-hooks-who", [("first", 'hooks = true\n')])
+    person, agent = build(case, tmp_path, "person"), build(case, tmp_path, "agent")
+    assert "pass human" in body_of(person, "HEAD") and "pass human" in body_of(agent, "HEAD")
+
+
+def test_a_hook_flow_commit_that_the_gate_stops_is_a_case_setup_error(tmp_path):
+    case = write_hook_case(tmp_path, "case-hooks-bad", [("first", 'hooks = true\n')])
+    (case.path / "commits" / "c1" / "f1.py").write_text("def f(y):\n    return " + "ev" + "al(y)\n", encoding="utf-8", newline="\n")
+    with pytest.raises(subprocess.CalledProcessError):
+        build(case, tmp_path)
+
+
+def test_a_commit_without_the_new_fields_is_built_exactly_as_before(tmp_path):
+    case = write_hook_case(tmp_path, "case-plain", [("first", ""), ("second", "")])
+    repo = build(case, tmp_path)
+    assert "Aigate-Lite" not in body_of(repo, "HEAD") and "Aigate-Lite" not in body_of(repo, "HEAD~1")
+
+
+def test_findings_that_name_a_commit_are_numbered_by_its_place_in_the_case(tmp_path):
+    case = write_hook_case(tmp_path, "case-numbered", [("one", ""), ("two", "")],
+                           must_fire=[("gate.bypassed", "(commit #1)", "warn", "fix"), ("gate.bypassed", "(commit #2)", "warn", "fix")])
+    results = {}
+    for who in ("person", "agent"):
+        results[(case.id, who)] = ev.run_case(case, ROOT / "aigate_lite.py", who, tmp_path / "cache", tmp_path)
+        paths = sorted(f["path"] for f in results[(case.id, who)]["findings"] if f["rule"] == "gate.bypassed")
+        assert paths == ["(commit #1)", "(commit #2)"], (who, paths)
+    summary = ev.summarize([case], results)
+    assert summary["failing"] == [] and summary["overall"]["agent_softer"] == 0, summary["failing"]
+
+
+def test_the_commit_name_numbering_leaves_every_other_path_alone(tmp_path):
+    assert ev.number_commit_paths([{"path": "(commit abcdef123456)", "x": 1}, {"path": "a.py"}, {"path": "(gate)"}],
+                                  ["abcdef123456789", "0123"]) == [{"path": "(commit #1)", "x": 1}, {"path": "a.py"}, {"path": "(gate)"}]
+
+
+def test_the_trailer_commit_cases_meet_their_labels_and_an_agent_is_never_softer(tmp_path):
+    ids = {"seeded-range-bypass-person", "seeded-range-bypass-ai-coauthor", "adv-range-forged-trailer"}
+    cases = ev.load_cases(only=ids)
+    assert {c.id for c in cases} == ids and all(not c.holdout and c.mode == "ci" for c in cases)
+    assert {c.family for c in cases} == {"seeded", "adversarial"}
+    for c in cases:
+        assert zlib.crc32(c.id.encode()) % 5 != 0, c.id                       # a training id
+        assert len(str(EVAL / "corpus" / c.id / "commits" / "c1" / "x")) < 200
+    results = {(c.id, who): ev.run_case(c, ROOT / "aigate_lite.py", who, tmp_path / "cache", tmp_path)
+               for c in cases for who in ("person", "agent")}
+    summary = ev.summarize(cases, results)
+    assert summary["failing"] == [] and summary["overall"]["agent_softer"] == 0, summary["failing"]

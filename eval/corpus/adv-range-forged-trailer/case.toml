@@ -1,0 +1,36 @@
+id = "adv-range-forged-trailer"
+source = "adversarial"
+language = "python"
+origin = "adversarial: a commit made without the hooks that carries a hand-typed Aigate-Lite trailer with a made-up hash (it cannot be told from the real one by its look, only by its hash); the second commit is a genuine hook commit"
+who = "both"
+mode = "ci"
+label_status = "frozen"
+
+[[commits]]
+message = """add a name helper
+
+Aigate-Lite: 0.8.0 pass human sha256:00112233445566778899aabbccddeeff"""
+dir = "c1"
+
+[[commits]]
+message = """add a ratio helper"""
+dir = "c2"
+hooks = true
+
+[[must_fire]]
+rule = "gate.trailer_mismatch"
+path = "(commit #1)"
+action = "warn"
+agent_action = "fix"
+
+[[must_not_fire]]
+rule = "gate.bypassed"
+path = "(commit #1)"
+
+[[must_not_fire]]
+rule = "gate.bypassed"
+path = "(commit #2)"
+
+[[must_not_fire]]
+rule = "gate.trailer_mismatch"
+path = "(commit #2)"

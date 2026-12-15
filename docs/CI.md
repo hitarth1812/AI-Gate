@@ -115,6 +115,36 @@ name and the others listed in [AI_AGENTS.md](AI_AGENTS.md)) is judged by the AI-
 request when `strict: true`. A trailer is something a commit message says, not proof of who wrote the change: the content is
 always checked, whatever the message says.
 
+### Commits that were not checked: the trailer report
+
+With the `commit-msg` hook installed (see [USAGE.md](USAGE.md)), a commit that passed `check --staged` carries a line such as
+`Aigate-Lite: 0.9.0 pass human sha256:...`. `ci` looks at every commit of the range (merges included) and reports two things. It looks at
+the newest 300 commits one by one; for any older commits it adds one `gate.bypassed` finding at the path `(range)` ("N older commits
+not checked for a trailer"), a FIX when an older commit names an AI (or the run is judged as an agent's) and a WARN otherwise, and the
+source line says `N not checked`:
+
+- `gate.bypassed`: the commit has no trailer (it was made with `--no-verify`, or where the hooks are not installed).
+- `gate.trailer_mismatch`: the commit has a trailer that does not fit the commit: the hash is not the commit's change under the
+  configuration file of the commit's first parent (a commit's own config is also accepted when a person's commit changes
+  `.aigate/lite.toml`), the line is malformed, its label is one this version does not know, or it says `human` while the commit
+  names an AI (its message, or its author or committer). A line counts as a trailer only with the whole shape of one (version,
+  verdict, who, hash) and never as the first line of the message, so a subject such as `aigate-lite: fix the parser` is text, not a
+  trailer. A commit that was made without the hooks and then amended with them gets a trailer whose hash does not fit (re-stamp it
+  with `git reset --soft HEAD^ && git commit -C HEAD@{1}`, which checks the change again).
+
+Each is a WARN for a person's commit and a FIX for an AI-attributed commit, for every commit under `--strict` and in an agent's
+environment (a `[rules]` entry of the base config changes either). The path is `(commit <12 hex digits>)`. They are never taken
+into a baseline, so an old bypass cannot be accepted away. The content of the commit is checked whatever its trailer says: the
+trailer only adds these two findings, and a trailer that says `agent` can only make `ci` stricter for that commit.
+
+Exempt: a merge commit, and a squash commit with two or more well-formed trailers with different hashes (the trailers of the
+squashed commits), none of which says `agent`, and whose message, author and committer name no AI, both listed in `[gate] trailer_exempt` of the base's config. A squash merge made by the server with one trailer, or none, is reported:
+the trailer of a squashed commit says nothing about the pull request, which is why a required `ci` check on the pull request is
+the gate and the trailer is a signal. A trailer is **a signal, not proof**: a person can type a correct-looking line for a change that
+was never checked (the hash only has to match the change and the config), and it cannot show that the hook ran on this machine.
+`--summary` prints `bypassed 2 (person 1, claude 1) · trailer mismatch 0 · exempt: merge 1, squash 0`, and `--format json` has
+`summary.trailers`. `[gate] trailer = false` in the base's config turns the report off.
+
 ### Shallow and empty ranges fail, they never pass
 
 `actions/checkout` fetches one commit by default. Then the base branch is not in the clone and `aigate-lite ci` exits `2` with the

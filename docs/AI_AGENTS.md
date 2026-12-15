@@ -9,6 +9,12 @@ author name, or AI co-author trailers in pushed commits. You can add your own va
 - The config is read from the last commit, so an agent cannot loosen the gate in the same commit.
 - In CI (`aigate-lite ci`, see [CI.md](CI.md)) a range with any AI co-author trailer is judged by these rules as a whole, and the config and
   baseline of the range's base are read for a person and an agent alike. `ci` changes nothing, so an agent may run it.
+- A commit whose message names an AI (`Co-Authored-By: Claude`, ...) is checked again by these rules by the `commit-msg` hook, even if
+  the pre-commit check ran as a person; a failing change stops the commit. The trailer it then adds says `agent` (see
+  [CONTRACT.md](CONTRACT.md)). An `Aigate-Lite: ... agent` trailer makes `ci` judge that commit by the agent rules, which is only ever
+  stricter. A commit without a trailer, or with one that does not match, is a FIX for an agent (a WARN for a person):
+  `gate.bypassed` and `gate.trailer_mismatch`. A trailer is a signal, not proof: it can be typed, and the content is checked
+  whatever it says. An agent cannot turn the trailer off (`[gate] trailer` is read from HEAD).
 - `AIGATE_ALLOW` and `AIGATE_SKIP` are ignored.
 - These commands refuse to run (exit 1, "refuses to run for an AI agent"), because each one would let an agent loosen or remove
   its own gate: `baseline`, `trust`, `scope set`, `scope add`, `scope clear` and `uninstall`. `scope show` still works. When a

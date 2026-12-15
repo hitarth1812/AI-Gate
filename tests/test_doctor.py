@@ -178,3 +178,41 @@ def test_offline_doctor_is_fast(repo):
     start = time.perf_counter()
     doctor(repo)
     assert time.perf_counter() - start < 5.0     # the 1 s budget is measured separately; this guards hangs
+
+
+# ---------------------------------------------------------------- the commit-msg hook row
+
+def test_doctor_lists_commit_msg_and_says_all_three_are_installed(repo):
+    assert repo.run("install").returncode == 0
+    _, by_id, _ = doctor(repo)
+    assert by_id["hooks"]["status"] == "ok" and "pre-commit, pre-push and commit-msg installed" in by_id["hooks"]["detail"]
+
+
+def test_a_missing_commit_msg_hook_is_a_warning_with_the_fix(repo):
+    assert repo.run("install").returncode == 0
+    (repo.path / ".git" / "hooks" / "commit-msg").unlink()
+    code, by_id, _ = doctor(repo)
+    hooks = by_id["hooks"]
+    assert hooks["status"] == "warn" and "commit-msg hook not installed" in hooks["detail"]
+    assert "CI reports them as unchecked" in hooks["detail"] and "aigate-lite setup" in hooks["fix"]
+    assert code == (1 if any(c["status"] == "fail" for c in by_id.values()) else 0)
+
+
+def test_a_missing_commit_msg_hook_is_fine_when_the_trailer_is_off(repo):
+    assert repo.run("install").returncode == 0
+    (repo.path / ".git" / "hooks" / "commit-msg").unlink()
+    repo.write(".aigate/lite.toml", "version = 1\n\n[gate]\ntrailer = false\n")
+    _, by_id, _ = doctor(repo)
+    assert by_id["hooks"]["status"] == "ok" and "not needed: [gate] trailer = false" in by_id["hooks"]["detail"]
+
+
+def test_a_foreign_commit_msg_hook_is_reported_like_any_other_foreign_hook(repo):
+    assert repo.run("install").returncode == 0
+    (repo.path / ".git" / "hooks" / "commit-msg").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8", newline="\n")
+    _, by_id, _ = doctor(repo)
+    assert by_id["hooks"]["status"] == "warn" and "commit-msg hook is not aigate-lite's" in by_id["hooks"]["detail"]
+
+
+def test_the_hook_manager_snippets_carry_the_commit_msg_lines(repo):
+    assert 'commit-msg' in aigate.DOCTOR_SNIPPETS["husky"] and "--commit-msg" in aigate.DOCTOR_SNIPPETS["husky"]
+    assert "commit-msg:" in aigate.DOCTOR_SNIPPETS["lefthook"] and "--commit-msg" in aigate.DOCTOR_SNIPPETS["lefthook"]
