@@ -15,6 +15,21 @@ This page says what you can depend on when you run aigate-lite from a script, a 
 An internal error never passes silently. A check that fails becomes a `gate.error` finding: a BLOCK by default; `[gate]
 fail_closed = false` softens it to a warning for a person only, and it stays a BLOCK for an AI agent whatever the config says.
 
+## `aigate-lite agent-hook claude-code`
+
+The hook for Claude Code's `PreToolUse` event (see [AI_AGENTS.md](AI_AGENTS.md)). Its protocol is its own:
+
+| Code | Meaning |
+|---|---|
+| `0` | nothing to refuse. Standard output is always empty: it never answers "allow", so it never approves a tool call |
+| `2` | refuse: standard error holds `aigate-lite agent-hook: refused (<id>): <sentence>`, `  command: <up to 200 ASCII characters>` and `  fix: <line>` (ids `bypass-flag`, `hooks-path`, `hook-env`, `agent-env`, `protected-path`, `gate-command`, `plumbing`, `split-commit`, `too-deep`, `too-complex`, `undecodable`, `bad-payload`, `too-large`), or `aigate-lite agent-hook: internal error (<Class>); this call is blocked to be safe` |
+
+It never exits 1, because Claude Code treats 1 as a non-blocking error. It is a best-effort early refusal layer and not a security boundary (a lexer, not a shell); the guarantees come from the git hooks, pre-push, hook integrity and `ci`. It adds no rule id and no finding; the ids above are
+stable names for the refusal reasons. A command of more than 2000 parts (separators and substitutions; the text a nested shell, `-EncodedCommand` or `eval` runs counts too, in total) is not read: it is refused as `too-complex` when it mentions git's hooks, a commit, a push, the gate or a protected path, and passes when it does not. A payload over 16 MiB, malformed JSON or a non-UTF-8 payload is refused only if a commit,
+push or protected path is in it. A plain `git commit` is judged as an AI agent whoever runs the hook. `agent-setup` writes
+`.claude/settings.local.json` and exits 0; it exits 1 when it refuses (it was run by an AI agent, the existing settings file is not valid JSON or has a shape it cannot add to without loss, or the hook command fails its self-test) and leaves the file unchanged; 2 is a usage error (an unknown agent, not in a repository). It is tested by
+`tests/test_agent_hook.py`, `tests/test_agent_hook_flow.py` and `tests/test_agent_setup.py`.
+
 ## `aigate-lite ci`
 
 `ci` is `check --range` for a CI job, with the same formats (`text`, `json`, `github`, `sarif`, `agent`) and the same exit

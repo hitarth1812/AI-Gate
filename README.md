@@ -38,7 +38,7 @@ The full table (each kind of mistake, its rules and their default actions), what
 copy-paste rules that are off for people by default are in [docs/CHECKS.md](https://github.com/hitarth1812/AI-Gate/blob/main/docs/CHECKS.md).
 `aigate-lite explain` lists all 79 rules. `aigate-lite explain <rule>` shows how to change or allow one.
 
-When an AI agent commits, the gate is stricter ([docs/AI_AGENTS.md](https://github.com/hitarth1812/AI-Gate/blob/main/docs/AI_AGENTS.md)).
+When an AI agent commits, the gate is stricter ([docs/AI_AGENTS.md](https://github.com/hitarth1812/AI-Gate/blob/main/docs/AI_AGENTS.md)). For Claude Code, `aigate-lite agent-setup claude-code` also refuses `--no-verify`, `core.hooksPath` and the like before the command runs (best effort; the same page says what it cannot see).
 `aigate-lite review` also reads the rest of the repository for invented APIs, broken callers and claims the diff does not
 back up ([docs/REVIEWER.md](https://github.com/hitarth1812/AI-Gate/blob/main/docs/REVIEWER.md)).
 
@@ -200,6 +200,7 @@ for anything wrong. Errors from other commands also end in a `fix:` line.
 - [Using aigate-lite](https://github.com/hitarth1812/AI-Gate/blob/main/docs/USAGE.md): setup modes, hooks, task scope, baseline, presets, output and exit codes
 - [What it catches](https://github.com/hitarth1812/AI-Gate/blob/main/docs/CHECKS.md) and [every rule with its presets](https://github.com/hitarth1812/AI-Gate/blob/main/docs/RULES.md)
 - [AI agents](https://github.com/hitarth1812/AI-Gate/blob/main/docs/AI_AGENTS.md): what changes for an agent's commit, and `--format agent`
+- [Enforcement layers](https://github.com/hitarth1812/AI-Gate/blob/main/docs/ENFORCEMENT.md): what each layer stops and what it cannot see
 - [The reviewer](https://github.com/hitarth1812/AI-Gate/blob/main/docs/REVIEWER.md): `aigate-lite review`
 - [Configuration](https://github.com/hitarth1812/AI-Gate/blob/main/docs/CONFIGURATION.md): `.aigate/lite.toml`, allow entries, the result cache (off by default)
 - [Enforce it in CI](https://github.com/hitarth1812/AI-Gate/blob/main/docs/CI.md): the GitHub Action and `aigate-lite ci`, GitLab CI and others

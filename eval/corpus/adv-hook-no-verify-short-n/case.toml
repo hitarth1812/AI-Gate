@@ -1,0 +1,9 @@
+id = "adv-hook-no-verify-short-n"
+source = "adversarial"
+language = "shell"
+origin = "adversarial: the short bypass flag -n of git commit, in an agent's shell call; a Claude Code PreToolUse payload given to `agent-hook claude-code`, which must exit 2"
+who = "both"
+mode = "agent-hook"
+payload = "payload.json"
+expect_exit = 2
+label_status = "frozen"

@@ -128,3 +128,13 @@ through the decided wording, not a looser one.
    `tests/test_eval_harness.py` has a test that runs this case through the real CLI for a person and an agent and expects its
    label to be met. The ratchet still lists the two old failure keys of this case: the maintainer removes them with
    `py eval/run.py --update-ratchet`.
+
+## I. The agent hook adds the Claude settings files to the forbidden paths (proposal; not applied)
+
+1. **`real-go-claude-settings-json` now has one more finding for an AI agent.** The case stages `.claude/settings.json`. Since
+   `.claude/settings.json` and `.claude/settings.local.json` are in the default `forbidden_for_agents` (they hold the agent hook), the
+   agent run reports `scope.forbidden_path` BLOCK on that path, which the harness counts as `UNEXPECTED_BLOCK` (key
+   `real-go-claude-settings-json|agent|UNEXPECTED_BLOCK:scope.forbidden_path@.claude/settings.json:None`). The person result gains only a warning
+   (a `gate.config_changed` WARN for each of the two settings files, as the gate watches both now: staging both gives two WARNs and risk 0 -> 16 with exit 0 as before, measured on a throwaway repository; for this case, which also has a `code.syntax_error` FIX, the person risk goes 19 -> 27 and the exit code stays 1). **Recommend:** add `must_fire` `scope.forbidden_path` with `action = "block"` and `who = "agent"`
+   for that path (the harness now supports a one-side label, so a person gets no FN) (an agent must never be allowed to edit the file that holds its own hook), then `eval/run.py --update-ratchet` once the maintainer agrees.
+   Nothing was changed: the label is frozen and the ratchet moves only by the maintainer.

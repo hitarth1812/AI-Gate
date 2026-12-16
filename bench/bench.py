@@ -46,6 +46,12 @@ EXTRA_ROWS = tuple(f"{s}-{tag}" for tag in EXTRA for s in COLD)
 # the commit-msg hook, per commit, in three states: no marker (the shell test alone), the stamp, and the stamp after the message named
 # an AI (the staged change is checked again as an agent's). Recorded, never gated.
 COMMIT_MSG_ROWS = ("commit-msg-nomarker", "commit-msg-stamp", "commit-msg-rejudge")
+# the Claude Code agent hook, per tool call: nothing to say (installed form: a copy of the module with its bytecode, as `python -I -m`
+# runs it), the same through a script file (which compiles the whole file), a file edit, and a plain `git commit` checked on the
+# index. Recorded, never gated. TARGET (a goal, not a gate): agent-hook-noop <= 60 ms on ubuntu-latest with Python 3.12; the number on
+# any other system is only recorded.
+AGENT_HOOK_ROWS = ("agent-hook-noop", "agent-hook-noop-vendored", "agent-hook-write", "agent-hook-commit")
+AGENT_HOOK_TARGET_MS = 60
 D_FILES = 50_000
 STRIP = ("CLAUDECODE", "AI_AGENT", "GEMINI_CLI", "AIGATE_AGENT", "GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME",
          "VIRTUAL_ENV", "CONDA_PREFIX", "PRE_COMMIT_FROM_REF", "PRE_COMMIT_TO_REF")
@@ -502,6 +508,56 @@ def measure_commit_msg(py, script, runs) -> dict:
     return out
 
 
+def measure_agent_hook(py, script, runs) -> dict:
+    """The four AGENT_HOOK_ROWS. Installed mode is simulated without pip: a temporary folder holds a copy of the script and its
+    compiled bytecode, started as `python -I -c "... runpy.run_module('aigate_lite', run_name='__main__')"`."""
+    import py_compile
+    import tempfile
+    tmp = tempfile.mkdtemp(prefix="aigate-bench-hook-")
+    env = {**base_env(), "AIGATE_CACHE_DIR": os.path.join(tmp, "cache"), "AIGATE_OFFLINE": "1"}
+    out = {}
+
+    def body(tool, cwd, **tool_input):
+        return json.dumps({"session_id": "bench", "transcript_path": "/home/bench/.claude/projects/x/s.jsonl", "cwd": cwd,
+                           "permission_mode": "default", "hook_event_name": "PreToolUse", "tool_name": tool,
+                           "tool_input": tool_input, "tool_use_id": "toolu_bench"}).encode("utf-8")
+
+    def timed(cmd, cwd, payload, codes):
+        t = time.perf_counter()
+        proc = subprocess.run(cmd, cwd=cwd, env=env, input=payload, capture_output=True)
+        ms = (time.perf_counter() - t) * 1000
+        if proc.returncode not in codes or proc.stdout:
+            raise SystemExit(f"agent-hook failed ({proc.returncode}): {' '.join(cmd)}\n{proc.stderr.decode('utf-8', 'replace')}")
+        return ms
+
+    def row(cmd, cwd, payload, codes=(0,)):
+        times = [timed(cmd, cwd, payload, codes) for _ in range(runs + 1)]
+        return summarize(times[1:])                       # the first run only warms the caches
+    try:
+        mod = os.path.join(tmp, "mod")
+        os.makedirs(mod)
+        shutil.copyfile(script, os.path.join(mod, "aigate_lite.py"))
+        py_compile.compile(os.path.join(mod, "aigate_lite.py"), doraise=True)
+        neutral = os.path.join(tmp, "neutral")
+        os.makedirs(os.path.join(neutral, "src"))
+        installed = [py, "-I", "-c", "import sys, runpy; sys.path.insert(0, sys.argv.pop(1)); "
+                     "runpy.run_module('aigate_lite', run_name='__main__')", mod, "agent-hook", "claude-code"]
+        by_script = [py, "-I", script, "agent-hook", "claude-code"]
+        ls = body("Bash", neutral, command="ls -la")
+        out["agent-hook-noop"] = row(installed, neutral, ls)
+        out["agent-hook-noop-vendored"] = row(by_script, neutral, ls)
+        out["agent-hook-write"] = row(installed, neutral, body("Write", neutral, file_path=os.path.join(neutral, "src", "x.py"),
+                                                              content="print('hi')\n"))
+        repo = os.path.join(tmp, "repo")
+        init_small(repo)
+        write(repo, "app/orders.py", py_module(0, 20))
+        git(repo, "add", "app/orders.py")
+        out["agent-hook-commit"] = row(installed, repo, body("Bash", repo, command="git commit -m x"), codes=(0, 2))
+    finally:
+        remove_tree(tmp)
+    return out
+
+
 def measure(script, runs, py) -> dict:
     repos = build_fixtures()
     env = base_env()
@@ -538,6 +594,7 @@ def measure(script, runs, py) -> dict:
             times = [run_once(cmd, repos[s], env)[0] for _ in range(runs)]
             result[f"{s}-{tag}"] = summarize(times)
     result.update(measure_commit_msg(py, script, max(5, runs // 3)))
+    result.update(measure_agent_hook(py, script, max(5, runs // 3)))
     return result
 
 
@@ -546,7 +603,7 @@ def measure(script, runs, py) -> dict:
 def table(res, base=None) -> str:
     rows = [f"{'measure':<12} {'median ms':>10} {'p95 ms':>9}  {'git calls':>9} {'blobs':>6}"
             + ("   vs baseline (median / p95)" if base else "")]
-    for key in ("python_noop", "startup", "startup-hook", *SCENARIOS, *EXTRA_ROWS, *COMMIT_MSG_ROWS):
+    for key in ("python_noop", "startup", "startup-hook", *SCENARIOS, *EXTRA_ROWS, *COMMIT_MSG_ROWS, *AGENT_HOOK_ROWS):
         if key not in res:
             continue
         r = res[key]
@@ -615,7 +672,7 @@ def markdown(res, base, cmd) -> str:
            "| measure | median ms | p95 ms | git calls | blobs read |"
            + (" baseline median ms | change |" if base else ""),
            "|---|---:|---:|---:|---:|" + ("---:|---:|" if base else "")]
-    for key in ("python_noop", "startup", "startup-hook", *SCENARIOS, *EXTRA_ROWS, *COMMIT_MSG_ROWS):
+    for key in ("python_noop", "startup", "startup-hook", *SCENARIOS, *EXTRA_ROWS, *COMMIT_MSG_ROWS, *AGENT_HOOK_ROWS):
         if key not in res:
             continue
         r, c = res[key], res[key].get("counters") or {}
@@ -856,6 +913,11 @@ def run_against(args) -> int:
             print("\ncommit-msg hook per commit (the new build only; recorded, no gate):")
             for name, row in rows.items():
                 print(f"  {name:<20} median {row['median_ms']:7.1f} ms   p95 {row['p95_ms']:7.1f} ms   ({row['runs']} runs)")
+        rows = measure_agent_hook(args.python, new, max(5, pairs // 4))
+        print(f"\nagent hook per tool call (the new build only; recorded, no gate; target for agent-hook-noop: <= "
+              f"{AGENT_HOOK_TARGET_MS} ms on ubuntu-latest with Python 3.12):")
+        for name, row in rows.items():
+            print(f"  {name:<26} median {row['median_ms']:7.1f} ms   p95 {row['p95_ms']:7.1f} ms   ({row['runs']} runs)")
         return 1 if attempts[-1]["failures"] else 0
     finally:
         drop_worktree(tmp)

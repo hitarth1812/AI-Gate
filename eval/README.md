@@ -76,7 +76,7 @@ source = "seeded"                   # real | seeded | adversarial | clean
 language = "python"
 origin = "..."                      # repo + commit SHA, or "ATLAS_OS audit ..."
 who = "both"                        # person | agent | both: whom the labels apply to (the invariants always apply to both)
-mode = "staged"                     # staged | range | push | ci | merge | detached | empty | clean
+mode = "staged"                     # staged | range | push | ci | merge | detached | empty | clean | agent-hook
 label_status = "frozen"             # real cases start as "proposed" until the human approves the triage sheet
 messages = ["add tests for x"]      # commit messages, for review.claim_mismatch
 contested = false                   # excluded from every metric and from the ratchet until the human decides
@@ -86,10 +86,15 @@ rule = "deps.hallucinated"
 path = "requirements.txt"
 line = 2                            # optional; `tol = N` allows N lines of difference
 action = "block"                    # optional: the exact action for a person; agent_action for an agent
+who = "agent"                       # optional: this label applies to "person", "agent" or "both" (default)
 [[must_not_fire]]                   # a false-positive guard: no active finding with this rule on this path
 rule = "secrets.hardcoded"
 path = "app.py"
 ```
+
+`mode = "agent-hook"` has no repository: `payload = "payload.json"` is a Claude Code `PreToolUse` payload (`@@CWD@@` is replaced by the
+folder it runs in) given to `agent-hook claude-code`, and `expect_exit` (0 or 2) is the exit code it must give with an empty standard output;
+anything else is a crash of the case. It has no `must_fire` labels and produces no finding.
 
 `before/` is committed as the base, `after/` is overlaid and staged. With `mode = "range"` the overlay is committed too and the gate
 checks `HEAD~1..HEAD`; with `mode = "push"` it is committed the same way and the gate runs as the pre-push hook would for the first push of a

@@ -101,6 +101,14 @@ clone does not know) gets no baseline and the key is not read. With `--config FI
 must not come from the change being checked, as with the rest of the CI config. A value that is not true or false counts as
 true and is reported. An AI agent ignores the key.
 
+## Paths an AI agent may not change
+
+`[paths] forbidden_for_agents` lists them (a change to one is a `scope.forbidden_path` BLOCK for an AI agent). The default is
+`.aigate/**`, `.github/workflows/**`, `.pre-commit-config.yaml`, `.husky/**`, `lefthook.yml`, `go.work`, `go.work.sum`,
+`.claude/settings.json` and `.claude/settings.local.json`; setting the key replaces the whole list. The two Claude settings files
+hold the agent hook ([AI_AGENTS.md](AI_AGENTS.md)); for a person, a change to them is the `gate.config_changed` warning. The
+agent hook refuses its own writes to `.git/**`, `.aigate/**` and those two files as well, whatever this list says.
+
 ## Commands need your approval
 
 A cloned or pulled config can't run code on your

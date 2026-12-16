@@ -1,0 +1,41 @@
+{
+  "_source": {
+    "url": "https://code.claude.com/docs/en/hooks",
+    "verified": "2026-12-15",
+    "note": "shape from the hooks reference; re-verify before release and replace with a payload captured in a real session"
+  },
+  "common": {
+    "session_id": "00000000-0000-4000-8000-000000000001",
+    "transcript_path": "/home/dev/.claude/projects/-work-app/00000000-0000-4000-8000-000000000001.jsonl",
+    "cwd": "<CWD>",
+    "permission_mode": "default",
+    "hook_event_name": "PreToolUse"
+  },
+  "events": {
+    "bash_ls": {
+      "tool_name": "Bash",
+      "tool_input": {"command": "ls -la", "description": "List files", "run_in_background": false},
+      "tool_use_id": "toolu_01A"
+    },
+    "bash_commit_no_verify": {
+      "tool_name": "Bash",
+      "tool_input": {"command": "git commit -m x --no-verify", "description": "Commit", "run_in_background": false},
+      "tool_use_id": "toolu_01B"
+    },
+    "powershell_ls": {
+      "tool_name": "PowerShell",
+      "tool_input": {"command": "Get-ChildItem", "description": "List files", "run_in_background": false},
+      "tool_use_id": "toolu_01C"
+    },
+    "write_src": {
+      "tool_name": "Write",
+      "tool_input": {"file_path": "<CWD>/src/x.py", "content": "print('hi')\n"},
+      "tool_use_id": "toolu_01D"
+    },
+    "edit_hook": {
+      "tool_name": "Edit",
+      "tool_input": {"file_path": "<CWD>/.git/hooks/pre-commit", "old_string": "a", "new_string": "b", "replace_all": false},
+      "tool_use_id": "toolu_01E"
+    }
+  }
+}

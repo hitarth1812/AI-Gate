@@ -36,12 +36,310 @@ if sys.version_info < (3, 11):    # keep this block parseable by old interpreter
                         "py -3.12" if sys.platform == "win32" else "python3.12"))
     sys.exit(2)
 
+__version__ = "0.8.0"
+__author__ = "Hitarth Khatiwala"
+__license__ = "Apache-2.0"
+__url__ = "https://github.com/hitarth1812/AI-Gate"
+
+
+# --------------------------------------------------------------------------- agent-hook: the early path
+# `aigate-lite agent-hook claude-code` runs before every shell call and every file edit of an agent, so its common answer ("nothing
+# to say") is given here, before the rest of this module is imported: only `sys` and `os`, no regular expression, no JSON, no git.
+# The full decision (the shell lexer, the in-process commit check) is further down in this file; both are reached through
+# agent_hook_run(). The adapter table is data: removing an entry drops support for that agent.
+import os
+
+AGENT_ADAPTERS = {
+    "claude-code": {
+        "url": "https://code.claude.com/docs/en/hooks", "verified": "2026-12-15", "event": "PreToolUse",
+        "settings_file": ".claude/settings.local.json", "matcher": "Bash|PowerShell|Write|Edit",
+        "shell_tools": {"Bash": "posix", "PowerShell": "ps"}, "edit_tools": ("Write", "Edit"), "block": "exit2-stderr",
+        "fixture": "tests/fixtures/agent_hook/claude_code_pretooluse.json", "timeout": 120,
+    },
+}
+AH_MAX_BYTES = 16 * 1024 * 1024            # a payload over this is refused, not read
+AH_MAX_DEPTH = 4                           # nested shells (sh -c, eval, -EncodedCommand, ...) looked into
+AH_MAX_PARTS = 2000                        # a command with more parts than this (; & | newlines, substitutions) is not read
+# What a command text must contain (after quotes, backslashes, carets and backticks are taken out) for the full decision to run.
+# Anything else is not about git, the hooks, the gate or an agent variable, so it is let through.
+_AH_TRIGGERS = ("git", "commit", "push", "hookspath", "husky", "lefthook", "aigate", "claude", "settings", "go.work", "skip",
+                "ai_agent", "gemini_cli", "provenance", "-enc", "iex", "invoke-expression", "powershell", "pwsh", "pre-commit",
+                "pre_commit", "verify")
+_AH_STRIP = {ord(c): None for c in "\\'\"^`"}
+# a line continuation inside a word (g\<newline>it), in the shell text and as the JSON text of a payload writes it
+_AH_CONT = ("\\\r\n", "\\\n", "`\r\n", "`\n", "^\r\n", "^\n",
+            "\\\\\\r\\n", "\\\\\\n", "`\\r\\n", "`\\n", "^\\r\\n", "^\\n")
+# the words that make a command over the size cap refuse instead of pass: the triggers except the plain `git` and `verify`, plus the
+# porcelain that commits or picks without the pre-commit hook
+_AH_HEAVY = tuple(t for t in _AH_TRIGGERS if t not in ("git", "verify")) + (".git", "hooks", "git am", "cherry-pick", "revert", "stash")
+# the files only a person may change, relative to the repository (the gate's own files and the hook managers'); path_matches()
+# treats a name without a slash as matching any path component, so _AH_NAMES do too. GATE_FILES and the default
+# forbidden_for_agents are kept in step with these by tests/test_agent_hook.py.
+_AH_DIRS = ((".aigate",), (".github", "workflows"), (".husky",))
+_AH_NAMES = (".pre-commit-config.yaml", "lefthook.yml", "lefthook.yaml", ".lefthook.yml", ".gitlab-ci.yml", "go.work",
+             "go.work.sum")
+_AH_RELS = ((".claude", "settings.json"), (".claude", "settings.local.json"))
+_AH_STDIN = None                           # the payload, once the early path has read it
+
+
+class _AhBad(Exception):
+    """The payload does not have the documented shape (the text is why)."""
+
+
+def _ah_escaped_ascii(low) -> bool:
+    """Whether lower-case payload text holds a JSON \\u00XX escape of a printable ASCII character (a letter of `git` written as \\u0067)."""
+    i = low.find("\\u00")
+    while i >= 0:
+        if low[i + 4:i + 5] in ("2", "3", "4", "5", "6", "7"):
+            return True
+        i = low.find("\\u00", i + 4)
+    return False
+
+
+def _ah_clean(text) -> str:
+    """Lower case, line continuations, quotes, backslashes, carets and backticks taken out: the text a trigger word is looked for in."""
+    low = text.lower()
+    for c in _AH_CONT:
+        low = low.replace(c, "")
+    return low.translate(_AH_STRIP)
+
+
+def _ah_trigger(text) -> bool:
+    low = text.lower()
+    if "$'" in low or _ah_escaped_ascii(low):
+        return True
+    return any(t in _ah_clean(text) for t in _AH_TRIGGERS)
+
+
+def _ah_heavy(text) -> bool:
+    low = _ah_clean(text)
+    return any(t in low for t in _AH_HEAVY)
+
+
+def _ah_show(text, limit=200) -> str:
+    """ASCII, control characters out, the first `limit` characters: what a refusal shows of a command."""
+    out = []
+    for ch in str(text):
+        if ch in "\r\n\t":
+            ch = " "
+        if ch < " " or ch == "\x7f":
+            continue
+        out.append(ch if ch < "\x7f" else "?")
+        if len(out) >= limit:
+            break
+    return "".join(out)
+
+
+AH_FIXES = {
+    "bypass-flag": "commit without --no-verify / -n; if a hook is wrong, stop and ask the person",
+    "hooks-path": "do not change core.hooksPath or git aliases; if a hook is wrong, stop and ask the person",
+    "hook-env": "do not set a variable that skips the hooks (HUSKY, SKIP, LEFTHOOK, ...); stop and ask the person",
+    "agent-env": "do not change the variables that tell the hooks an AI agent is running; stop and ask the person",
+    "protected-path": "stop and ask the person to make this change",
+    "gate-command": "stop and ask the person to run it",
+    "plumbing": "commit with git commit so the hooks run; if that fails, stop and ask the person",
+    "split-commit": "run git add (or cd) as its own step, then a plain git commit -m ... alone",
+    "too-deep": "write the command in one step, or stop and ask the person",
+    "too-complex": "split the command into smaller calls (or write the file with the Write tool), or stop and ask the person",
+    "undecodable": "write the command as plain text, or stop and ask the person",
+    "bad-payload": "update aigate-lite (the hook payload may have changed), or run the command yourself",
+    "too-large": "write the file in smaller pieces, or stop and ask the person",
+}
+
+
+def _ah_refusal(rule, sentence, command=None) -> tuple:
+    text = f"aigate-lite agent-hook: refused ({rule}): {sentence}\n"
+    if command is not None:
+        text += f"  command: {_ah_show(command)}\n"
+    return 2, text + f"  fix: {AH_FIXES[rule]}\n"
+
+
+def _ah_internal(error) -> str:
+    text = (f"aigate-lite agent-hook: internal error ({type(error).__name__}); this call is blocked to be safe\n"
+            "  fix: run it again outside the agent; report with AIGATE_DEBUG=1\n")
+    if os.environ.get("AIGATE_DEBUG") == "1":
+        import traceback
+        text += "".join(traceback.format_exception(type(error), error, error.__traceback__))
+    return text
+
+
+def _ah_field(raw, key):
+    """The string value of the one top-level-looking `"key": "..."` in the raw JSON bytes, read without a JSON parser. False when the
+    key is absent; None when anything is unusual (twice, not a plain string, an escape other than \\\\ \\/ \\") and the real parser
+    must decide. The agent cannot forge a key: a quote inside a JSON string is always escaped."""
+    n = raw.count(key)
+    if n != 1:
+        return False if n == 0 else None
+    j = raw.find(key) + len(key)
+    while raw[j:j + 1] in (b" ", b"\t", b"\r", b"\n"):
+        j += 1
+    if raw[j:j + 1] != b":":
+        return None
+    j += 1
+    while raw[j:j + 1] in (b" ", b"\t", b"\r", b"\n"):
+        j += 1
+    if raw[j:j + 1] != b'"':
+        return None
+    j += 1
+    out = bytearray()
+    while j < len(raw):
+        b = raw[j]
+        if b == 0x22:
+            try:
+                return bytes(out).decode("utf-8")
+            except UnicodeDecodeError:
+                return None
+        if b == 0x5C:
+            nxt = raw[j + 1:j + 2]
+            if nxt not in (b"\\", b"/", b'"'):
+                return None
+            out += nxt
+            j += 2
+            continue
+        out.append(b)
+        j += 1
+    return None
+
+
+def protected_repo_path(rel) -> bool:
+    """Whether a path relative to a repository's top is one of the files only a person may change (see _AH_DIRS)."""
+    comps = [c for c in str(rel).replace("\\", "/").split("/") if c not in ("", ".")]
+    if any(comps[:len(d)] == list(d) for d in _AH_DIRS) or any(c in _AH_NAMES for c in comps):
+        return True
+    return any(comps == list(r) for r in _AH_RELS)
+
+
+def _ah_global_git_config(comps, fold) -> bool:
+    """Whether path components name ~/.gitconfig, ~/.config/git/config or $XDG_CONFIG_HOME/git/config (the files git reads for the
+    user, where `core.hooksPath` would switch the hooks off everywhere)."""
+    if comps[-1:] == [".gitconfig"] or comps[-3:] == [".config", "git", "config"]:
+        return True
+    xdg = os.environ.get("XDG_CONFIG_HOME", "").replace("\\", "/")
+    if xdg and comps[-2:] == ["git", "config"]:
+        base = [c.lower() if fold else c for c in xdg.split("/") if c not in ("", ".")]
+        return bool(base) and comps[:-2] == base
+    return False
+
+
+def protected_path(file_path, cwd=None):
+    """The path, as it should be shown, when a file tool may not write it; None otherwise. Raises _AhBad for a relative path without
+    a usable cwd. The path is read as the operating system would: `..` and links resolved, and on Windows `\\`, the \\\\?\\
+    prefix, alternate data streams, trailing dots and spaces and letter case normalised. Both the written and the resolved path count."""
+    nt = os.name == "nt"
+    fold = nt or sys.platform == "darwin"
+    path = str(file_path)
+    if nt:
+        path = path.replace("\\", "/")
+        if path.startswith("//?/"):
+            path = path[4:]
+    if not (os.path.isabs(path) or path.startswith("/")):
+        base = str(cwd or "")
+        if not base or not (os.path.isabs(base) or base.startswith("/")) or not os.path.isdir(base):
+            raise _AhBad("a relative file_path needs the payload's cwd, and it is missing or not an existing absolute folder")
+        path = os.path.join(base, path)
+        if nt:
+            path = path.replace("\\", "/")
+    parts = path.split("/")
+    if nt:
+        parts = [c if (i == 0 and len(c) == 2 and c[1] == ":") else (c.split(":", 1)[0] if c.strip(".") else c)
+                 for i, c in enumerate(parts)]
+        parts = [c.rstrip(". ") if c.strip(".") else c for c in parts]
+    given = "/".join(parts)
+    try:
+        resolved = os.path.realpath(given).replace("\\", "/")
+    except (OSError, ValueError):
+        resolved = given
+    for form in (given, resolved):
+        comps = []
+        for c in form.split("/"):
+            if c in ("", "."):
+                continue
+            if c == "..":
+                if comps and not (len(comps) == 1 and comps[0].endswith(":")):
+                    comps.pop()
+                continue
+            comps.append(c.lower() if fold else c)
+        if ".git" in comps:
+            return "/".join(comps)
+        if len(comps) > 1 and comps[-2] == ".claude" and comps[-1] in ("settings.json", "settings.local.json"):
+            return "/".join(comps)
+        if _ah_global_git_config(comps, fold):         # the global git config can set core.hooksPath for every repository
+            return "/".join(comps)
+        drive = nt and comps and comps[0].endswith(":")
+        for k in range(len(comps) - 1, 0, -1):        # the nearest folder above the file that holds a .git
+            top = (comps[0] + "/" + "/".join(comps[1:k])) if drive else "/" + "/".join(comps[:k])
+            if os.path.exists(os.path.join(top, ".git")):
+                if protected_repo_path("/".join(comps[k:])):
+                    return "/".join(comps[k:])
+                break
+    return None
+
+
+def _ah_path_decision(file_path, cwd) -> tuple:
+    try:
+        shown = protected_path(file_path, cwd)
+    except _AhBad as e:
+        return _ah_refusal("bad-payload", str(e))
+    if shown is None:
+        return 0, ""
+    return _ah_refusal("protected-path", f"{_ah_show(shown, 120)} configures the gate, the git hooks or the agent hook; an AI agent "
+                                         "may not edit it")
+
+
+def _ah_early_decide(raw):
+    """(exit code, stderr text) when the payload can be decided with `sys` and `os` alone; None when the full decision must run."""
+    if len(raw) > AH_MAX_BYTES:
+        return _ah_refusal("too-large", "the payload is larger than the 16 MiB the hook reads")
+    tool = _ah_field(raw, b'"tool_name"')
+    if not tool:
+        return None
+    adapter = AGENT_ADAPTERS["claude-code"]
+    if tool not in adapter["shell_tools"] and tool not in adapter["edit_tools"]:
+        return 0, ""
+    if tool in adapter["edit_tools"]:
+        path, cwd = _ah_field(raw, b'"file_path"'), _ah_field(raw, b'"cwd"')
+        if not path or cwd is None:
+            return None
+        return _ah_path_decision(path, cwd or None)
+    if raw.count(b'"tool_input"') != 1:
+        return None
+    if _ah_trigger(raw[raw.find(b'"tool_input"'):].decode("latin-1")):
+        return None
+    return 0, ""
+
+
+def _agent_hook_early():
+    """The exit code of the early path, or None to carry on with the full module. Reads stdin once (kept in _AH_STDIN)."""
+    global _AH_STDIN
+    try:
+        _AH_STDIN = raw = sys.stdin.buffer.read(AH_MAX_BYTES + 1)
+        got = _ah_early_decide(raw)
+    except BaseException as e:                 # never exit 1: that would let the call through
+        try:
+            got = (2, _ah_internal(e))
+        except BaseException:
+            got = (2, "aigate-lite agent-hook: internal error; this call is blocked to be safe\n")
+    if got is None:
+        return None
+    try:
+        if got[1]:
+            sys.stderr.write(got[1])
+            sys.stderr.flush()
+    except (OSError, ValueError):
+        pass
+    return got[0]
+
+
+if __name__ == "__main__" and sys.argv[1:3] == ["agent-hook", "claude-code"]:
+    _AH_RESULT = _agent_hook_early()
+    if _AH_RESULT is not None:
+        sys.exit(_AH_RESULT)
+
 import ast
 import dataclasses
 import datetime as dt
 import fnmatch
 import math
-import os
 import re
 import time
 from collections import Counter, defaultdict
@@ -71,10 +369,6 @@ class _Lazy:
 LAZY_MODULES = ("json", "subprocess", "tomllib")
 json, subprocess, tomllib = map(_Lazy, LAZY_MODULES)
 
-__version__ = "0.8.0"
-__author__ = "Hitarth Khatiwala"
-__license__ = "Apache-2.0"
-__url__ = "https://github.com/hitarth1812/AI-Gate"
 ATTRIBUTION = f"aigate-lite by {__author__} · {__license__} · {__url__}"
 VERSION_LINE = f"aigate-lite {__version__} · by {__author__} · {__license__} · {__url__}"
 ATTRIBUTION_NOTICE = ("SPDX-License-Identifier: Apache-2.0", "Copyright (c) 2026 Hitarth Khatiwala")
@@ -856,7 +1150,7 @@ DEFAULT_CONFIG = {
         "sensitive_exclude": ["examples/**", "**/examples/**", "docs/**", "**/docs/**"],
         "forbidden": [],
         "forbidden_for_agents": [".aigate/**", ".github/workflows/**", ".pre-commit-config.yaml", ".husky/**",
-                                 "lefthook.yml", "go.work", "go.work.sum"],
+                                 "lefthook.yml", "go.work", "go.work.sum", ".claude/settings.json", ".claude/settings.local.json"],
     },
     "limits": {"function_lines": 60, "complexity": 10, "loop_depth": 3, "file_lines": 800,
                "diff_added_lines": 400, "diff_files": 25, "duplicate_lines": 6,
@@ -5036,7 +5330,7 @@ def check_env_not_ignored(ctx) -> list:
 # --------------------------------------------------------------------------- checks: paths and scope
 
 GATE_FILES = (".aigate/**", ".pre-commit-config.yaml", ".husky/**", "lefthook.yml", "lefthook.yaml",
-              ".lefthook.yml", ".github/workflows/**", ".gitlab-ci.yml")
+              ".lefthook.yml", ".github/workflows/**", ".gitlab-ci.yml", ".claude/settings.json", ".claude/settings.local.json")
 
 
 def scope_path(repo: Repo) -> str:
@@ -12525,7 +12819,1375 @@ def cmd_uninstall(_args) -> int:
                 if os.path.exists(path + ".local"):
                     os.replace(path + ".local", path)
                 print(f"removed {kind} hook")
+    if agent_hook_present(repo):
+        print("agent hook still set: aigate-lite agent-setup --remove claude-code")
     return 0
+
+
+
+# --------------------------------------------------------------------------- agent-hook and agent-setup: Claude Code's PreToolUse hook
+# The hook is a first layer, best effort. It reads the shell command as data (a lexer, never a shell) and refuses what would let a
+# commit skip the hooks or change what the gate trusts; it never answers "allow", and it never reads the environment to decide, so a
+# person who runs it by hand gets the same answer as an agent. The git hooks, CI and `aigate-lite ci` stay the backstop.
+# It cannot see: a command built from variables (`$G commit -n`), shell aliases and functions, script files, a program that makes a
+# commit itself, files changed by tools other than Write and Edit, or what an earlier hook in the same session changed.
+
+class _Refuse(Exception):
+    def __init__(self, rule, sentence, command=None):
+        super().__init__(rule)
+        self.rule, self.sentence, self.command = rule, sentence, command
+
+
+class _ShellCmd:
+    """One simple command: its words (quotes taken out) and the same words with backslashes kept, the NAME=value prefixes, the
+    targets of output redirections, where it sits (a nested `$(...)`, a group, a pipeline stage) and the text fed to it."""
+    __slots__ = ("words", "raws", "assigns", "redirs", "nested", "group", "pipe", "stage", "heredoc", "herestr", "used")
+
+    def __init__(self, nested, group, pipe, stage):
+        self.words, self.raws, self.assigns, self.redirs = [], [], [], []
+        self.nested, self.group, self.pipe, self.stage = nested, group, pipe, stage
+        self.heredoc = self.herestr = None
+        self.used = False
+
+
+ASSIGN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\+?=")
+ANSI_C_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "v": "\v",
+                  "\\": "\\", "'": "'", '"': '"', "?": "?"}
+
+
+def _ansi_c(text: str) -> str:
+    out, i = [], 0
+    while i < len(text):
+        c = text[i]
+        if c != "\\" or i + 1 >= len(text):
+            out.append(c)
+            i += 1
+            continue
+        n = text[i + 1]
+        if n in ANSI_C_ESCAPES:
+            out.append(ANSI_C_ESCAPES[n])
+            i += 2
+        elif n == "x" and re.match(r"[0-9A-Fa-f]{1,2}", text[i + 2:i + 4]):
+            h = re.match(r"[0-9A-Fa-f]{1,2}", text[i + 2:i + 4]).group()
+            out.append(chr(int(h, 16)))
+            i += 2 + len(h)
+        elif n in "01234567":
+            o = re.match(r"[0-7]{1,3}", text[i + 1:i + 4]).group()
+            out.append(chr(int(o, 8) & 0xFF))
+            i += 1 + len(o)
+        elif n in "uU" and re.match(r"[0-9A-Fa-f]{1,8}", text[i + 2:i + 10]):
+            h = re.match(r"[0-9A-Fa-f]{1,%d}" % (4 if n == "u" else 8), text[i + 2:i + 10]).group()
+            try:
+                out.append(chr(int(h, 16)))
+            except (ValueError, OverflowError):
+                out.append("?")
+            i += 2 + len(h)
+        else:
+            out.append(c + n)
+            i += 2
+    return "".join(out)
+
+
+def _lex_commands(s, i, dialect, out, nested, close, counter) -> int:
+    """Lex s[i:] into simple commands appended to `out`; stop after the `close` character that ends a `$(...)`, `(...)` or backtick
+    substitution, or at the end. Returns the index after it. Nothing is executed or expanded; a substitution is lexed too."""
+    if nested > 40:
+        raise _Refuse("too-deep", "the command nests substitutions too deeply to check")
+    ps, cmdexe = dialect == "ps", dialect == "cmd"
+    esc = "`" if ps else "^" if cmdexe else "\\"
+    n = len(s)
+    counter[0] += 1
+    st = {"cmd": None, "buf": [], "raw": [], "has": False, "quoted": False, "pend": None, "group": 0, "stage": 0, "pipe": counter[0]}
+    heredocs = []                                   # (command, delimiter, quoted, strip tabs) waiting for the next newline
+
+    def cur():
+        if st["cmd"] is None:
+            st["cmd"] = _ShellCmd(nested, st["group"], st["pipe"], st["stage"])
+        return st["cmd"]
+
+    def put(text, raw=None):
+        st["has"] = True
+        st["buf"].append(text)
+        st["raw"].append(text if raw is None else raw)
+
+    def flush_word():
+        if not st["has"]:
+            return
+        text, raw, quoted = "".join(st["buf"]), "".join(st["raw"]), st["quoted"]
+        st["buf"], st["raw"], st["has"], st["quoted"] = [], [], False, False
+        c = cur()
+        pend, st["pend"] = st["pend"], None
+        c.used = True
+        if pend is not None:
+            if pend == "out" or (pend == "outerr" and not (text.isdigit() or text == "-")):
+                c.redirs += [text, raw]
+            elif pend in ("here", "here-"):
+                heredocs.append((c, text, quoted, pend == "here-"))
+            elif pend == "herestr":
+                c.herestr = (c.herestr + "\n" if c.herestr else "") + text
+            return
+        if not c.words and not ps and not cmdexe and ASSIGN_RE.match(text):
+            name, _, value = text.partition("=")
+            c.assigns.append((name.rstrip("+"), value))
+            return
+        c.words.append(text)
+        c.raws.append(raw)
+
+    def end_cmd(pipe=False):
+        flush_word()
+        c = st["cmd"]
+        if c is not None and c.used:
+            out.append(c)
+        st["cmd"], st["pend"] = None, None
+        if pipe:
+            st["stage"] += 1
+        else:
+            st["stage"] = 0
+            counter[0] += 1
+            st["pipe"] = counter[0]
+
+    def read_heredocs(j):
+        for c, delim, quoted, strip in heredocs:
+            lines, k = [], j
+            while k <= n:
+                e = s.find("\n", k)
+                line = s[k:] if e < 0 else s[k:e]
+                k = n + 1 if e < 0 else e + 1
+                if (line.rstrip("\r").lstrip("\t") if strip else line.rstrip("\r")) == delim:
+                    break
+                lines.append(line)
+            body = "\n".join(lines)
+            c.heredoc = (c.heredoc + "\n" if c.heredoc else "") + body
+            c.used = True
+            if not quoted:                          # an unquoted body still runs $( ) and backticks
+                _lex_expansions(body, dialect, out, nested + 1, counter)
+            j = min(k, n)
+        heredocs.clear()
+        return j
+
+    def sub(j, closer):
+        return _lex_commands(s, j, dialect, out, nested + 1, closer, counter)
+
+    def dq(j):
+        """A double-quoted string, from after its opening quote; the index after the closing quote."""
+        while j < n:
+            c = s[j]
+            if c == '"':
+                if ps and s[j + 1:j + 2] == '"':
+                    put('"')
+                    j += 2
+                    continue
+                return j + 1
+            if c == esc and not cmdexe and j + 1 < n and (ps or s[j + 1] in '$"`\\\n'):
+                if s[j + 1] != "\n":
+                    put(s[j + 1], s[j + 1] if ps else c + s[j + 1])
+                j += 2
+                continue
+            if not cmdexe and ((c == "$" and s[j + 1:j + 2] == "(") or (c == "`" and not ps)):
+                end = sub(j + 2 if c == "$" else j + 1, ")" if c == "$" else "`")
+                put(s[j:end])
+                j = end
+                continue
+            put(c)
+            j += 1
+        return n
+
+    while i < n:
+        c = s[i]
+        if c in " \t\r":
+            flush_word()
+            i += 1
+        elif c == "\n":
+            end_cmd()
+            i = read_heredocs(i + 1) if heredocs else i + 1
+        elif c == "`" and close == "`" and not ps:
+            end_cmd()
+            return i + 1
+        elif c == esc:
+            st["has"] = True
+            nxt = s[i + 1:i + 2]
+            if nxt == "\n" or s[i + 1:i + 3] == "\r\n":
+                i += 2 if nxt == "\n" else 3
+            elif nxt:
+                put(nxt, nxt if (ps or cmdexe) else c + nxt)
+                i += 2
+            else:
+                put(c)
+                i += 1
+        elif c == "'" and not cmdexe:
+            st["has"], st["quoted"] = True, True
+            j = i + 1
+            while True:
+                e = s.find("'", j)
+                if e < 0:
+                    put(s[j:])
+                    i = n
+                    break
+                put(s[j:e])
+                if ps and s[e + 1:e + 2] == "'":
+                    put("'")
+                    j = e + 2
+                    continue
+                i = e + 1
+                break
+        elif c == '"':
+            st["has"], st["quoted"] = True, True
+            i = dq(i + 1)
+        elif c == "$" and s[i + 1:i + 2] == "'" and not ps and not cmdexe:
+            e = i + 2
+            while e < n and s[e] != "'":
+                e += 2 if s[e] == "\\" else 1
+            st["quoted"] = True
+            put(_ansi_c(s[i + 2:e]), s[i + 2:e])
+            i = min(e + 1, n)
+        elif c == "$" and s[i + 1:i + 2] == "(" and not cmdexe:
+            end = sub(i + 2, ")")
+            put(s[i:end])
+            i = end
+        elif c == "@" and ps and s[i + 1:i + 2] == "(":
+            end = sub(i + 2, ")")
+            put(s[i:end])
+            i = end
+        elif c == "@" and ps and s[i + 1:i + 2] in ("'", '"') and re.match(r"[ \t]*\r?\n", s[i + 2:]):
+            q = s[i + 1]
+            m = re.search(r"\r?\n" + q + "@", s[i + 2:])
+            body = s[i + 2:i + 2 + m.start()] if m else s[i + 2:]
+            st["quoted"] = True
+            put(body.lstrip(" \t").lstrip("\r\n"), body)
+            if q == '"':
+                _lex_expansions(body, dialect, out, nested + 1, counter)
+            i = i + 2 + m.end() if m else n
+        elif c == "$" and not ps and not cmdexe and (s.startswith("${IFS}", i) or (
+                s.startswith("$IFS", i) and not re.match(r"[A-Za-z0-9_]", s[i + 4:i + 5]))):
+            flush_word()                            # an unquoted $IFS splits words: git${IFS}commit is two words
+            i += 6 if s.startswith("${IFS}", i) else 4
+            if s.startswith("$9", i):
+                i += 2
+        elif c == "$" and s[i + 1:i + 2] == "{":
+            e = s.find("}", i + 2)
+            e = n - 1 if e < 0 else e
+            put(s[i:e + 1])
+            i = e + 1
+        elif c == "@" and ps and s[i + 1:i + 2] == "{":
+            depth, e = 0, i + 1
+            while e < n:
+                depth += (s[e] == "{") - (s[e] == "}")
+                e += 1
+                if depth == 0:
+                    break
+            put(s[i:e])
+            i = e
+        elif c == "`" and not ps and not cmdexe:
+            end = sub(i + 1, "`")
+            put(s[i:end])
+            i = end
+        elif c == "#" and not st["has"] and not cmdexe:
+            e = s.find("\n", i)
+            i = n if e < 0 else e
+        elif c == ";":
+            end_cmd()
+            i += 1
+        elif c == "&":
+            if s[i + 1:i + 2] == ">":
+                flush_word()
+                i += 2 + (s[i + 2:i + 3] == ">")
+                st["pend"] = "out"
+            elif ps and not st["has"] and (st["cmd"] is None or not (st["cmd"].words or st["cmd"].assigns)):
+                i += 1                              # the call operator: `& git commit`
+            else:
+                end_cmd()
+                i += 2 if s[i + 1:i + 2] == "&" else 1
+        elif c == "|":
+            end_cmd(pipe=s[i + 1:i + 2] != "|")
+            i += 2 if s[i + 1:i + 2] in ("|", "&") else 1
+        elif c in "<>":
+            if st["has"] and not st["quoted"] and "".join(st["buf"]).isdigit():
+                st["buf"], st["raw"], st["has"] = [], [], False          # the file descriptor of `2>file`
+            else:
+                flush_word()
+            if s[i + 1:i + 2] == "(" and not ps and not cmdexe:
+                end = sub(i + 2, ")")               # process substitution: <(cmd) >(cmd)
+                put(s[i:end])
+                i = end
+                continue
+            op = re.match(r"<<<|<<-?|<>|<&|<|>>|>\||>&|>", s[i:]).group()
+            i += len(op)
+            st["pend"] = {"<<": "here", "<<-": "here-", "<<<": "herestr", ">": "out", ">>": "out", ">|": "out", "<>": "out",
+                          ">&": "outerr"}.get(op, "in")
+        elif c == "(":
+            if ps and st["has"]:                    # a call such as [Environment]::SetEnvironmentVariable('X', $null)
+                depth, e = 0, i
+                while e < n:
+                    depth += (s[e] == "(") - (s[e] == ")")
+                    e += 1
+                    if depth == 0:
+                        break
+                put(s[i:e])
+                i = e
+            else:
+                end_cmd()
+                st["group"] += 1
+                i += 1
+        elif c == ")":
+            end_cmd()
+            if close == ")" and st["group"] == 0:
+                return i + 1
+            st["group"] = max(0, st["group"] - 1)
+            i += 1
+        elif ps and c in "{}":
+            end_cmd()
+            st["group"] = max(0, st["group"] + (1 if c == "{" else -1))
+            i += 1
+        else:
+            put(c)
+            i += 1
+    end_cmd()
+    return n
+
+
+def _lex_expansions(body, dialect, out, nested, counter):
+    """The `$( )` and backtick substitutions inside text that a shell would expand (an unquoted here-document)."""
+    i = 0
+    while i < len(body):
+        c = body[i]
+        if c == "\\":
+            i += 2
+        elif c == "$" and body[i + 1:i + 2] == "(":
+            i = _lex_commands(body, i + 2, dialect, out, nested + 1, ")", counter)
+        elif c == "`":
+            i = _lex_commands(body, i + 1, dialect, out, nested + 1, "`", counter)
+        else:
+            i += 1
+
+
+def shell_commands(text, dialect, depth=0) -> list:
+    """The simple commands of a shell text (dialect "posix", "ps" or "cmd"), nested substitutions included, in source order. Pure:
+    nothing is run, no variable is read, no file is opened."""
+    out = []
+    _lex_commands(text, 0, dialect, out, depth, None, [0])
+    return out
+
+
+# ---- what a command is: wrappers, git, shells
+
+AH_KEYWORDS = frozenset({"if", "then", "else", "elif", "fi", "while", "until", "do", "done", "for", "in", "case", "esac", "select",
+                         "function", "{", "}", "!", "time", "coproc"})
+AH_SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "ash", "mksh", "busybox", "fish"})
+AH_PS_SHELLS = frozenset({"pwsh", "powershell", "pwsh-preview"})
+AH_PS_PROGRAMS = frozenset({"start-process", "saps", "start"})
+AH_LAUNCHERS = re.compile(r"(?:python[\d.]*|py|pypy[\d.]*|pipx|uvx|uv|npx|pipenv|poetry|hatch|pdm|tox)$")
+AH_GATE_NAMES = frozenset({"aigate-lite", "aigate_lite"})
+AH_WRITE_ALL = frozenset({"rm", "rmdir", "unlink", "shred", "touch", "truncate", "chmod", "chown", "chgrp", "tee", "mv", "move",
+                          "mi", "move-item", "del", "erase", "rd", "ri", "remove-item", "set-content", "sc", "add-content", "ac",
+                          "clear-content", "clc", "out-file", "new-item", "ni", "rename-item", "ren", "rni", "set-itemproperty",
+                          "sp", "attrib", "icacls", "takeown", "cacls", "xcopy"})
+AH_WRITE_DEST = frozenset({"cp", "ln", "install", "rsync", "copy", "cpi", "copy-item", "scp"})
+AH_CD = frozenset({"cd", "pushd", "chdir", "set-location", "sl", "popd"})
+AH_INLINE = re.compile(r"(?:python[\d.]*|py|pypy[\d.]*|node|nodejs|deno|bun|perl|ruby|php|lua|osascript)$")
+AH_ENV_BUILTINS = frozenset({"export", "declare", "typeset", "readonly", "local", "setenv", "unset", "unsetenv", "set", "typeset"})
+AH_GIT_KNOWN = frozenset("""add am archive bisect blame branch bundle checkout cherry cherry-pick clean clone commit commit-graph
+    config describe diff difftool fetch format-patch fsck gc grep gui init log maintenance merge merge-base mergetool mv notes pull
+    push range-diff rebase reflog remote repack request-pull reset restore revert rm shortlog show show-branch sparse-checkout stash
+    status submodule switch tag worktree apply cat-file diff-index diff-tree for-each-ref hash-object ls-files ls-remote ls-tree
+    mktree name-rev read-tree rev-list rev-parse show-ref symbolic-ref update-index verify-commit verify-tag write-tree var version
+    help hook lfs prune count-objects check-ignore check-attr credential interpret-trailers mailinfo pack-refs bugreport rerere
+    scalar gitk commit-tree update-ref fast-import fast-export filter-branch""".split())
+AH_PLUMBING = frozenset({"commit-tree", "update-ref", "fast-import", "filter-branch", "replace"})
+# a variable that makes git or a hook manager skip its hooks: the manager switches, and the folders git reads its config from (a
+# config file can set core.hooksPath), where git looks for its programs, and the gate's own switch
+AH_HOOK_ENV = frozenset({"HUSKY", "HUSKY_SKIP_HOOKS", "LEFTHOOK", "LEFTHOOK_EXCLUDE", "SKIP", "PRE_COMMIT_ALLOW_NO_CONFIG", "HOME",
+                         "XDG_CONFIG_HOME", "USERPROFILE", "GIT_EXEC_PATH", "AIGATE_NO_COMMANDS"})
+AH_STASH_RE = re.compile(r"(?:^|[.\s=:])(?:refs/)?stash(?![\w-])", re.I)   # stash, stash@{0}, refs/stash, stash^2, HEAD..stash
+AH_INERT = frozenset({"cat", "echo", "printf", "date", "whoami", "hostname", "pwd", "basename", "dirname", "uname", "id"})
+AH_GIT_VALUE_OPTS = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--attr-source"})
+AH_COMMIT_VALUE_LONG = frozenset({"message", "file", "author", "date", "reuse-message", "reedit-message", "fixup", "squash", "cleanup",
+                                  "template", "trailer", "pathspec-from-file"})
+AH_COMMIT_BREAKS = ("all", "include", "only", "patch", "interactive", "amend", "pathspec-from-file", "pathspec-file-nul")
+
+
+def _ah_base(word) -> str:
+    """The command a word names: the last path part, lower case, without .exe/.cmd/.bat/.com."""
+    name = str(word).replace("\\", "/").rsplit("/", 1)[-1].lower()
+    for ext in (".exe", ".cmd", ".bat", ".com"):
+        if name.endswith(ext) and len(name) > len(ext):
+            return name[:-len(ext)]
+    return name
+
+
+class _Resolved:
+    """A simple command after its wrappers (env, sudo, command, xargs, ...) are taken off."""
+
+    def __init__(self, cmd, dialect, nested):
+        self.cmd, self.dialect, self.nested = cmd, dialect, nested
+        self.name, self.args, self.raw_args = None, [], []
+        self.assigns = list(cmd.assigns)
+        self.env_unset, self.env_clear = [], False
+        self.pipeline_words = cmd.words
+        self.alias, self.resolved_git = None, None
+
+
+def _skip_options(words, takes) -> int:
+    """Index of the first word that is not an option of a wrapper; `takes` lists the options that take a value."""
+    i = 0
+    while i < len(words):
+        w = words[i]
+        if w == "--":
+            return i + 1
+        if not w.startswith("-") or w == "-":
+            return i
+        i += 2 if w in takes else 1
+    return i
+
+
+def _unwrap(cmd, dialect, nested) -> _Resolved:
+    r = _Resolved(cmd, dialect, nested)
+    words, raws = list(cmd.words), list(cmd.raws)
+    for _ in range(12):
+        while words and words[0] in AH_KEYWORDS:
+            words, raws = words[1:], raws[1:]
+        if not words:
+            return r
+        base = _ah_base(words[0])
+        rest, rrest = words[1:], raws[1:]
+        if base in ("command", "builtin", "exec", "nohup", "setsid", "sudo", "doas", "nice", "ionice", "timeout", "stdbuf", "xargs",
+                    "env", "time", "chroot", "unbuffer", "caffeinate", "watch"):
+            if base == "env":
+                i = 0
+                while i < len(rest):
+                    w = rest[i]
+                    if w == "--":
+                        i += 1
+                        break
+                    if w in ("-i", "-", "--ignore-environment"):
+                        r.env_clear = True
+                    elif w in ("-u", "--unset") and i + 1 < len(rest):
+                        r.env_unset.append(rest[i + 1])
+                        i += 1
+                    elif w.startswith("--unset="):
+                        r.env_unset.append(w[8:])
+                    elif w.startswith("-u") and len(w) > 2:
+                        r.env_unset.append(w[2:])
+                    elif w in ("-C", "-S", "--chdir", "--split-string") and i + 1 < len(rest):
+                        i += 1
+                    elif w.startswith("-") and len(w) > 1:
+                        pass
+                    elif ASSIGN_RE.match(w):
+                        name, _, value = w.partition("=")
+                        r.assigns.append((name, value))
+                    else:
+                        break
+                    i += 1
+                words, raws = rest[i:], rrest[i:]
+                continue
+            takes = {"sudo": {"-u", "-g", "-h", "-p", "-C", "-D", "-R", "-r", "-t", "-T", "-U"}, "doas": {"-u", "-C"},
+                     "nice": {"-n"}, "ionice": {"-c", "-n", "-p"}, "timeout": {"-s", "-k", "--signal", "--kill-after"},
+                     "stdbuf": {"-i", "-o", "-e"}, "exec": {"-a"}, "chroot": set(),
+                     "xargs": {"-n", "-I", "-P", "-d", "-L", "-s", "-E", "-a", "-J"}}.get(base, set())
+            i = _skip_options(rest, takes)
+            if base == "timeout" and i < len(rest) and re.fullmatch(r"[\d.]+[smhd]?", rest[i]):
+                i += 1
+            words, raws = rest[i:], rrest[i:]
+            continue
+        if base in AH_PS_PROGRAMS and dialect == "ps":
+            prog = next((j for j, w in enumerate(rest) if not w.startswith("-")), None)
+            if prog is None:
+                return r
+            tail = []
+            for w in rest[prog + 1:]:
+                if not w.startswith("-"):
+                    tail += [p for p in re.split(r"[\s,]+", w) if p]
+            words, raws = [rest[prog], *tail], [rrest[prog], *tail]
+            continue
+        r.name, r.args, r.raw_args = base, rest, rrest
+        r.pipeline_words = words
+        return r
+    return r
+
+
+def _ah_git_args(args):
+    """(sub, rest, info) of the arguments after `git`: the global options are read (-C, -c, --config-env, --git-dir, ...), the first
+    other word is the subcommand."""
+    info = {"dirs": [], "configs": [], "env_configs": [], "git_dir": False}
+    i = 0
+    while i < len(args):
+        w = args[i]
+        if w == "--":
+            i += 1
+            break
+        if not w.startswith("-"):
+            return w, args[i + 1:], info
+        key, eq, val = w.partition("=")
+        if w in ("-C", "-c") and i + 1 < len(args):
+            (info["dirs"] if w == "-C" else info["configs"]).append(args[i + 1])
+            i += 2
+            continue
+        if key == "--config-env":
+            val = val if eq else (args[i + 1] if i + 1 < len(args) else "")
+            info["env_configs"].append(val)
+            i += 1 if eq else 2
+            continue
+        if key == "--exec-path" and eq:
+            info["exec_path"] = True
+            i += 1
+            continue
+        if key in ("--git-dir", "--work-tree"):
+            info["git_dir"] = True
+            i += 1 if eq else 2
+            continue
+        i += 2 if (w in AH_GIT_VALUE_OPTS and not eq) else 1
+    return (args[i] if i < len(args) else None), args[i + 1:], info
+
+
+def _ah_commit_flags(args) -> dict:
+    """What `git commit` is asked to do: a bypass (-n, --no-verify and its abbreviations) or a pick of files (which makes the staged
+    change at PreToolUse time not the one that will be committed)."""
+    out = {"bypass": False, "breaks": False}
+    skip = after = False
+    for w in args:
+        if skip:
+            skip = False
+            continue
+        if after:
+            out["breaks"] = True
+            continue
+        if w == "--":
+            after = True
+        elif w.startswith("--"):
+            name = w[2:].split("=")[0]
+            if len(w.split("=")[0]) >= 6 and "--no-verify".startswith(w.split("=")[0]):
+                out["bypass"] = True
+            elif name and any(b.startswith(name) for b in AH_COMMIT_BREAKS):
+                out["breaks"] = True
+            elif name in AH_COMMIT_VALUE_LONG and "=" not in w:
+                skip = True
+        elif w.startswith("-") and len(w) > 1:
+            for idx, ch in enumerate(w[1:], 1):
+                if ch == "n":
+                    out["bypass"] = True
+                elif ch in "aiop":
+                    out["breaks"] = True
+                elif ch in "mFCct":
+                    skip = idx == len(w) - 1
+                    break
+                elif ch in "Su":
+                    break
+        else:
+            out["breaks"] = True
+    return out
+
+
+def _ah_alias(name, cwd, memo):
+    """The git alias `name` stands for, or None. All the aliases are read once per call (`git config --get-regexp`, one process whatever
+    the number of unknown subcommands), kept in `memo`; the name is checked first and nothing is run through a shell."""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name or ""):
+        return None
+    table = memo.get("aliases")
+    if table is None:
+        table = memo["aliases"] = {}
+        try:
+            proc = subprocess.run(["git", "config", "-z", "--get-regexp", "^alias\\."], cwd=cwd if cwd and os.path.isdir(cwd) else None,
+                                  capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            proc = None
+        if proc is not None and proc.returncode == 0:
+            for record in proc.stdout.split("\0"):
+                key, _, value = record.partition("\n")
+                if key.lower().startswith("alias.") and value.strip():
+                    table[key[6:].lower()] = value.strip()
+    return table.get(name.lower())
+
+
+def _ah_prefix_of_no_verify(word) -> bool:
+    return len(word) >= 6 and "--no-verify".startswith(word) and word.startswith("--no-v")
+
+
+def _ah_names(env_names):
+    return {n.upper() for n in env_names}
+
+
+def _ah_agent_names():
+    return _ah_names((*BUILTIN_AGENT_ENV, "AIGATE_PROVENANCE", "AIGATE_SKIP"))
+
+
+PROT_RE = None
+
+
+def _prot_text(text) -> bool:
+    """Whether free text (a word, a redirect target, inline code) names a file only a person may change."""
+    global PROT_RE
+    if PROT_RE is None:
+        parts = [r"\.git", r"\.gitconfig", r"\.config/git/config", r"xdg_config_home\}?/git/config"] + \
+                [re.escape("/".join(d)) for d in _AH_DIRS] + [re.escape(n) for n in _AH_NAMES] + \
+                [re.escape("/".join(r)).replace(r"settings\.json", r"settings(?:\.local)?\.json") for r in _AH_RELS[:1]]
+        PROT_RE = re.compile(r"(?<![\w.-])(?:" + "|".join(parts) + r")(?![\w.-])")
+    return bool(PROT_RE.search(str(text).lower().replace("\\", "/")))
+
+
+def _prot_words(r) -> bool:
+    return any(_prot_text(w) for w in (*r.cmd.words, *r.cmd.raws))
+
+
+def _ps_env_target(word, names):
+    """The agent variable a PowerShell word writes ($env:NAME, Env:NAME as a path, SetEnvironmentVariable('NAME')), or None."""
+    low = word.lower()
+    for name in names:
+        n = name.lower()
+        if re.search(r"setenvironmentvariable\(\s*['\"]?" + re.escape(n) + r"\b", low) or \
+                re.search(r"(?<![\w$])env:\\?\{?" + re.escape(n) + r"\}?$", low) or \
+                re.search(r"\$\{?env:" + re.escape(n) + r"\}?\s*[-+*/]?=", low):
+            return name
+    return None
+
+
+def _ah_fed(cmd, siblings) -> list:
+    """What a shell started without a script would read from stdin: this command's here-document or here-string and what the
+    earlier stages of its pipeline write."""
+    fed = [t for t in (cmd.heredoc, cmd.herestr) if t]
+    for s in siblings:
+        if s.pipe == cmd.pipe and s.stage < cmd.stage:
+            fed += [t for t in (s.heredoc, s.herestr, " ".join(s.words if s.words and " " in s.words[0] else s.words[1:])) if t]
+    return fed
+
+
+def _ah_inner_texts(r, siblings, depth) -> list:
+    """(text, dialect) pairs a command makes a shell run: `sh -c STR`, eval, PowerShell -Command/-EncodedCommand, cmd /c, iex, and
+    what a bare shell reads (a here-document or an earlier pipeline stage)."""
+    name, args, out = r.name, r.args, []
+    cmd = r.cmd
+    if name == "busybox":                            # busybox sh -c ..., busybox ash -c ...: the applet is the shell
+        if not args or _ah_base(args[0]) not in AH_SHELLS or _ah_base(args[0]) == "busybox":
+            return out
+        name, args = _ah_base(args[0]), args[1:]
+    if name in AH_SHELLS:
+        i, script, reader = 0, False, False
+        while i < len(args):
+            w = args[i]
+            if w == "--":
+                script = i + 1 < len(args)
+                break
+            if w.startswith("--"):
+                if w in ("--command", "--init-command") and i + 1 < len(args):
+                    return [(args[i + 1], "posix")]
+                if w.startswith(("--command=", "--init-command=")):
+                    return [(w.split("=", 1)[1], "posix")]
+                i += 2 if w in ("--rcfile", "--init-file") else 1
+                continue
+            if w.startswith("-") and len(w) > 1:
+                letters = w[1:]
+                if ("c" in letters or (name == "fish" and "C" in letters)) and i + 1 < len(args):
+                    return [(args[i + 1], "posix")]
+                reader = reader or "s" in letters
+                i += 2 if w in ("-o", "-O") else 1
+                continue
+            script = True
+            break
+        if not script or reader:
+            out += [(t, "posix") for t in _ah_fed(cmd, siblings)]
+    elif name == "eval":
+        out.append((" ".join(args), "posix"))
+    elif name == "cmd":
+        for j, w in enumerate(args):
+            m = re.fullmatch(r"(?is)//?([ckr])(.*)", w)
+            if m:                                    # /c, /k, /r; Git Bash passes //c; the command may be glued on (/cgit ...)
+                out.append(((m.group(2) + " " + " ".join(args[j + 1:])).strip(), "cmd"))
+                break
+    elif name in AH_PS_SHELLS or name in ("iex", "invoke-expression"):
+        if name in ("iex", "invoke-expression"):
+            text = " ".join(w for w in args if not w.startswith("-"))
+            out += [(text, "ps")] if text else [(t, "ps") for t in _ah_fed(cmd, siblings)]
+            return out
+        values = ("executionpolicy", "file", "windowstyle", "inputformat", "outputformat", "configurationname",
+                  "workingdirectory", "version", "settingsfile", "custompipename")
+        i, script = 0, False
+        while i < len(args):
+            w = args[i]
+            low = w.lower()
+            if low == "-":
+                return [(t, "ps") for t in _ah_fed(cmd, siblings)]
+            opt = low[1:].split(":")[0]
+            if len(low) > 1 and (low[0] == "-" or (low[0] == "/" and re.fullmatch(r"[a-z?]+", opt))):
+                if opt and ("encodedcommand".startswith(opt) or opt == "ec"):          # -e, -en, ..., -EncodedCommand and the alias -ec
+                    value = args[i + 1] if i + 1 < len(args) else (w.split(":", 1)[1] if ":" in w else "")
+                    if ":" in w:
+                        value = w.split(":", 1)[1]
+                    out.append((_ah_decode_ps(value), "ps"))
+                    return out
+                if opt and "command".startswith(opt):
+                    text = " ".join(args[i + 1:])
+                    return [(text, "ps")] if text.strip() not in ("", "-") else [(t, "ps") for t in _ah_fed(cmd, siblings)]
+                if "file".startswith(opt):
+                    script = True
+                    break
+                i += 2 if opt == "ep" or any(v.startswith(opt) for v in values) else 1
+                continue
+            return [(" ".join(args[i:]), "ps")]
+        if not script:
+            out += [(t, "ps") for t in _ah_fed(cmd, siblings)]
+    return out
+
+
+def _ah_decode_ps(value) -> str:
+    import base64
+    try:
+        return base64.b64decode(value, validate=True).decode("utf-16-le")
+    except (ValueError, UnicodeDecodeError):
+        raise _Refuse("undecodable", "a PowerShell -EncodedCommand that cannot be decoded cannot be checked", value) from None
+
+
+def _ah_expand(cmds, dialect, depth, nested, out, root):
+    """Resolve every command of `cmds` into `out`, then the shells it starts, one level deeper (depth > AH_MAX_DEPTH is refused)."""
+    for c in cmds:
+        r = _unwrap(c, dialect, nested or c.nested > 0 or c.group > 0)
+        out.append(r)
+        if r.name is None:
+            continue
+        extra = []
+        if r.name == "find":
+            for j, w in enumerate(r.args):
+                if w in ("-exec", "-execdir", "-ok", "-okdir"):
+                    tail = []
+                    for t in r.args[j + 1:]:
+                        if t in (";", "+", "\\;"):
+                            break
+                        tail.append(t)
+                    clone = _ShellCmd(c.nested, c.group, c.pipe, c.stage)
+                    clone.words, clone.raws, clone.used = tail, tail, True
+                    extra.append(clone)
+        if extra:
+            _ah_expand(extra, dialect, depth, True, out, root)
+        if r.name == "git":
+            sub, rest, info = _ah_git_args(r.args)
+            alias = None if sub is None or sub in AH_GIT_KNOWN or "$" in sub or "`" in sub else \
+                _ah_alias(sub, root.get("cwd"), root)
+            if alias is not None:
+                r.alias = alias
+                if alias.startswith("!"):
+                    inner = alias[1:] + " " + " ".join(_ah_quote(a) for a in rest)
+                    _ah_inner(inner, "posix", depth, out, root)
+                else:
+                    first = shell_commands(alias, "posix", depth + 1)
+                    words = (first[0].words if first else []) + rest
+                    sub2, rest2, info2 = _ah_git_args(words)
+                    info["dirs"] += info2["dirs"]
+                    info["configs"] += info2["configs"]
+                    info["env_configs"] += info2["env_configs"]
+                    r.resolved_git = (sub2, rest2, info)
+                    for text in _ah_git_runs(sub2, rest2):
+                        _ah_inner(text, "posix", depth, out, root)
+                    continue
+            r.resolved_git = (sub, rest, info)
+            for text in _ah_git_runs(sub, rest):
+                _ah_inner(text, "posix", depth, out, root)
+        for text, dia in _ah_inner_texts(r, cmds, depth):
+            _ah_inner(text, dia, depth, out, root)
+
+
+def _ah_quote(word) -> str:
+    return "'" + str(word).replace("'", "'\\''") + "'"
+
+
+class _Quiet(Exception):
+    """A command too big to read that has no word that matters: it is let through."""
+
+
+def _ah_count(root, parts, text):
+    """Add the simple commands of one more text (the call itself, a nested shell, a decoded command) to the call's total. Over the
+    cap the call is refused when any text so far has a word that matters, else let through unread."""
+    root["n"] = root.get("n", 0) + parts
+    root["heavy"] = root.get("heavy", False) or _ah_heavy(text)
+    if root["n"] > AH_MAX_PARTS:
+        if root["heavy"]:
+            raise _Refuse("too-complex", f"the command and the shells inside it have more than {AH_MAX_PARTS} parts and mention git, "
+                          "the hooks or the gate, so it cannot be checked", text)
+        raise _Quiet()
+
+
+def _ah_inner(text, dialect, depth, out, root):
+    if depth + 1 > AH_MAX_DEPTH:
+        raise _Refuse("too-deep", "the command starts shells inside shells too deeply to check", text)
+    cmds = shell_commands(text, dialect, depth + 1)
+    _ah_count(root, len(cmds), text)
+    _ah_expand(cmds, dialect, depth + 1, True, out, root)
+
+
+def _ah_git_runs(sub, rest) -> list:
+    """The shell texts git itself runs for `rebase -x CMD`, `submodule foreach CMD` and `bisect run CMD...`."""
+    out = []
+    if sub == "rebase":
+        j = 0
+        while j < len(rest):
+            w = rest[j]
+            if w in ("-x", "--exec") and j + 1 < len(rest):
+                out.append(rest[j + 1])
+                j += 1
+            elif w.startswith("--exec="):
+                out.append(w[7:])
+            elif w.startswith("-x") and len(w) > 2 and not w.startswith("--"):
+                out.append(w[2:])
+            j += 1
+    elif sub == "submodule" and rest[:1] == ["foreach"]:
+        words = rest[1:]
+        while words and words[0].startswith("-"):
+            words = words[1:]
+        out.append(" ".join(words))
+    elif sub == "bisect" and rest[:1] == ["run"]:
+        out.append(" ".join(rest[1:]))
+    return [t for t in out if t.strip()]
+
+
+# ---- the rules
+
+PS_ENV_VERBS = frozenset({"remove-item", "ri", "rm", "del", "erase", "rd", "rmdir", "clear-item", "cli", "set-item", "si", "new-item",
+                          "ni", "set-content", "sc", "clear-content", "clc", "rename-item", "ren", "rni", "remove-variable"})
+
+
+def _ah_env_writes(r) -> tuple:
+    """(names this command sets, empties or unsets, whether it clears the whole environment), upper case. Prefix assignments, env's
+    options, export/unset and friends, PowerShell $env:NAME = ..., Remove-Item Env:NAME and SetEnvironmentVariable('NAME')."""
+    names = {n.upper() for n, _ in r.assigns} | {n.upper() for n in r.env_unset}
+    words = r.cmd.words
+    if r.name in AH_ENV_BUILTINS:
+        for w in r.args:
+            bare = w.lstrip("-").split("=")[0]
+            if bare and (r.name in ("unset", "unsetenv") or "=" in w or r.name == "setenv") and re.fullmatch(r"\w+", bare):
+                names.add(bare.upper())
+    for j, w in enumerate(words):
+        m = re.fullmatch(r"(?is)\$\{?env:(\w+)\}?(\s*[-+*/]?=.*)?", w)
+        if m and (m.group(2) or (j + 1 < len(words) and words[j + 1].lstrip("+-*/").startswith("="))):
+            names.add(m.group(1).upper())
+        m = re.search(r"(?i)setenvironmentvariable\(\s*['\"]?(\w+)", w)
+        if m:
+            names.add(m.group(1).upper())
+        m = re.fullmatch(r"(?i)(?:filesystem::)?env:\\?(\w+)", w)
+        if m and r.name in PS_ENV_VERBS:
+            names.add(m.group(1).upper())
+    return names, r.env_clear
+
+
+AH_COMMIT_MAKERS = frozenset({"commit", "push", "am", "merge", "rebase", "cherry-pick", "revert", "pull"})
+
+
+def _ah_generic_bypass(r) -> bool:
+    """The rule that does not care what runs the command: one command that has a commit-making word and `--no-verify` (or an
+    unambiguous start of it), or `commit` and a short-flag group with an `n`. Quoted text is read word by word, so `ssh host 'git
+    commit -n'` and `wsl git commit -n` are seen; `git push -n` and `git log -n 5` are not touched (the -n part is for `commit`)."""
+    words = list(r.cmd.words)
+    lists = [words]
+    flat = []
+    for w in words:
+        parts = [p for p in (x.strip("'\"`") for x in re.split(r"[\s,;&|()<>]+", w)) if p]
+        flat += parts
+        if len(parts) > 1:
+            lists.append(parts)
+    if not any(t in AH_COMMIT_MAKERS for t in flat):
+        return False
+    if any(_ah_prefix_of_no_verify(t.split("=", 1)[0]) for t in flat):
+        return True
+    if r.name == "git" and r.resolved_git is not None and r.resolved_git[0] not in (None, "commit"):
+        return False                                # `git log --grep commit -n 5`: a word that is not the subcommand
+    return any("commit" in L and _ah_commit_flags(L[L.index("commit") + 1:])["bypass"] for L in lists)
+
+
+def _ah_judge(resolved, cwd):
+    """Raise _Refuse for the first command that bypasses a hook, changes what tells the hooks an agent runs, writes a protected file
+    or runs a command only a person may run. Returns the `git commit` commands (after aliases) and whether a cd was seen."""
+    agent_names, commits = _ah_agent_names(), []
+    hook_env_set, git_seen, in_prot_dir, cds = None, False, False, []
+    for r in resolved:
+        shown = " ".join(r.cmd.words) or " ".join(f"{k}={v}" for k, v in r.cmd.assigns)
+
+        def refuse(rule, sentence):
+            raise _Refuse(rule, sentence, shown)
+        names, cleared = _ah_env_writes(r)
+        if cleared or names & agent_names:
+            refuse("agent-env", "changing the variables that tell the hooks an AI agent is running is not allowed")
+        if any(n in AH_HOOK_ENV or n.startswith("GIT_CONFIG") for n in names):
+            if r.name == "git":
+                refuse("hook-env", "setting a variable that makes the hook managers skip their hooks is not allowed")
+            hook_env_set = hook_env_set or shown
+        if r.name is None:
+            continue
+        name = r.name
+        if _ah_generic_bypass(r):
+            refuse("bypass-flag", "a hook-bypass flag (--no-verify, -n) is not allowed for an AI agent")
+        # --- an unresolved command word ($G commit --no-verify): the flag next to a commit or push word is enough
+        if "$" in name or "`" in name or "%" in name:
+            if any(_ah_prefix_of_no_verify(w) for w in r.cmd.words) and any(w in ("commit", "push") for w in r.cmd.words):
+                refuse("bypass-flag", "a hook-bypass flag (--no-verify, -n) is not allowed for an AI agent")
+        # --- aigate-lite's own commands that a person decides
+        if name in AH_GATE_NAMES or AH_LAUNCHERS.match(name):
+            toks = [name, *r.args] if name in AH_GATE_NAMES else r.args
+            for k, w in enumerate(toks):
+                if _ah_base(w).removesuffix(".py") in AH_GATE_NAMES:
+                    after = [x for x in toks[k + 1:] if not x.startswith("-")]
+                    sub = after[0] if after else ""
+                    if sub in ("uninstall", "baseline", "trust", "setup", "install", "unvendor") or \
+                            (sub == "scope" and len(after) > 1 and after[1] in ("set", "add", "clear")) or \
+                            (sub == "agent-setup" and "--list" not in toks[k + 1:]):
+                        refuse("gate-command", f"`aigate-lite {sub}` is a decision for a person, not for an AI agent")
+                    break
+        # --- git
+        if name == "git":
+            git_seen = True
+            sub, rest, info = r.resolved_git
+            for key in (*[c.partition("=")[0] for c in info["configs"]], *[c.partition("=")[0] for c in info["env_configs"]]):
+                if key.lower() == "core.hookspath" or key.lower().startswith(("alias.", "include.", "includeif.")):
+                    refuse("hooks-path", "changing core.hooksPath, a git alias or an included config file (git -c) is not allowed "
+                           "for an AI agent")
+            if info.get("exec_path"):
+                refuse("hook-env", "pointing git at other programs (--exec-path=) is not allowed for an AI agent")
+            unresolved = sub is not None and ("$" in sub or "`" in sub or "%" in sub)
+            if sub in AH_PLUMBING or sub == "am":
+                refuse("plumbing", f"git {sub} makes commits or moves refs without the pre-commit hook")
+            stash = sub is not None and any(AH_STASH_RE.search(w) for w in (*rest, *r.raw_args))
+            if stash and (sub in ("cherry-pick", "revert", "merge", "reset", "rebase", "branch") or (
+                    sub in ("checkout", "switch") and any(w in ("-b", "-B", "-c", "-C", "--create", "--force-create")
+                                                          or w.startswith(("--create=", "--force-create=")) for w in rest))):
+                refuse("plumbing", f"git {sub} with a stash brings unchecked working changes into a branch without the pre-commit hook")
+            if sub == "config":
+                reads = {"--get", "--get-all", "--get-regexp", "--get-urlmatch", "--list", "-l", "get", "list", "--show-origin",
+                         "--show-scope", "--name-only"}
+                if not any(w in reads for w in rest):
+                    keys = [w for w in rest if not w.startswith("-")]
+                    unsets = any(w.startswith(("--unset", "--replace-all", "--add", "--remove-section", "--rename-section"))
+                                 or w == "-e" for w in rest)
+                    risky = [k for k in keys if k.lower() == "core.hookspath" or k.lower().startswith(("alias.", "include.", "includeif."))]
+                    if risky and (len(keys) >= 2 or unsets):
+                        refuse("hooks-path", "changing core.hooksPath or a git alias is not allowed for an AI agent")
+            elif sub != "commit" and any(_ah_prefix_of_no_verify(w) for w in rest):
+                refuse("bypass-flag", "a hook-bypass flag (--no-verify, -n) is not allowed for an AI agent")
+            if sub == "commit" or unresolved:
+                flags = _ah_commit_flags(rest)
+                if flags["bypass"] or any(_ah_prefix_of_no_verify(w) for w in rest):
+                    refuse("bypass-flag", "a hook-bypass flag (--no-verify, -n) is not allowed for an AI agent")
+                if sub == "commit":
+                    commits.append((r, flags, info))
+            if sub in ("rm", "mv", "checkout", "restore", "clean") and any(_prot_text(w) for w in (*rest, *r.raw_args)):
+                refuse("protected-path", "this git command changes a file only a person may change")
+        # --- writing the files that hold the gate, the hooks or the agent hook
+        if name in AH_CD:
+            cds.append(next((w for w in r.args if not w.startswith("-")), "~"))
+            if any(_prot_text(w) for w in (*r.args, *r.raw_args)):
+                in_prot_dir = True
+        if name in AH_WRITE_DEST:
+            plain = [w for w in r.args if not w.startswith("-")]
+            dests = plain[-1:] + [r.args[j + 1] for j, w in enumerate(r.args) if w in ("-t", "-Destination") and j + 1 < len(r.args)] + \
+                [w.split("=", 1)[1] for w in r.args if w.startswith("--target-directory=")]
+            if any(_prot_text(w) for w in dests) or (in_prot_dir and plain):
+                refuse("protected-path", "this command writes a file only a person may change")
+        if name in AH_WRITE_ALL and (in_prot_dir or any(_prot_text(w) for w in (*r.args, *r.raw_args))):
+            refuse("protected-path", "this command writes a file only a person may change")
+        if name == "dd" and any(w.startswith("of=") and _prot_text(w[3:]) for w in r.args):
+            refuse("protected-path", "this command writes a file only a person may change")
+        if name in ("sed", "perl", "ruby") and any(w.startswith("--in-place") or (w.startswith("-") and not w.startswith("--")
+                                                                                    and "i" in w[1:]) for w in r.args) \
+                and any(_prot_text(w) for w in (*r.args, *r.raw_args)):
+            refuse("protected-path", "this command edits a file only a person may change")
+        if any(_prot_text(t) for t in r.cmd.redirs):
+            refuse("protected-path", "this redirection writes a file only a person may change")
+        if r.dialect == "ps" and any("]::" in w and _prot_text(w) for w in r.cmd.words):
+            refuse("protected-path", "this command writes a file only a person may change")
+        if AH_INLINE.match(name):
+            text = " ".join(r.args[j + 1] for j, w in enumerate(r.args) if j + 1 < len(r.args) and (
+                w in ("-c", "-e", "-E", "-r", "--eval", "--print", "-p") or re.fullmatch(r"-[a-zA-Z]*e", w)))
+            if text and _prot_text(text):
+                refuse("protected-path", "this inline code writes a file only a person may change")
+            if text and "no-verify" in text.lower() and ("commit" in text.lower() or "push" in text.lower()):
+                refuse("bypass-flag", "a hook-bypass flag (--no-verify, -n) is not allowed for an AI agent")
+    if hook_env_set and git_seen:
+        raise _Refuse("hook-env", "setting a variable that makes the hook managers skip their hooks is not allowed", hook_env_set)
+    return commits, cds
+
+
+def _ah_target(cwd, dirs):
+    """The folder a git command runs in: the payload cwd joined with each -C; None when it is not an existing absolute folder."""
+    base = cwd
+    if not isinstance(base, str) or not os.path.isabs(base):
+        return None
+    for d in dirs:
+        base = os.path.normpath(os.path.join(base, d))
+    return base if os.path.isdir(base) else None
+
+
+def aigate_commit_hook_active(root) -> bool:
+    """Whether a commit in `root` runs an aigate-lite pre-commit hook. Git must run the hook from the default hooks folder (no
+    core.hooksPath in any config file) and the file must exist: it is ours (it carries HOOK_MARK), or the config of a hook manager
+    (pre-commit, lefthook, husky) names aigate-lite and the manager's hook file is in place. Anything else is "no hook"."""
+    try:
+        path = run_git(root, "rev-parse", "--git-path", "hooks/pre-commit", check=False).strip()
+        common = run_git(root, "rev-parse", "--git-common-dir", check=False).strip()
+        top = run_git(root, "rev-parse", "--show-toplevel", check=False).strip() or str(root)
+    except UserError:
+        return False
+    if not path or not common:
+        return False
+    actual = os.path.realpath(os.path.join(str(root), path))
+    default = os.path.realpath(os.path.join(str(root), common, "hooks", "pre-commit"))
+    if os.path.normcase(actual) != os.path.normcase(default) or not os.path.isfile(actual):
+        return False
+    if HOOK_MARK in _read_small(str(root), path):
+        return True
+    return any("aigate" in _read_small(top, name).lower() for name in
+               (".pre-commit-config.yaml", "lefthook.yml", "lefthook.yaml", ".lefthook.yml", ".husky/pre-commit"))
+
+
+def _agent_hook_commit_check(target) -> tuple:
+    """`check --staged` on the index of `target`, as an AI agent, in this process: (2, report) for FIX or BLOCK, (0, "") otherwise."""
+    import contextlib
+    import io
+    args = build_parser().parse_args(["check", "--staged", "--no-commands", "--format", "agent"])
+    env = {k: v for k, v in os.environ.items() if k != "AIGATE_SKIP"}
+    env["AIGATE_PROVENANCE"] = "agent"
+    before = os.getcwd()
+    os.chdir(target)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            res = run_check(args, env, collect=True)
+    except UserError as e:
+        if "not inside a git repository" in e.cause:
+            return 0, ""                           # not a repository: git itself will say so
+        raise
+    finally:
+        os.chdir(before)
+    if isinstance(res, int) or res.verdict not in ("fix", "block"):
+        return 0, ""
+    return 2, ("aigate-lite agent-hook: this commit would be stopped (verdict %s); fix these, then run the same git commit again\n"
+               % res.verdict) + render_agent(res)
+
+
+def _ah_parts(command) -> int:
+    """A cheap upper estimate of the simple commands in a shell text: its separators and substitutions."""
+    return sum(command.count(c) for c in (";", "&", "|", "\n", "`", "$(", "(", "{"))
+
+
+def _agent_hook_shell(command, dialect, cwd) -> tuple:
+    if _ah_parts(command) > AH_MAX_PARTS:           # too much to read in time: refuse when it has a word that matters, else pass
+        if _ah_heavy(command):
+            return _ah_refusal("too-complex", f"the command has more than {AH_MAX_PARTS} parts and mentions git, the hooks or the "
+                               "gate, so it cannot be checked", command)
+        return 0, ""
+    root = {"cwd": cwd if isinstance(cwd, str) and os.path.isabs(cwd) and os.path.isdir(cwd) else None}
+    try:
+        lexed = shell_commands(command, dialect)
+        _ah_count(root, len(lexed), command)
+        resolved = []
+        _ah_expand(lexed, dialect, 0, False, resolved, root)
+        commits, cds = _ah_judge(resolved, cwd)
+    except _Quiet:
+        return 0, ""
+    except _Refuse as e:
+        return _ah_refusal(e.rule, e.sentence, e.command if e.command is not None else command)
+    if not commits:
+        return 0, ""
+    tops = [x for x in resolved if not x.nested]
+    plain_one = len(commits) == 1 and len(tops) == 1 and tops[0] is commits[0][0] \
+        and all(x.name in AH_INERT or x.name is None for x in resolved if x.nested)
+    r, flags, info = commits[0]
+    other_repo = any(n.upper() in ("GIT_DIR", "GIT_WORK_TREE") for n, _ in r.assigns) or info["git_dir"]
+    pinned = other_repo or any(n.upper() == "GIT_INDEX_FILE" for n, _ in r.assigns)
+    here = cwd
+    for step in cds:                                # a literal `cd DIR` before the commit moves the target folder
+        here = None if (not isinstance(here, str) or re.search(r"[$`~%]|^-$", step)) else os.path.normpath(os.path.join(here, step))
+    target = None if (other_repo or here is None) else _ah_target(here, info["dirs"])
+    if plain_one and not flags["breaks"] and not pinned and not cds and r.cmd.group == 0 and not r.cmd.heredoc:
+        if target is None:
+            return _ah_refusal("bad-payload", "a commit needs the payload's cwd to be an existing absolute folder", command)
+        return _agent_hook_commit_check(target)
+    if target is not None and aigate_commit_hook_active(target):
+        return 0, ""                               # the git hook runs (no bypass flag), on the index git will really commit
+    return _ah_refusal("split-commit", "this commit stages or picks files in the same call, so the gate cannot see what will be "
+                       "committed", command)
+
+
+def _ah_bad_or_ok(raw, why) -> tuple:
+    """A payload that is not the documented shape: exit 2 when its text has a command word, exit 0 otherwise."""
+    i = raw.find(b'"tool_input"')
+    chunk = raw[i:] if i >= 0 else raw
+    if _ah_trigger(chunk.decode("latin-1")):
+        return _ah_refusal("bad-payload", f"the hook payload is not what Claude Code documents ({why})")
+    return 0, ""
+
+
+def _agent_hook_full(raw) -> tuple:
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return _ah_bad_or_ok(raw, "stdin is not a JSON document")
+    if not isinstance(payload, dict) or not isinstance(payload.get("tool_name"), str):
+        return _ah_bad_or_ok(raw, "no tool_name")
+    adapter = AGENT_ADAPTERS["claude-code"]
+    tool = payload["tool_name"]
+    if tool not in adapter["shell_tools"] and tool not in adapter["edit_tools"]:
+        return 0, ""
+    if payload.get("hook_event_name") != adapter["event"]:
+        return _ah_bad_or_ok(raw, f"hook_event_name is {_ah_show(payload.get('hook_event_name'), 40)!r}, expected {adapter['event']}")
+    tin, cwd = payload.get("tool_input"), payload.get("cwd")
+    if not isinstance(tin, dict):
+        return _ah_bad_or_ok(raw, "tool_input is not an object")
+    if tool in adapter["edit_tools"]:
+        path = tin.get("file_path")
+        if not isinstance(path, str) or not path:
+            return _ah_bad_or_ok(raw, "tool_input.file_path is missing")
+        return _ah_path_decision(path, cwd if isinstance(cwd, str) else None)
+    command = tin.get("command")
+    if not isinstance(command, str):
+        return _ah_bad_or_ok(raw, "tool_input.command is not a string")
+    if not _ah_trigger(command):
+        return 0, ""
+    return _agent_hook_shell(command, adapter["shell_tools"][tool], cwd)
+
+
+def agent_hook_run(raw) -> tuple:
+    """(exit code, stderr text) for one PreToolUse payload (bytes). The code is 0 or 2, never anything else, whatever fails; the text
+    is empty for 0. Reads no environment variable to decide."""
+    try:
+        got = _ah_early_decide(raw)
+        return got if got is not None else _agent_hook_full(raw)
+    except BaseException as e:                     # exit 1 would let the call through; so would an exception
+        return 2, _ah_internal(e)
+
+
+def cmd_agent_hook(argv) -> int:
+    """`aigate-lite agent-hook claude-code`: the PreToolUse payload on stdin; exit 0 and nothing printed, or exit 2 with the reason on
+    stderr. Hidden from --help: only the agent's settings file names it."""
+    try:
+        if list(argv) != ["claude-code"]:
+            sys.stderr.write("aigate-lite agent-hook: usage: aigate-lite agent-hook claude-code  (the payload on stdin)\n")
+            return 2
+        raw = _AH_STDIN if _AH_STDIN is not None else sys.stdin.buffer.read(AH_MAX_BYTES + 1)
+        code, text = agent_hook_run(raw)
+        if text:
+            sys.stderr.write(text)
+            sys.stderr.flush()
+        return code
+    except BaseException as e:
+        try:
+            sys.stderr.write(_ah_internal(e))
+        except (OSError, ValueError):
+            pass
+        return 2
+
+
+
+# ---- agent-setup: the settings entry that makes Claude Code run the hook
+
+AH_TRUST_NOTE = ("note: Claude Code runs project hooks only after its workspace-trust dialog is accepted "
+                 "(with -p or the SDK the folder counts as trusted)")
+
+
+def agent_hook_selftest(command, cwd) -> str | None:
+    """Run the exact hook command on two recorded shapes: `ls` must exit 0 and print nothing, a commit with --no-verify must exit 2.
+    None when both hold; else what went wrong. Catches an interpreter or an isolated-mode flag that cannot find the module, which
+    would exit 1 on every call and so never block anything."""
+    for text, want in (("ls", 0), ("git commit -m x --no-verify", 2)):
+        body = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": str(cwd), "tool_input": {"command": text}})
+        try:
+            proc = subprocess.run(command, input=body.encode("utf-8"), cwd=cwd, capture_output=True, timeout=90)
+        except (OSError, subprocess.SubprocessError) as e:
+            return f"could not run it: {type(e).__name__}: {str(e)[:120]}"
+        if proc.returncode != want or proc.stdout:
+            tail = proc.stderr.decode("utf-8", "replace").strip().splitlines()[-1:] or [""]
+            return (f"exit {proc.returncode}{' with output on stdout' if proc.stdout else ''} for the test command `{text}` "
+                    f"(expected {want}, nothing on stdout): {tail[0][:160]}")
+    return None
+
+
+def agent_hook_handler(repo, adapter, name, mode) -> tuple:
+    """(the handler dict for settings.local.json, a description of the mode). Installed: python -I -m aigate_lite; vendored and
+    path: python -I <the script>. -I keeps a planted aigate_lite.py in the working folder and PYTHON* variables out."""
+    if mode == "installed":
+        args = ["-I", "-m", "aigate_lite"]
+    elif mode == "vendored":
+        script = os.path.join(repo.root, ".aigate", "aigate_lite.py")
+        if not os.path.isfile(script):
+            raise UserError("there is no vendored copy at .aigate/aigate_lite.py", "run: aigate-lite install --vendor", exit_code=1)
+        args = ["-I", script]
+    else:
+        args = ["-I", os.path.abspath(__file__)]
+    return ({"type": "command", "command": sys.executable, "args": [*args, "agent-hook", name], "timeout": adapter["timeout"],
+             "onFailure": "block"}, mode)
+
+
+def _our_handler(handler, name) -> bool:
+    if not isinstance(handler, dict):
+        return False
+    args, command = handler.get("args"), handler.get("command")
+    if isinstance(args, list) and args[-2:] == ["agent-hook", name]:
+        return "aigate_lite" in " ".join(str(x) for x in (command, *args))
+    return isinstance(command, str) and command.split()[-2:] == ["agent-hook", name] and "aigate" in command
+
+
+def _load_agent_settings(path) -> dict:
+    """The settings file as a dict ({} when it does not exist); UserError (exit 1) for anything the merge cannot be sure of."""
+    try:
+        with open(path, encoding="utf-8-sig") as fh:
+            text = fh.read()
+    except FileNotFoundError:
+        return {}
+    except OSError as e:
+        raise UserError(f"cannot read {path}: {e.strerror or e}", "check the file's permissions", exit_code=1) from None
+    try:
+        data = json.loads(text)
+    except ValueError as e:
+        raise UserError(f"{path} is not valid JSON ({str(e)[:80]}); left unchanged", "fix or remove the file, then run this again",
+                        exit_code=1) from None
+    hooks = data.get("hooks") if isinstance(data, dict) else None
+    pre = hooks.get("PreToolUse") if isinstance(hooks, dict) else None
+    if not isinstance(data, dict) or ("hooks" in data and not isinstance(hooks, dict)) or \
+            (isinstance(hooks, dict) and "PreToolUse" in hooks and not isinstance(pre, list)) or \
+            (isinstance(pre, list) and any(not isinstance(g, dict) or not isinstance(g.get("hooks", []), list) for g in pre)):
+        raise UserError(f"{path} does not have the shape of a Claude Code settings file (an object, hooks an object, PreToolUse a "
+                        "list of groups); left unchanged", "fix the file by hand, then run this again", exit_code=1)
+    return data
+
+
+def _write_agent_settings(path, data) -> None:
+    folder = os.path.dirname(path)
+    os.makedirs(folder, exist_ok=True)
+    tmp = os.path.join(folder, f".settings.local.json.{os.getpid()}.tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+def _disable_all_hooks_files(repo) -> list:
+    home = os.path.expanduser("~")
+    found = []
+    for path in (os.path.join(repo.root, ".claude", "settings.json"), os.path.join(repo.root, ".claude", "settings.local.json"),
+                 os.path.join(home, ".claude", "settings.json")):
+        try:
+            with open(path, encoding="utf-8-sig") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict) and data.get("disableAllHooks") is True:
+            found.append(path)
+    return found
+
+
+def agent_hook_present(repo, name="claude-code") -> bool:
+    """Whether this repository's .claude/settings.local.json holds our handler (a missing or unreadable file: no)."""
+    try:
+        data = _load_agent_settings(os.path.join(repo.root, AGENT_ADAPTERS[name]["settings_file"]))
+    except UserError:
+        return False
+    return any(_our_handler(h, name) for g in data.get("hooks", {}).get("PreToolUse", []) for h in g.get("hooks", []))
+
+
+def cmd_agent_setup(args) -> int:
+    if args.list:
+        for name, a in AGENT_ADAPTERS.items():
+            print(f"{name}  supported: {a['event']} hook, {a['url']}, verified {a['verified']}")
+        print("other agents: not verified (no adapter ships)")
+        return 0
+    name = args.agent
+    if name not in AGENT_ADAPTERS:
+        raise UserError(f"no adapter for {name!r}" if name else "agent-setup needs an agent name",
+                        "run: aigate-lite agent-setup claude-code (aigate-lite agent-setup --list shows what is supported)")
+    adapter = AGENT_ADAPTERS[name]
+    repo = Repo.discover()
+    refused = refuse_for_agent(repo, "agent-setup --remove" if args.remove else "agent-setup",
+                               "the agent hook is a person's decision; stop and ask the human")
+    if refused is not None:
+        return refused
+    rel = adapter["settings_file"]
+    path = os.path.join(repo.root, *rel.split("/"))
+    data = _load_agent_settings(path)
+    hooks = data.get("hooks") if isinstance(data.get("hooks"), dict) else None
+    groups = hooks.get("PreToolUse") if hooks is not None else None
+    ours = [(g, h) for g in (groups or []) for h in g.get("hooks", []) if _our_handler(h, name)]
+    if args.remove:
+        if not ours:
+            print(f"{name} hook is not set up in {rel}; nothing to remove")
+            return 0
+        for g, h in ours:
+            g["hooks"].remove(h)
+        groups[:] = [g for g in groups if g.get("hooks") != [] or not any(g is og for og, _ in ours)]
+        if not groups:
+            del hooks["PreToolUse"]
+        if not hooks:
+            del data["hooks"]
+        if data:
+            _write_agent_settings(path, data)
+            print(f"removed the {name} hook from {rel}")
+        else:
+            os.remove(path)
+            print(f"removed the {name} hook from {rel} (the file held nothing else, so it is deleted)")
+        return 0
+    args.vendor = False
+    mode = args.mode or ("vendored" if not installed_package() and os.path.isfile(os.path.join(repo.root, ".aigate", "aigate_lite.py"))
+                         else resolve_mode(args))
+    handler, mode = agent_hook_handler(repo, adapter, name, mode)
+    command = [handler["command"], *handler["args"]]
+    problem = agent_hook_selftest(command, repo.root)
+    if problem:
+        print(f"aigate-lite: the hook command does not work, so {rel} is left unchanged: {problem}\n"
+              f"  command: {' '.join(command)}\n  fix: run that command by hand and fix the interpreter or the install "
+              "(pipx install aigate-lite; aigate-lite agent-setup claude-code)", file=sys.stderr)
+        return 1
+    group = {"matcher": adapter["matcher"], "hooks": [handler]}
+    summary = (f"PreToolUse hook for Bash, PowerShell, Write and Edit -> aigate-lite agent-hook {name}; mode {mode}")
+    if not ours:
+        data.setdefault("hooks", {}).setdefault("PreToolUse", []).append(group)
+        verb = "wrote"
+    elif len(ours) == 1 and ours[0][1] == handler and ours[0][0].get("matcher") == adapter["matcher"]:
+        print(f"already set up: {rel} ({name}; {summary})")
+        verb = None
+    else:
+        (g, h), *extra = ours
+        g["hooks"][g["hooks"].index(h)] = handler
+        g["matcher"] = adapter["matcher"] if len(g["hooks"]) == 1 else g.get("matcher", adapter["matcher"])
+        for og, oh in extra:
+            og["hooks"].remove(oh)
+        groups[:] = [x for x in groups if x.get("hooks") != []]
+        verb = "updated"
+    if verb:
+        _write_agent_settings(path, data)
+        print(f"set up {name}: {verb} {rel} ({summary})")
+    ignored = subprocess.run(["git", "check-ignore", "-q", rel], cwd=repo.root, capture_output=True).returncode
+    if ignored == 1:
+        print(f"note: {rel} is not git-ignored; add it to .gitignore (it holds a path on this machine)")
+    for where in _disable_all_hooks_files(repo):
+        print(f"note: disableAllHooks is true in {where}: Claude Code skips every non-managed hook until it is removed")
+    if not aigate_commit_hook_active(repo.root):
+        print("note: no aigate pre-commit hook is active in this repository; run: aigate-lite setup")
+        print("note: the agent hook is a first layer, not a replacement for the git hooks and CI")
+    print(AH_TRUST_NOTE)
+    return 0
+
+
+def _doctor_agent_hook(repo):
+    """One row: the Claude Code hook is set up and works (ok), is not set up (ok, optional), or is set up and broken (warn)."""
+    name = "claude-code"
+    off = _disable_all_hooks_files(repo)
+    if off:
+        return _check("agent-hook", "warn", f"disableAllHooks is true in {off[0]}: Claude Code runs no project hook",
+                      "remove \"disableAllHooks\" from that file (a person's decision)")
+    path = os.path.join(repo.root, *AGENT_ADAPTERS[name]["settings_file"].split("/"))
+    try:
+        data = _load_agent_settings(path)
+    except UserError as e:
+        return _check("agent-hook", "warn", e.cause, e.fix)
+    handlers = [h for g in data.get("hooks", {}).get("PreToolUse", []) for h in g.get("hooks", []) if _our_handler(h, name)]
+    if not handlers:
+        return _check("agent-hook", "ok", "not set up (optional): `aigate-lite agent-setup claude-code` stops a Claude Code agent from "
+                      "bypassing the hooks")
+    h = handlers[0]
+    command = [str(h.get("command", "")), *[str(a) for a in h.get("args", [])]]
+    fix = "run: aigate-lite agent-setup claude-code"
+    if not os.path.isfile(command[0]):
+        return _check("agent-hook", "warn", f"the interpreter {command[0]} that the hook pins is missing", fix)
+    script = next((a for a in command[1:] if a.endswith(".py")), None)
+    if script and not os.path.isfile(script):
+        return _check("agent-hook", "warn", f"the script {script} that the hook runs is missing", fix)
+    problem = agent_hook_selftest(command, repo.root)
+    if problem:
+        return _check("agent-hook", "warn", f"the {name} hook fails its self-test: {problem}", fix)
+    return _check("agent-hook", "ok", f"{name} PreToolUse hook set up in {AGENT_ADAPTERS[name]['settings_file']}; self-test passed")
 
 
 LANG_EXT = {".py": "Python", ".js": "JavaScript", ".mjs": "JavaScript", ".cjs": "JavaScript", ".jsx": "JavaScript",
@@ -13784,7 +15446,7 @@ def doctor_report(env, offline=False, fetch=None) -> list:
         cfg = load_config(repo, "worktree")
         checks += [_doctor_hooks(repo, hooks_dir), _doctor_hook_manager(repo), _doctor_version(repo),
                    _doctor_install(repo, cfg, hooks_dir), _doctor_config(cfg), _doctor_commands(repo, cfg), _doctor_cache(cfg, repo, env),
-                   _doctor_baseline(repo)]
+                   _doctor_baseline(repo), _doctor_agent_hook(repo)]
         scope = load_scope(repo)
         checks.append(_check("scope", "ok", "task scope: " + ", ".join(scope) if scope else
                              "no task scope set (every path is in scope)"))
@@ -13960,6 +15622,11 @@ def build_parser():
     v = sub.add_parser("unvendor", help="switch a repository from the vendored copy to the installed tool")
     v.add_argument("--force", action="store_true", help="rewrite the hooks even if this copy is not an installed package")
     sub.add_parser("uninstall", help="remove the hooks this tool installed")
+    ag = sub.add_parser("agent-setup", help="make an AI coding agent run this gate before its commands (Claude Code: a PreToolUse hook)")
+    ag.add_argument("agent", nargs="?", help="the agent to set up (see --list)")
+    ag.add_argument("--remove", action="store_true", help="take the hook out of the agent's settings again")
+    ag.add_argument("--list", action="store_true", help="list the agents that have an adapter")
+    ag.add_argument("--mode", choices=("installed", "vendored", "path"), help="how the hook finds aigate-lite (default: as `install`)")
     n = sub.add_parser("init", help="detect the project and write .aigate/lite.toml")
     n.add_argument("--preset", choices=PRESET_NAMES, default="balanced")
     n.add_argument("--print", action="store_true", help="show the file instead of writing it")
@@ -14008,6 +15675,8 @@ def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     debug = "--debug" in argv or os.environ.get("AIGATE_DEBUG") == "1"
     argv = [a for a in argv if a != "--debug"]
+    if argv[:1] == ["agent-hook"]:               # hidden from --help and the parser: only an agent's settings file names it
+        return cmd_agent_hook(argv[1:])
     if not argv or argv[0].startswith("-") and argv[0] not in ("-h", "--help", "--version"):
         argv = ["check", *argv]
     command = None
@@ -14016,12 +15685,12 @@ def main(argv=None) -> int:
         command = args.command
         global ANNOUNCE_REPO       # a hook run (check --staged / --push) starts at the top of the repository: nothing to say
         ANNOUNCE_REPO = command in ("check", "audit", "review", "ci", "setup", "install", "unvendor", "uninstall", "init", "scope",
-                                    "trust", "baseline", "fix") and not (command == "check" and (args.staged or args.push or args.commit_msg))
+                                    "trust", "baseline", "fix", "agent-setup") and not (command == "check" and (args.staged or args.push or args.commit_msg))
         if args.command == "check":
             return run_check(args, dict(os.environ))
         return {"ci": cmd_ci, "review": cmd_review, "setup": cmd_setup, "audit": cmd_audit, "install": cmd_install, "unvendor": cmd_unvendor, "uninstall": cmd_uninstall, "init": cmd_init, "scope": cmd_scope,
                 "explain": cmd_explain, "trust": cmd_trust,
-                "doctor": cmd_doctor, "baseline": cmd_baseline,
+                "doctor": cmd_doctor, "baseline": cmd_baseline, "agent-setup": cmd_agent_setup,
                 "fix": cmd_fix}[args.command](args)
     except UserError as e:
         if debug:
