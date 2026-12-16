@@ -741,7 +741,8 @@ def _mode(repo):
 
 
 def _mode_change(repo):
-    repo.git("update-index", "--chmod=+x", "run.sh")
+    (repo.path / "run.sh").chmod(0o755)                     # on POSIX `add -A` reads the mode from the disk
+    repo.git("update-index", "--chmod=+x", "run.sh")         # with core.filemode=false (Windows) only the index has it
 
 
 def _symlink(repo):
