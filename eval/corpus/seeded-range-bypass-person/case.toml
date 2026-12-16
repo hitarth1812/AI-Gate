@@ -1,0 +1,27 @@
+id = "seeded-range-bypass-person"
+source = "seeded"
+language = "python"
+origin = "authored for the bypass report of aigate-lite ci: two commits of a pull request were made without the hooks (git commit --no-verify), so neither carries the check trailer; a person is warned about each, an AI agent run is told to fix each"
+who = "both"
+mode = "ci"
+label_status = "frozen"
+
+[[commits]]
+message = """add a name helper"""
+dir = "c1"
+
+[[commits]]
+message = """add a ratio helper"""
+dir = "c2"
+
+[[must_fire]]
+rule = "gate.bypassed"
+path = "(commit #1)"
+action = "warn"
+agent_action = "fix"
+
+[[must_fire]]
+rule = "gate.bypassed"
+path = "(commit #2)"
+action = "warn"
+agent_action = "fix"

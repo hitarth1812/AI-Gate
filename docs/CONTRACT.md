@@ -45,6 +45,42 @@ read (`cannot read the event file`), an unknown option (`ci` has no `--config` a
   (findings that count; allowed ones are not). Nothing is written when `ci` exits 2. A file that cannot be written is a
   one-line note on stderr and does not change the exit code.
 
+## The check trailer
+
+When the commit-msg hook is installed (`aigate-lite setup` or `install`), a commit that passed `check --staged` gets one
+trailer line. The grammar of version 1:
+
+```
+Aigate-Lite: <version> <pass|warn> <human|agent|agent=NAME> sha256:<32 hex>[,<32 hex>]
+```
+
+- `<version>` is the aigate-lite version that stamped it. It is informational and is not part of the hash.
+- `pass` or `warn` is the verdict of the check. A commit that was stopped (`fix`, `block`) gets no trailer.
+- `human`, `agent` or `agent=NAME` is who the check judged the commit as; `NAME` matches `[a-z][a-z0-9-]{0,31}`.
+- The hash is the first 32 hex digits of `sha256("aigate-lite trailer v1" NUL <config blob id> NUL <change id>)`. The config blob
+  is the git blob id of `.aigate/lite.toml` as the check read it (`none` when there is none). The change id is the sha256 of the
+  sorted per-file digests of the staged diff, made with fixed git options (`-p --no-color --no-ext-diff --no-textconv
+  --no-renames --full-index --text -U0 --inter-hunk-context=0 --diff-algorithm=myers --no-indent-heuristic
+  --ignore-submodules=none --submodule=short`), with the hunk positions and blob ids left out, so the same change gives the same id
+  after a rebase onto a different base. An amend gives two comma-separated hashes (the change against the commit being amended and
+  against its parent).
+- A line that does not fit the grammar, or has a label this version does not know, is reported as `gate.trailer_mismatch` ("cannot
+  be checked by this version"); it is never read as a pass.
+
+A trailer is **a signal, not proof**: a person can type one. `aigate-lite ci` recomputes the hash from the commit and the config file of its first parent and reports a commit with no trailer as `gate.bypassed` and a commit whose trailer does not match as
+`gate.trailer_mismatch`. Both are a WARN for a person and a FIX for an AI-attributed commit (and under `--strict`); both can be
+changed with a `[rules]` entry, and neither is ever accepted by a baseline. Merge commits are exempt, and so is a squash commit
+that carries two or more well-formed trailers (`[gate] trailer_exempt`). `[gate] trailer = false` turns the trailer off.
+
+The marker that links the check to the commit-msg hook is `<git dir>/aigate/trailer.json` (one per worktree). It is valid for one
+commit: it names the HEAD commit and a digest of the staged entries the check saw (so staging anything else makes it stale), expires after 24 hours, and is deleted by the next
+`check --staged` and by the hook. Content findings are the same with the trailer on or off, and with the hook installed or not,
+with one exception that only makes things stricter: a trailer (or a commit message) that says `agent` makes `ci` and the hook judge
+that commit by the agent rules, and a trailer can never make a commit be judged more softly.
+
+With `--format json`, `summary.trailers` (only for `ci`) holds the counts: `commits`, `valid`, `bypassed`, `mismatch`, `exempt`
+and the split by who (`bypassed_by`, `exempt_by`).
+
 ## `--format json`
 
 One JSON document on stdout, always valid, also when nothing is staged (an empty pass report). The layout version is

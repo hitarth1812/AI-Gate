@@ -39,6 +39,15 @@ agent's change is judged by the config at HEAD, so it cannot change the limit. A
 `max_file_kb` key). Setting `AIGATE_PROFILE_CHECKS=1` prints the 10 slowest (check, file) pairs of a run to stderr
 (`eval/run.py --slowest` collects them over the corpus; the nightly run prints them).
 
+Check trailer: `[gate] trailer = true` (the default) makes the `commit-msg` hook add an `Aigate-Lite:` trailer to each commit that
+passed `check --staged`; `trailer = false` turns it off (no trailer, and `install` leaves out the `commit-msg` hook; `aigate-lite ci`
+also stops reporting commits without one). `[gate] trailer_exempt = ["merge", "squash"]` lists what `ci` does not report as
+`gate.bypassed`: merge commits, and squash commits that carry two or more trailers. Remove an entry to report them too; only these
+two words are accepted. Both keys are read from the config as committed at HEAD (commit time) and at the left end of the range
+(`ci`), so a pull request cannot switch its own report off. The trailer's hash covers the config file, so a commit made under a
+different `.aigate/lite.toml` than its first parent's is reported as `gate.trailer_mismatch` unless it is the commit that changes the file.
+See [CONTRACT.md](CONTRACT.md) for the grammar.
+
 Result cache (off by default): `[gate] cache = "audit"` | `true` | `false`, and `[gate] cache_max_mb = 50`. `--cache` turns it on
 for one `check`, `cache = true` for every `check` and `audit`, and `cache = "audit"` for `audit` and `check --all` only (not for
 the commit hook or a range). `--no-cache` turns it off even when the config turns it on, and also skips the registry lookup and

@@ -251,6 +251,11 @@ _RULE_ROWS = [
      "the team to change [gate] requires in .aigate/lite.toml."),
     ("gate.version_too_new", "warn", "low", 1.0, "aigate-lite is newer than this repository's [gate] requires range",
      "Fine to continue; ask the team to widen [gate] requires in .aigate/lite.toml after checking the changelog."),
+    ("gate.bypassed", "fix", "medium", 1.0, "A commit has no aigate-lite trailer",
+     "Nothing to fix if the content check passes. Install the hooks: aigate-lite setup. Counts: aigate-lite ci --summary"),
+    ("gate.trailer_mismatch", "fix", "medium", 1.0, "A commit's aigate-lite trailer does not match the commit",
+     'Re-stamp, which checks the change again: git reset --soft HEAD^ && git commit -C HEAD@{1} (one commit), or '
+     'git rebase --exec "git reset --soft HEAD^ && git commit -q -C HEAD@{1}" <base>'),
     ("gate.error", "block", "high", 1.0, "aigate-lite could not finish a check",
      "This is a bug or an environment problem, and the gate fails closed. Bypass once with git commit --no-verify and report it."),
 ]
@@ -777,10 +782,25 @@ DIFF_OPTS = ("-c", "core.quotepath=false", "diff", "--no-color", "--no-ext-diff"
              "-M", "--ignore-submodules=all")
 
 
+def index_key(entries) -> str:
+    """A digest of the staged change as `git diff --cached --raw` lists it (status, mode, paths, blob ids, in git's order). The
+    trailer marker is bound to it and to HEAD: the same staged entries give the same key, any other staged file gives another.
+    (It is not an index tree id: `git write-tree` would cost one more git call in every pre-commit run.)"""
+    import hashlib
+    h = hashlib.sha256(b"aigate-lite index v1\0")
+    for status, mode, old, new, old_sha, new_sha in entries:
+        for part in (status, mode or "", old, new, "" if not old_sha or not old_sha.strip("0") else old_sha,
+                     "" if not new_sha or not new_sha.strip("0") else new_sha):
+            h.update(part.encode("utf-8", "surrogateescape") + b"\0")
+    return h.hexdigest()
+
+
 def collect_changes(repo: Repo, base: str, head) -> list:
     """Changes from base to head. head=None means the index, i.e. what `git commit` would record."""
     target = ["--cached", base] if head is None else [base, head]
     entries = parse_raw(repo.git(*DIFF_OPTS, "--raw", "-z", "--no-abbrev", *target))
+    if head is None:
+        repo.staged_key = index_key(entries)          # what the trailer marker is bound to: no extra git call for it
     patch_args = (*DIFF_OPTS, "-p", "-U0", "--src-prefix=a/", "--dst-prefix=b/", *target)
     sections = parse_patch(repo.git(*patch_args))
     if len(sections) != len(entries) or any(
@@ -821,7 +841,8 @@ def is_lockfile(path: str) -> bool:
 
 DEFAULT_CONFIG = {
     "gate": {"fail_closed": True, "offline": "warn", "max_seconds": 20, "cache": False, "cache_max_mb": 50,
-             "requires": "", "file_time_limit": None},        # None: off (see file_time_limit())
+             "requires": "", "file_time_limit": None,        # None: off (see file_time_limit())
+             "trailer": True, "trailer_exempt": ["merge", "squash"]},      # the commit-msg trailer and the commits `ci` does not report
     "rules": {},
     "paths": {
         "ignore": ["**/node_modules/**", "**/vendor/**", "**/third_party/**", "dist/**", "build/**",
@@ -851,6 +872,7 @@ DEFAULT_CONFIG = {
     "allow": [],
 }
 BUILTIN_AGENT_ENV = ("CLAUDECODE", "AI_AGENT", "GEMINI_CLI", "AIGATE_AGENT")
+TRAILER_EXEMPT = ("merge", "squash")          # the commits `ci` leaves out of the bypass report
 
 
 @dataclasses.dataclass
@@ -1076,6 +1098,13 @@ def validate_config(cfg: dict, problems: list) -> None:
     if isinstance(cap, bool) or not isinstance(cap, (int, float)) or not 0 < cap <= 100000:
         problems.append("gate.cache_max_mb must be a number of megabytes above 0 and at most 100000")
         cfg["gate"]["cache_max_mb"] = 50
+    if not isinstance(cfg["gate"].get("trailer", True), bool):
+        problems.append("gate.trailer must be true or false")
+        cfg["gate"]["trailer"] = True
+    exempt = cfg["gate"].get("trailer_exempt")
+    if not isinstance(exempt, list) or any(e not in TRAILER_EXEMPT for e in exempt):
+        problems.append('gate.trailer_exempt must be a list that holds only "merge" and "squash"; the default applies')
+        cfg["gate"]["trailer_exempt"] = list(TRAILER_EXEMPT)
     limit = cfg["gate"].get("file_time_limit")
     if limit is not None and not valid_time_limit(limit):
         problems.append(f"gate.file_time_limit must be a number of seconds from 0 to {MAX_TIME_LIMIT:g} (0 turns the limit off); "
@@ -1196,7 +1225,8 @@ def load_baseline(repo, source) -> tuple:
 
 AI_TRAILER_RE = re.compile(
     r"(?im)^(?:co-authored-by|generated-by|assisted-by|ai-assisted):.*?\b(claude|copilot|cursor|aider|codex|gemini|"
-    r"devin|jules|windsurf|codeium|openhands|tabnine)\b|generated with \[?(claude|copilot|cursor|codex|gemini)")
+    r"devin|jules|windsurf|codeium|openhands|tabnine)\b|generated with \[?(claude|copilot|cursor|codex|gemini)"
+    r"|^aigate-lite:[ \t]+\S+[ \t]+(?:pass|warn)[ \t]+agent\b")      # the trailer's own `agent` claim (stricter only)
 
 
 def detect_provenance(env, extra_vars=(), default="human", messages=(), authors=()):
@@ -1674,7 +1704,7 @@ RULE_CACHE_CLASS = {
                      "tests.internals_touched"), "change"),                       # read other changes, provenance or the scope
     **dict.fromkeys(("code.duplicate_block", "size.diff_budget"), "cross-file"),
     **dict.fromkeys(("gate.baseline_changed", "gate.config_invalid", "gate.version_too_old", "gate.version_too_new",
-                     "gate.error"), "run"),
+                     "gate.error", "gate.bypassed", "gate.trailer_mismatch"), "run"),
     **dict.fromkeys((r for r in RULES if r.startswith("deps.")), "network"),
     "secrets.env_not_ignored": "git",
     **dict.fromkeys(("api.unknown_symbol", "api.bad_call", "api.broken_caller", "tests.missing_for_change",
@@ -8334,6 +8364,11 @@ def _summary_lines(active, s, sym, width) -> list:
     return out
 
 
+def _trailer_summary(res, s) -> list:
+    stats = res.extra.get("trailers")
+    return [f"{s('dim')}{trailer_summary_line(stats)}{s('reset')}"] if stats else []
+
+
 def _rule_lines(active, s, sym, width, cap) -> list:
     """Findings grouped by rule (strictest first), at most `cap` finding lines."""
     out, shown = [], 0
@@ -8404,7 +8439,7 @@ def render_text(res: Result, *, color=False, verbose=False, quiet=False, stage="
         out += [f"{s('dim')}  note: {note}{s('reset')}" for note in res.notes]
         out += [f"{s('dim')}  not scanned: {e['path']} ({NOT_SCANNED_REASONS[e['reason']]}){s('reset')}" for e in res.not_scanned]
         if view.get("summary"):
-            out += _summary_lines(active, s, sym, width)
+            out += _summary_lines(active, s, sym, width) + _trailer_summary(res, s)
         for n, f in enumerate([] if view.get("summary") else active):
             if quiet and f.action == "warn":
                 continue
@@ -8439,7 +8474,8 @@ def render_text(res: Result, *, color=False, verbose=False, quiet=False, stage="
     out.append(f"{s('dim')}{_fit(head, width, sym)}{s('reset')}")
     out += [f"{s('dim')}{_fit('  note: ' + note, width, sym)}{s('reset')}" for note in res.notes]
     if view.get("summary") or view.get("group_by") == "rule":
-        out += _summary_lines(shown, s, sym, width) if view.get("summary") else _rule_lines(shown, s, sym, width, limit)
+        out += (_summary_lines(shown, s, sym, width) + _trailer_summary(res, s)) if view.get("summary") \
+            else _rule_lines(shown, s, sym, width, limit)
         if limit is not None and not view.get("summary") and len(shown) > limit:
             out.append(f"  +{len(shown) - limit} more {sym['dash']} raise --max-findings (now {limit}) or use --summary")
         out.append(_summary(res, active, allowed, baselined, stage, sym, s))
@@ -8567,6 +8603,8 @@ def report_json(res: Result, view=None) -> None:
     extra = {}
     if view.get("summary"):
         extra["summary"] = build_summary([f for f in res.findings if not f.allowed])
+    if res.extra.get("trailers"):
+        extra.setdefault("summary", {})["trailers"] = res.extra["trailers"]
     if len(shown) < len(res.findings):
         extra["truncated"] = len(res.findings) - len(shown)
     print(json.dumps({
@@ -10637,6 +10675,7 @@ def plan_runs(repo, args, env) -> list:
             runs.append((f"push {local_ref.replace('refs/heads/', '')}", base, head, commits, baseline_from))
         return runs
     head = repo.commit("HEAD")
+    repo.staged_head = head or ""                   # for the trailer marker: HEAD as this check saw it
     return [("staged changes", head or repo.empty_tree(), None, [], None)]
 
 
@@ -10703,9 +10742,24 @@ def accepted_on_push(repo, tip, baseline_from, only_run) -> tuple:
 
 
 def run_check(args, env, collect=False):
-    """Run the gate and print the report; with collect=True return the Result instead (int when nothing ran)."""
+    """Run the gate and print the report; with collect=True return the Result instead (int when nothing ran). `check --staged` (the
+    pre-commit hook) also clears the trailer marker when it starts and writes it when the commit may go on."""
+    if getattr(args, "commit_msg", None):
+        return run_commit_msg(args, env)
+    hook = {"env": env} if getattr(args, "staged", False) and not collect else None
+    code = _run_check(args, env, collect, hook)
+    if hook is not None and code == 0 and "verdict" in hook:
+        hook["head"] = getattr(hook["repo"], "staged_head", "")
+        stage_marker(hook["repo"], args, hook)
+    return code
+
+
+def _run_check(args, env, collect, hook):
     started = time.monotonic()
     repo = Repo.discover()
+    if hook is not None:
+        hook["repo"] = repo
+        marker_clear(repo)                          # whatever happens next, an older marker is never used again
     if args.config and not os.path.isfile(args.config):        # a typo here would silently run with the default config
         raise UserError(f"config file not found: {args.config}" if not os.path.exists(args.config)
                         else f"{args.config} is not a config file",
@@ -10747,6 +10801,7 @@ def run_check(args, env, collect=False):
     provenance, cfg = quick, pre
     baseline_pending = False
     any_agent, on_push_path, per_run, note_source = False, False, [], None
+    trailer_stats = None
     for run_label, base, head, commits, baseline_from in runs:
         messages, authors, parents = _commit_info(repo, commits) if commits else ((), (), {})
         provenance = detect_provenance(env, pre["provenance"]["agent_env"], pre["provenance"]["default"],
@@ -10772,6 +10827,8 @@ def run_check(args, env, collect=False):
         if full:
             changes = [fc for fc in changes if not path_matches(fc.path, cfg["paths"]["ignore"])]
         if head is None and not changes:
+            if hook is not None:
+                hook.update(cfg=cfg, provenance=provenance, verdict="pass")      # an empty commit or an amend is stamped too
             if args.format == "text" and not args.quiet:
                 print("aigate-lite: nothing staged to check")
                 if not args.staged:                    # a person ran it (a hook run says nothing more)
@@ -10860,6 +10917,15 @@ def run_check(args, env, collect=False):
                 except Exception as e:
                     findings.append(make("gate.error", "(gate)", None, f"secret scan of {sha[:8]} failed: {e}",
                                          action=fail_action, key=sha))
+            if ci and not full and cfg["gate"].get("trailer", True):       # the base's config decides, for everyone
+                try:
+                    more, trailer_stats, more_notes = trailer_findings(repo, cfg, getattr(args, "ci_left", None) or base, head,
+                                                                       bool(getattr(args, "strict", False)), env)
+                    findings += more
+                    notes += [n for n in more_notes if n not in notes]
+                except Exception as e:
+                    findings.append(make("gate.error", "(gate)", None, f"trailer check failed: {type(e).__name__}: {e}",
+                                         action=fail_action, key="trailer"))
         gaps, gap_findings = scan_gaps(ctx)
         gap_list.update(gaps)
         findings += gap_findings
@@ -10914,6 +10980,10 @@ def run_check(args, env, collect=False):
                   "seconds": stats["seconds"]}, cfg.origin, notes, baseline_pending=baseline_pending,
                  from_cache=0 if any_agent else results.from_cache(),
                  not_scanned=[{"path": p, "reason": r} for p, r in sorted(gap_list)])
+    if trailer_stats is not None:
+        res.extra["trailers"] = trailer_stats
+    if hook is not None:
+        hook.update(cfg=cfg, provenance=provenance, verdict=verdict)
     if getattr(args, "deep", False):
         res.extra["review"] = final_ctx.cache.get("review")
         if full:
@@ -10947,6 +11017,641 @@ def run_check(args, env, collect=False):
     except BrokenPipeError:                      # the reader stopped early: the verdict is known, so exit with it, quietly
         silence_stdout()
     return 1 if verdict in ("fix", "block") else 0
+
+
+# --------------------------------------------------------------------------- the check trailer (commit-msg) and its bypass report
+
+# The commit-msg hook adds one line, `Aigate-Lite: <version> <pass|warn> <human|agent|agent=NAME> sha256:<32 hex>[,<32 hex>]`,
+# to the message of a commit whose pre-commit check passed for exactly the staged change. The pre-commit check leaves a small
+# marker in the worktree's git directory (aigate/trailer.json) that commit-msg reads and deletes. The hash covers the CHANGE
+# (change id v1 below, not the tree or a patch id) and the blob id of the configuration the check used; the version is a field
+# only. `aigate-lite ci` re-computes it from the commits. A trailer is a signal, not proof: anyone can type one.
+TRAILER_KEY = "Aigate-Lite"
+TRAILER_RE = re.compile(r"Aigate-Lite: (\d+\.\d+\.\d+\S*) (pass|warn) (human|agent|agent=[a-z][a-z0-9-]{0,31}) "
+                        r"([a-z][a-z0-9]*):([0-9a-f]{32})(,[0-9a-f]{32})?")
+AGENT_NAME_RE = re.compile(r"[a-z][a-z0-9-]{0,31}")
+# A line is ours only with the whole shape of a trailer (version, verdict, who, a `label:hash`), in any letter case, and never as
+# the first line of a message: a subject such as `aigate-lite: fix the parser` is the user's text and is left alone.
+OWN_LINE_RE = re.compile(r"(?i)aigate-lite:[ \t]+\d+\.\d+\.\d+\S*[ \t]+\S+[ \t]+\S+[ \t]+[A-Za-z0-9]+:\S*")
+
+
+def own_trailer_lines(message: str) -> list:
+    """The trailer-shaped lines of a commit message below its first line (a stamped commit has one; a squash has several)."""
+    return [ln.rstrip("\r") for i, ln in enumerate((message or "").split("\n")) if i and OWN_LINE_RE.match(ln)]
+
+
+def without_own_lines(message: str) -> str:
+    return "\n".join(ln for i, ln in enumerate((message or "").split("\n")) if not (i and OWN_LINE_RE.match(ln)))
+
+
+def names_an_ai(message: str, author: str = "", committer: str = "") -> bool:
+    """Whether the message (without our own trailer lines) or the author or committer (`Name <email>`) names an AI the way the
+    tool knows it: an AI co-author or generated-by line, or `(aider)` in a name or an address."""
+    return bool(AI_TRAILER_RE.search(without_own_lines(message))) or "(aider)" in f"{author} {committer}"
+MARKER_PATH = "aigate/trailer.json"
+MARKER_MAX_AGE = 24 * 3600
+MARKER_MAX_BYTES = 4096
+MESSAGE_MAX_BYTES = 1_000_000
+TRAILER_COMMITS_MAX = 300
+CHANGE_ID_FLAGS = ("-p", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--full-index", "--text", "-U0",
+                   "--inter-hunk-context=0", "--diff-algorithm=myers", "--no-indent-heuristic", "--ignore-submodules=none",
+                   "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/")
+CHANGE_MODE_LINES = (b"new file mode ", b"deleted file mode ", b"old mode ", b"new mode ")
+SCISSORS = " ------------------------ >8 ------------------------"
+COMMENT_CANDIDATES = "#;@!$%^&|:"
+
+
+def parse_trailer(line: str):
+    """The fields of a well-formed trailer line whose hash label is sha256, else None (a line is never read as more than it says)."""
+    m = TRAILER_RE.fullmatch(line)
+    if not m or m.group(4) != "sha256":
+        return None
+    return {"version": m.group(1), "verdict": m.group(2), "who": m.group(3), "algorithm": "sha256",
+            "hashes": [m.group(5)] + ([m.group(6)[1:]] if m.group(6) else [])}
+
+
+def trailer_line(verdict: str, who: str, hashes) -> str:
+    return f"{TRAILER_KEY}: {__version__} {verdict} {who} sha256:{','.join(hashes)}"
+
+
+def agent_name(why: str, env, text: str = "") -> str:
+    """`agent=NAME` for the trailer, or bare `agent`: a name only from a fixed map (claude-code, gemini-cli, aider), from the
+    value of $AI_AGENT / $AIGATE_AGENT when it already has the form of a name, or from the AI trailer in the commit message.
+    No path, user name or free text can reach the trailer: anything else is `agent`."""
+    def name(value):
+        value = (value or "").strip().lower()
+        return f"agent={value}" if AGENT_NAME_RE.fullmatch(value) else "agent"
+    if why == "$CLAUDECODE":
+        return "agent=claude-code"
+    if why == "$GEMINI_CLI":
+        return "agent=gemini-cli"
+    if why in ("$AI_AGENT", "$AIGATE_AGENT"):
+        return name(env.get(why[1:]))
+    if "(aider)" in why:
+        return "agent=aider"
+    if why == "AI trailer in a commit message":
+        m = AI_TRAILER_RE.search(text or "")
+        word = m and (m.group(1) or m.group(2))
+        if word:
+            return name(word)
+        own = m and re.search(r"(?i)\bagent=([a-z][a-z0-9-]{0,31})\b", m.group(0))
+        return name(own.group(1)) if own else "agent"
+    return "agent"
+
+
+# ---- change id v1 and the trailer hash
+
+class _ChangeDigest:
+    """Change id v1, fed the lines of the pinned plumbing diff (`CHANGE_ID_FLAGS`): per file section the header `diff --git`
+    line, the mode lines and every `+`/`-` line and `\\ No newline` marker of the hunks; never the `index`, `---`, `+++` and
+    `@@` lines (blob ids, line numbers and function names change on every rebase). Each file gives one sha256; the change id
+    is the sha256 of the file digests sorted by header, so nothing depends on the order git lists the files in."""
+
+    def __init__(self):
+        import hashlib
+        self._sha = hashlib.sha256
+        self.files, self.header, self.hasher, self.body, self.kept_open = [], None, None, False, False
+
+    def close(self):
+        if self.header is not None:
+            self.files.append((self.header, self.hasher.digest()))
+        self.header = None
+
+    def feed(self, raw: bytes, continued: bool = False):
+        """One line (with its newline); `continued` marks the rest of a line that was read in pieces."""
+        if continued:
+            if self.hasher is not None and self.kept_open:
+                self.hasher.update(raw)
+            return
+        self.kept_open = False
+        if raw.startswith(b"diff --git "):
+            self.close()
+            self.header = raw.rstrip(b"\n")
+            self.hasher, self.body = self._sha(self.header + b"\0"), False
+        elif self.header is None:
+            return
+        elif self.body:
+            if not raw.startswith(b"@@"):
+                self.hasher.update(raw)
+                self.kept_open = True
+        elif raw.startswith(b"@@"):
+            self.body = True
+        elif raw.startswith(CHANGE_MODE_LINES):
+            self.hasher.update(raw)
+            self.kept_open = True
+
+    def hexdigest(self) -> str:
+        self.close()
+        return self._sha(b"".join(d for _h, d in sorted(self.files))).hexdigest()
+
+
+def change_digest(lines) -> str:
+    """Change id v1 of an iterable of diff lines (bytes, each with its newline)."""
+    digest = _ChangeDigest()
+    for raw in lines:
+        digest.feed(raw)
+    return digest.hexdigest()
+
+
+def trailer_hash(config_blob: str, change_id: str) -> str:
+    import hashlib
+    return hashlib.sha256(b"aigate-lite trailer v1\0" + config_blob.encode() + b"\0" + change_id.encode()).hexdigest()[:32]
+
+
+def _diff_process(repo, command, stdin=False):
+    env = {k: v for k, v in os.environ.items() if k not in ("GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS")}
+    PROFILE["git_calls"] += 1
+    return subprocess.Popen(["git", "-c", "core.quotePath=true", *command], cwd=repo.root, env=env, stdout=subprocess.PIPE,
+                            stdin=subprocess.PIPE if stdin else None, stderr=subprocess.DEVNULL)
+
+
+def _read_diff(proc, sink):
+    """Feed every line of the process's output to `sink(line, continued)`: a line longer than 64 KB arrives in pieces, so a
+    large binary file is hashed without being held in memory."""
+    whole = True
+    for piece in iter(lambda: proc.stdout.readline(65536), b""):
+        sink(piece, not whole)
+        whole = piece.endswith(b"\n")
+
+
+def change_id_index(repo, parent: str) -> str:
+    """The change id of what is staged against `parent` (a commit id or the empty tree)."""
+    proc = _diff_process(repo, ["diff-index", "--cached", *CHANGE_ID_FLAGS, parent, "--"])
+    digest = _ChangeDigest()
+    _read_diff(proc, digest.feed)
+    if proc.wait() != 0:
+        raise GitError("git diff-index failed while computing the change id")
+    return digest.hexdigest()
+
+
+def change_id_commit(repo, parent: str, commit: str) -> str:
+    """The change id of one commit against `parent`."""
+    proc = _diff_process(repo, ["diff-tree", *CHANGE_ID_FLAGS, parent, commit])
+    digest = _ChangeDigest()
+    _read_diff(proc, digest.feed)
+    if proc.wait() != 0:
+        raise GitError("git diff-tree failed while computing the change id")
+    return digest.hexdigest()
+
+
+def change_ids(repo, shas) -> dict:
+    """{commit: change id} for non-merge commits, against each one's own parent (a root commit against the empty tree), with one git
+    process for all of them. A commit with no change is left out of git's output and gets the id of an empty change."""
+    out, current = {}, [None]
+    digests = {}
+
+    def sink(piece, continued):
+        if not continued and re.fullmatch(rb"[0-9a-f]{40}(?:[0-9a-f]{24})?\n", piece):
+            current[0] = piece.strip().decode()
+            digests[current[0]] = _ChangeDigest()
+        elif current[0] is not None:
+            digests[current[0]].feed(piece, continued)
+    proc = _diff_process(repo, ["diff-tree", "--stdin", "--root", *CHANGE_ID_FLAGS], stdin=True)
+    proc.stdin.write("".join(f"{sha}\n" for sha in shas).encode())
+    proc.stdin.close()
+    _read_diff(proc, sink)
+    if proc.wait() != 0:
+        raise GitError("git diff-tree failed while computing the change ids")
+    empty = _ChangeDigest().hexdigest()
+    for sha in shas:
+        out[sha] = digests[sha].hexdigest() if sha in digests else empty
+    return out
+
+
+# ---- stamping a message
+
+def stamp_message(data: bytes, line: str, comment: str = "#"):
+    """The message `data` with `line` as the last line of its trailer block, or None when it has no text. Every earlier
+    `Aigate-Lite:` line (and the indented lines that continue it) is removed first, so there is never more than one. A tail of
+    comment lines and blank lines, or everything from a scissors line on, is left byte for byte and stays below the trailer.
+    Line endings follow the file (CRLF stays CRLF); the bytes of the body are never decoded."""
+    eol = b"\r\n" if b"\r\n" in data else b"\n"
+    lines = data.replace(b"\r\n", b"\n").split(b"\n")
+    if lines and lines[-1] == b"":
+        lines.pop()
+    marks = tuple(c.encode() for c in comment)
+    cut = next((i for i, ln in enumerate(lines)
+                if any(ln == m + SCISSORS.encode() for m in marks + tuple(c.encode() for c in COMMENT_CANDIDATES))), len(lines))
+    tail, body = lines[cut:], lines[:cut]
+    run = len(body)
+    while run > 0 and (not body[run - 1].strip() or body[run - 1].startswith(marks)):
+        run -= 1
+    if any(ln.startswith(marks) for ln in body[run:]):
+        tail, body = body[run:] + tail, body[:run]
+    while body and not body[-1].strip():
+        body.pop()
+    kept, skipping = [], False
+    last_start = next((i for i in range(len(body) - 1, -1, -1) if not body[i].strip()), -1) + 1      # the last paragraph
+    for i, ln in enumerate(body):
+        if i and i >= last_start and OWN_LINE_RE.match(ln.decode("latin-1")):
+            skipping = True
+            continue
+        if skipping and ln[:1] in (b" ", b"\t"):
+            continue
+        skipping = False
+        kept.append(ln)
+    while kept and not kept[-1].strip():
+        kept.pop()
+    if not any(ln.strip() for ln in kept):
+        return None
+    paragraph = kept[next((i for i in range(len(kept) - 1, -1, -1) if not kept[i].strip()), -1) + 1:]
+    is_block = len(paragraph) < len(kept) and all(
+        re.match(rb"[A-Za-z0-9-]+:[ \t]*\S", ln) or ln[:1] in (b" ", b"\t") or ln.startswith(b"(cherry picked from commit ")
+        for ln in paragraph) and any(not ln[:1] in (b" ", b"\t") for ln in paragraph)
+    out = kept + ([] if is_block else [b""]) + [line.encode("utf-8")] + ([b""] if tail and tail[0].strip() else []) + tail
+    return eol.join(out) + eol
+
+
+def comment_chars(repo, data: bytes) -> str:
+    """The comment characters of the message tail: `#` unless the last text line starts with another candidate, then git's own
+    setting (core.commentString / core.commentChar) is asked, once."""
+    last = next((ln for ln in reversed(data.replace(b"\r\n", b"\n").split(b"\n")) if ln.strip()), b"")
+    if not last[:1] or last[:1] == b"#" or last[:1].decode("latin-1") not in COMMENT_CANDIDATES:
+        return "#"
+    configured = run_git(repo.root, "config", "--get-regexp", r"^core\.comment(char|string)$", check=False).split()
+    value = configured[-1] if len(configured) >= 2 else "#"
+    return COMMENT_CANDIDATES if value == "auto" else value[:1]
+
+
+def message_as_git_keeps_it(repo, text: str) -> str:
+    """`text` as git's cleanup will leave it: commit-msg runs before the cleanup, so the file still holds the status comments (the
+    names of the staged files) and, with -v, the staged diff below the scissors line. Everything from the scissors line on and every
+    line that starts with the comment character goes; the comment character is `#` unless a line starts with another candidate, then
+    git's own setting (`auto` counts every candidate) is asked, once."""
+    lines = text.split("\n")
+    chars = "#"
+    if any(ln and ln[0] in COMMENT_CANDIDATES and ln[0] != "#" for ln in lines):
+        configured = run_git(repo.root, "config", "--get-regexp", r"^core\.comment(char|string)$", check=False).split()
+        value = configured[-1] if len(configured) >= 2 else "#"
+        chars = COMMENT_CANDIDATES if value == "auto" else value[:1] or "#"
+    cut = next((i for i, ln in enumerate(lines) if ln and ln[0] in chars and ln[1:] == SCISSORS), len(lines))
+    return "\n".join(ln for ln in lines[:cut] if not ln or ln[0] not in chars)
+
+
+# ---- the marker that hands the pre-commit verdict to commit-msg
+
+def marker_path(repo) -> str:
+    return repo.private_path(MARKER_PATH)
+
+
+def marker_clear(repo) -> None:
+    try:
+        os.remove(marker_path(repo))
+    except OSError:
+        pass
+
+
+def marker_text(doc: dict) -> str:
+    """The marker as JSON text without importing json (the pre-commit run does not otherwise load it): every value is a
+    number, null or a string of hex digits, letters and dashes, so nothing needs escaping."""
+    def one(v):
+        return "null" if v is None else str(v) if isinstance(v, int) else '"%s"' % v
+    return "{" + ", ".join('"%s": %s' % (k, one(v)) for k, v in doc.items()) + "}"
+
+
+def marker_write(repo, doc: dict) -> None:
+    """Atomically (a temp file in the same folder, then a rename); a failure is silent: no marker only means no trailer."""
+    path = marker_path(repo)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(marker_text(doc))
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def marker_take(repo):
+    """The marker as a dict (or None), and the file is deleted whatever it held: a marker is used once."""
+    path = marker_path(repo)
+    try:
+        import stat
+        st = os.lstat(path)
+    except OSError:
+        return None
+    doc = None
+    try:
+        if stat.S_ISREG(st.st_mode) and st.st_size <= MARKER_MAX_BYTES:
+            with open(path, "rb") as fh:
+                doc = json.loads(fh.read(MARKER_MAX_BYTES + 1).decode("utf-8"))
+    except (OSError, ValueError, RecursionError):
+        doc = None
+    marker_clear(repo)
+    return doc if isinstance(doc, dict) else {}
+
+
+def marker_valid(doc, head: str, tree: str) -> bool:
+    """Whether the marker is for this very HEAD and index tree, this tool version, and is no older than a day."""
+    age = time.time() - doc["time"] if isinstance(doc.get("time"), (int, float)) and not isinstance(doc.get("time"), bool) else None
+    return (doc.get("v") == 1 and doc.get("version") == __version__ and doc.get("head") == head and doc.get("tree") == tree
+            and doc.get("verdict") in ("pass", "warn") and doc.get("who") in ("human", "agent")
+            and isinstance(doc.get("cfg"), str) and age is not None and -60 <= age <= MARKER_MAX_AGE)
+
+
+def worktree_config_blob(repo, cfg) -> str:
+    """The blob id of the configuration file the check used, as git would store it ("none" when it ran on the defaults)."""
+    if cfg.origin == CONFIG_PATH:
+        out = run_git(repo.root, "hash-object", "--path", CONFIG_PATH, "--", CONFIG_PATH, check=False).strip()
+        return out if re.fullmatch(r"[0-9a-f]{40,64}", out) else "none"
+    if cfg.origin.startswith(CONFIG_PATH + " @ "):
+        return rev_config_blob(repo, "HEAD")
+    return "none"
+
+
+def rev_config_blob(repo, rev: str) -> str:
+    out = run_git(repo.root, "rev-parse", "--verify", "-q", f"{rev}:{CONFIG_PATH}", check=False).strip()
+    return out if re.fullmatch(r"[0-9a-f]{40,64}", out) else "none"
+
+
+def stage_marker(repo, args, state) -> None:
+    """After a staged check that passed: write the marker (see the life cycle in docs/CONTRACT.md). Not for --config FILE (the
+    commit could not be re-checked with it), not with [gate] trailer = false, not when git cannot name the index tree."""
+    cfg, provenance, verdict, head = state["cfg"], state["provenance"], state["verdict"], state.get("head", "")
+    if args.config or not cfg["gate"].get("trailer", True) or verdict not in ("pass", "warn"):
+        return
+    tree = getattr(repo, "staged_key", "")
+    if not re.fullmatch(r"[0-9a-f]{64}", tree):
+        return
+    agent = provenance[0] == "agent"
+    name = agent_name(provenance[1], state["env"])[6:] if agent else ""             # "" for a bare `agent` or a person
+    marker_write(repo, {"v": 1, "version": __version__, "head": head, "tree": tree, "verdict": verdict,
+                        "who": "agent" if agent else "human", "agent": name or None,
+                        "cfg": worktree_config_blob(repo, cfg), "time": int(time.time())})
+
+
+def _stderr(text: str) -> None:
+    print(f"aigate-lite: {text}", file=sys.stderr)
+
+
+def staged_key_now(repo, head: str) -> str:
+    """The key of the index as it is now, made as the check made it ("" when git cannot list it)."""
+    try:
+        return index_key(parse_raw(repo.git(*DIFF_OPTS, "--raw", "-z", "--no-abbrev", "--cached", head or repo.empty_tree())))
+    except GitError:
+        return ""
+
+
+def head_identity(repo):
+    """(HEAD id or "", its first parent or "", author name, email, raw date, message) from one git call; empty strings without
+    commits."""
+    out = run_git(repo.root, "log", "-1", "--format=%H%x00%P%x00%an%x00%ae%x00%ad%x00%B", "--date=raw", "HEAD", check=False)
+    parts = out.split("\0", 5)
+    if len(parts) != 6 or not re.fullmatch(r"[0-9a-f]{40,64}", parts[0]):
+        return "", "", "", "", "", ""
+    return parts[0], (parts[1].split() or [""])[0], parts[2], parts[3], parts[4], parts[5]
+
+
+def head_trailer_valid(repo, head: str, parent: str, message: str) -> bool:
+    """Whether HEAD carries exactly one well-formed trailer whose hash is that of HEAD's own change against its parent (under the
+    parent's configuration, or its own for a commit that changes it): what `ci` would accept. An amend may carry HEAD's hash
+    forward only then; a commit made with --no-verify must not be laundered by an amend that stamps it."""
+    found = own_trailer_lines(message)
+    parsed = parse_trailer(found[0]) if len(found) == 1 else None
+    if not parsed:
+        return False
+    try:
+        change = change_id_commit(repo, parent or repo.empty_tree(), head)
+        specs = ([f"{parent}:{CONFIG_PATH}"] if parent else []) + [f"{head}:{CONFIG_PATH}"]
+        blobs = _config_blobs(repo, specs)
+    except (GitError, OSError):
+        return False
+    accepted = {trailer_hash(blobs.get(f"{parent}:{CONFIG_PATH}", "none") if parent else "none", change),
+                trailer_hash(blobs.get(f"{head}:{CONFIG_PATH}", "none"), change)}
+    return bool(set(parsed["hashes"]) & accepted)
+
+
+def run_commit_msg(args, env) -> int:
+    """`check --commit-msg FILE` (the commit-msg hook): stamp the trailer into the message when the pre-commit check passed for
+    exactly this index. Exit 0 (stamped, or nothing to do) or 1 (the message names an AI agent and the commit, checked as
+    an agent's, does not pass). Prints nothing on stdout and at most one line on stderr."""
+    repo = Repo.discover()
+    doc = marker_take(repo)
+    if doc is None:
+        return 0
+    head, parent, name, email, date, head_message = head_identity(repo)
+    tree = staged_key_now(repo, head)
+    if not doc or not marker_valid(doc, head, tree):
+        _stderr("no trailer added: the staged files changed after the check (CI will report this commit as unchecked)")
+        return 0
+    path = args.commit_msg
+    try:
+        if os.path.getsize(path) > MESSAGE_MAX_BYTES:
+            _stderr("no trailer added: the commit message is over 1 MB")
+            return 0
+        with open(path, "rb") as fh:
+            data = fh.read()
+    except OSError as e:
+        _stderr(f"no trailer added: cannot read the commit message ({e.strerror or e})")
+        return 0
+    text = without_own_lines(message_as_git_keeps_it(repo, data.decode("utf-8", "replace").replace("\r\n", "\n")))
+    pre = load_config(repo, "worktree")
+    prov = detect_provenance(env, pre["provenance"]["agent_env"], pre["provenance"]["default"], [text])
+    agent_now = prov[0] == "agent" or doc["who"] == "agent"
+    cfg = (load_config(repo, head) if head else load_config(repo, "__none__")) if agent_now else pre
+    if not cfg["gate"].get("trailer", True):
+        return 0
+    verdict, cfg_blob = doc["verdict"], doc["cfg"]
+    if prov[0] == "agent" and doc["who"] == "human":                    # the message names an AI: the first place it is visible
+        env2 = {k: v for k, v in env.items() if k != "AIGATE_SKIP"}
+        env2["AIGATE_PROVENANCE"] = "agent"
+        again = build_parser().parse_args(["check", "--staged", "--no-commands", "--quiet"])
+        res = run_check(again, env2, collect=True)
+        again_verdict = "pass" if isinstance(res, int) else res.verdict
+        if again_verdict in ("fix", "block"):
+            print(f"aigate-lite: this commit message names an AI agent ({prov[1].lstrip('$')}), so the commit is checked as an "
+                  "agent's change", file=sys.stderr)
+            sys.stderr.write(render_text(res, color=False, stage="commit", mode="staged", hook=True, sym=symbols(sys.stderr)))
+            return 1
+        verdict = "warn" if "warn" in (verdict, again_verdict) else "pass"
+        cfg_blob = rev_config_blob(repo, "HEAD") if head else "none"
+    if prov[0] == "agent":
+        who = agent_name(prov[1], env, text)
+    elif doc["who"] == "agent":
+        named = doc.get("agent")
+        who = f"agent={named}" if isinstance(named, str) and AGENT_NAME_RE.fullmatch(named) else "agent"
+    else:
+        who = "human"
+    try:
+        empty = repo.empty_tree()
+        hashes = [trailer_hash(cfg_blob, change_id_index(repo, head or empty))]
+        if head and (env.get("GIT_AUTHOR_NAME"), env.get("GIT_AUTHOR_EMAIL"), (env.get("GIT_AUTHOR_DATE") or "").lstrip("@")) \
+                == (name, email, date):                   # an amend (or a commit in the same second): also against HEAD's parent
+            if head_trailer_valid(repo, head, parent, head_message):          # only a commit the hooks checked may be carried over
+                other = trailer_hash(cfg_blob, change_id_index(repo, parent or empty))
+                hashes += [other] if other not in hashes else []
+        stamped = stamp_message(data, trailer_line(verdict, who, hashes), comment_chars(repo, data))
+        if stamped is None:
+            return 0
+        with open(path, "wb") as fh:
+            fh.write(stamped)
+    except (OSError, GitError) as e:
+        _stderr(f"no trailer added: {getattr(e, 'cause', None) or e}")
+    return 0
+
+
+# ---- the bypass report of `aigate-lite ci`
+
+def _config_blobs(repo, specs) -> dict:
+    """{spec: blob id or "none"} for `<commit>:.aigate/lite.toml` specs, from one `git cat-file --batch-check`."""
+    out = {}
+    if not specs:
+        return out
+    PROFILE["git_calls"] += 1
+    proc = subprocess.run(["git", "cat-file", "--batch-check"], cwd=repo.root, input="".join(f"{s}\n" for s in specs).encode(),
+                          capture_output=True)
+    for spec, line in zip(specs, proc.stdout.decode("utf-8", "replace").splitlines()):
+        parts = line.split()
+        out[spec] = parts[0] if len(parts) == 3 and parts[1] == "blob" else "none"
+    return out
+
+
+def attribution(message: str, author: str, committer: str, strict: bool, env_agent: bool):
+    """None for a person's commit, else the name that groups it in the summary: claude, copilot, aider, agent."""
+    if strict or env_agent:
+        return "agent"
+    m = AI_TRAILER_RE.search(message or "")
+    if m:
+        return (agent_name("AI trailer in a commit message", {}, message)[6:] or "agent")
+    if "(aider)" in (author or "") or "(aider)" in (committer or ""):
+        return "aider"
+    return None
+
+
+def real_parents(repo, sha: str) -> list:
+    """The parents named in the commit object itself. A shallow clone hides them from `git log` (%P is empty at the cut)."""
+    header = repo.git("cat-file", "commit", sha, check=False).split("\n\n", 1)[0]
+    return [ln.split()[1] for ln in header.splitlines() if ln.startswith("parent ") and len(ln.split()) > 1]
+
+
+def _commit_records(repo, shas) -> dict:
+    """{sha: (parents, "name <email>" of the author, of the committer, message)} for `shas`, 200 per git call."""
+    info = {}
+    for i in range(0, len(shas), 200):
+        out = repo.git("log", "--no-walk=unsorted", "-z", "--format=%H%x1f%P%x1f%an <%ae>%x1f%cn <%ce>%x1f%B", *shas[i:i + 200])
+        for rec in out.split("\0"):
+            parts = rec.split("\x1f", 4)
+            if len(parts) == 5:
+                info[parts[0]] = (parts[1].split(), parts[2], parts[3], parts[4])
+    return info
+
+
+def trailer_findings(repo, cfg, base_rev, tip_rev, strict, env) -> tuple:
+    """(findings, stats, notes) for the commits of base..tip, merges included: the newest TRAILER_COMMITS_MAX of them, and one
+    finding of the bypass rule for the older rest. Reads nothing but git. A person's commit is a WARN and an AI-attributed one a
+    FIX (or the `[rules]` entry for both); the finding carries its action (`human` None, `person_flat`) so the person/agent policy
+    does not move it."""
+    exempt = cfg["gate"].get("trailer_exempt", list(TRAILER_EXEMPT))
+    listed = repo.git("rev-list", f"{base_rev}..{tip_rev}").split()                # newest first
+    notes = []
+    older = listed[TRAILER_COMMITS_MAX:]
+    shas = list(reversed(listed[:TRAILER_COMMITS_MAX]))
+    if older:
+        notes.append(f"aigate trailer checked in the newest {TRAILER_COMMITS_MAX} of {len(listed)} commits")
+    stats = {"commits": len(listed), "valid": 0, "bypassed": 0, "mismatch": 0, "exempt": 0, "bypassed_by": {},
+             "exempt_by": {"merge": 0, "squash": 0}, "unchecked": len(older)}
+    info = _commit_records(repo, shas)
+    env_agent = detect_provenance(env, cfg["provenance"]["agent_env"], cfg["provenance"]["default"])[0] == "agent"
+    cut = shallow_commits(repo).intersection(shas)
+    for sha in cut:                                  # a shallow clone hides the parents of its boundary: read them from the object
+        if sha in info:
+            info[sha] = (real_parents(repo, sha), *info[sha][1:])
+    trailers = {s: own_trailer_lines(info[s][3]) for s in shas if s in info}
+    single = [s for s in shas if s in info and len(trailers[s]) == 1 and TRAILER_RE.fullmatch(trailers[s][0])]
+    first_parent = {}
+    for s in single:
+        parents = info[s][0]
+        first_parent[s] = parents[0] if parents else None
+        if s in cut and parents and not repo.commit(parents[0]):
+            first_parent[s] = base_rev               # the real parent is not in the clone: the range's base is the nearest known one
+    plain = [s for s in single if len(info[s][0]) < 2 and s not in cut]
+    ids = change_ids(repo, plain) if plain else {}
+    blob_specs = []
+    for s in single:
+        blob_specs += [f"{first_parent[s]}:{CONFIG_PATH}"] if first_parent[s] else []
+        blob_specs.append(f"{s}:{CONFIG_PATH}")
+    blobs = _config_blobs(repo, list(dict.fromkeys(blob_specs)))
+    findings = []
+    for sha in shas:
+        parents, author, committer, message = info.get(sha, ([], "", "", ""))
+        who = attribution(message, author, committer, strict, env_agent)
+        named = names_an_ai(message, author, committer)
+        lines = trailers.get(sha, [])
+        verdict, reason = "valid", ""
+        if len(parents) >= 2 and "merge" in exempt:
+            stats["exempt"] += 1
+            stats["exempt_by"]["merge"] += 1
+            continue
+        if not lines:
+            verdict = "bypassed"
+        elif len(lines) >= 2:
+            parsed = [parse_trailer(ln) for ln in lines]
+            hashes = [h for p in parsed if p for h in p["hashes"]]
+            claims_agent = any(p and p["who"].startswith("agent") for p in parsed)       # our own `agent` line is an AI claim
+            if "squash" in exempt and all(parsed) and len(set(hashes)) == len(hashes) and not named and not claims_agent:
+                stats["exempt"] += 1
+                stats["exempt_by"]["squash"] += 1
+                continue
+            if named and any(p and p["who"] == "human" for p in parsed):
+                verdict, reason = "mismatch", "it says human, but the commit names an AI agent"
+            else:
+                verdict, reason = "mismatch", "more than one trailer"
+        else:
+            m = TRAILER_RE.fullmatch(lines[0])
+            if not m:
+                verdict, reason = "mismatch", "it is not in the trailer format"
+            elif m.group(4) != "sha256":
+                verdict, reason = "mismatch", f"the hash label {m.group(4)} cannot be checked by this version"
+            elif m.group(3) == "human" and named:
+                verdict, reason = "mismatch", "it says human, but the commit names an AI agent"
+            else:
+                claimed = {m.group(5)} | ({m.group(6)[1:]} if m.group(6) else set())
+                parent = first_parent.get(sha)
+                change = ids[sha] if sha in ids else change_id_commit(repo, parent or repo.empty_tree(), sha)
+                accepted = {trailer_hash(blobs.get(f"{parent}:{CONFIG_PATH}", "none") if parent else "none", change)}
+                if who is None:                      # a person's commit may carry the config change it was checked with
+                    accepted.add(trailer_hash(blobs.get(f"{sha}:{CONFIG_PATH}", "none"), change))
+                if not claimed & accepted:
+                    verdict, reason = "mismatch", "its hash is not that of this change and the configuration it was checked with"
+        if verdict == "valid":
+            stats["valid"] += 1
+            continue
+        stats[verdict] += 1
+        kind = who or "person"
+        if verdict == "bypassed":
+            stats["bypassed_by"][kind] = stats["bypassed_by"].get(kind, 0) + 1
+        action = "fix" if who else "warn"
+        if verdict == "bypassed":
+            text = ("no aigate-lite trailer: the commit hooks did not run (git commit --no-verify, hooks not installed, or a tool "
+                    "that commits without hooks). A trailer is a signal, not proof: the content check counts either way")
+            findings.append(make("gate.bypassed", f"(commit {sha[:12]})", None, text, action=action, key=sha))
+        else:
+            text = (f"aigate-lite trailer does not match this commit ({reason}): it changed after the hooks ran (amend, rebase, "
+                    "edit) or the trailer was written by hand. A trailer is a signal, not proof")
+            findings.append(make("gate.trailer_mismatch", f"(commit {sha[:12]})", None, text, action=action, key=sha))
+        findings[-1].person_flat = True
+    if older:                                        # the commits beyond the cap are not looked at one by one: say so, at the bypass level
+        rest = _commit_records(repo, older)
+        ai = strict or env_agent or any(names_an_ai(m, a, c) for _p, a, c, m in rest.values())
+        text = (f"{_plural(len(older), 'older commit')} not checked for a trailer: the report covers the newest "
+                f"{TRAILER_COMMITS_MAX} of {len(listed)}. A trailer is a signal, not proof: the content check counts either way")
+        findings.append(make("gate.bypassed", "(range)", None, text, action="fix" if ai else "warn", key="range-unchecked"))
+        findings[-1].person_flat = True
+    return findings, stats, notes
+
+
+def trailer_summary_line(stats) -> str:
+    """For `ci --summary`: counts by attribution kind (never an author name)."""
+    by = ", ".join(f"{k} {n}" for k, n in sorted(stats["bypassed_by"].items(), key=lambda kv: (kv[0] != "person", kv[0])))
+    return (f"bypassed {stats['bypassed']}{f' ({by})' if by else ''} · trailer mismatch {stats['mismatch']} · exempt: "
+            f"merge {stats['exempt_by']['merge']}, squash {stats['exempt_by']['squash']}")
+
+
+def trailer_source_text(stats) -> str:
+    kinds = [f"{n} {k} exempt" for k, n in stats["exempt_by"].items() if n]
+    kinds += [f"{stats['unchecked']} not checked"] if stats.get("unchecked") else []
+    return f"aigate trailer on {stats['valid']} of {_plural(stats['commits'], 'commit')}" + (f" ({', '.join(kinds)})" if kinds else "")
+
 
 
 # --------------------------------------------------------------------------- aigate-lite ci
@@ -11069,8 +11774,9 @@ def _ci_line(res, spec, source, commits, repo) -> str:
                  if AI_TRAILER_RE.search(m or "") or any("(aider)" in (x or "") for x in authors[2 * i:2 * i + 2]))
     n, files = len(commits), res.stats["files"]
     trailer = f"agent trailer on {marked} of {_plural(n, 'commit')}" if marked else f"no agent trailer in {_plural(n, 'commit')}"
+    seen = res.extra.get("trailers")
     return (f"aigate-lite {__version__} · range {spec} (from {source}) · {_plural(files, 'file')} "
-            f"+{res.stats['added']} \u2212{res.stats['removed']} · {trailer}")
+            f"+{res.stats['added']} \u2212{res.stats['removed']} · {trailer}" + (f" · {trailer_source_text(seen)}" if seen else ""))
 
 
 def _ci_output(path, res) -> None:
@@ -11359,6 +12065,8 @@ def hook_script(kind: str, vendored: bool, py: str, script: str, mode=None) -> s
                   f'if [ -x {local} ]; then printf "%s\\n" "$REFS" | {local} "$@" || exit $?; fi']
     else:
         lines.append(f'if [ -x {local} ]; then {local} "$@" || exit $?; fi')
+    if kind == "commit-msg":                           # no marker, nothing to stamp: one git call, no interpreter
+        lines.append(MARKER_TEST)
     lines.append(f"PY={_sh_quote(py.replace(chr(92), '/'))}")
     if not vendored:
         lines.append(f"SCRIPT={_sh_quote(script.replace(chr(92), '/'))}")
@@ -11395,11 +12103,18 @@ def hook_script(kind: str, vendored: bool, py: str, script: str, mode=None) -> s
                  f'(or bypass once with --no-verify)\\n" "$SCRIPT" >&2; exit 1; }}')
     if kind == "pre-push":
         lines.append(f'printf "%s\\n" "$REFS" | {run} check --push --remote "$1"')
+    elif kind == "commit-msg":
+        lines.append(f'exec {run} check --commit-msg "$1"')
     else:
         lines.append(f'exec {run} check --staged')
     return "\n".join(lines) + "\n"
 
 
+# commit-msg stamps only after a passing pre-commit check, which leaves this file in the worktree's git directory.
+# No git, no subshell: hooks run in the top folder of the working tree, where `.git` is the git directory or (a linked worktree, a
+# separate git dir) a file `gitdir: <path>`. A wrong guess can only skip one stamp, never add a wrong one.
+MARKER_TEST = ('G=${GIT_DIR:-.git}; if [ -z "$GIT_DIR" ] && [ -f .git ]; then read -r _ G < .git; fi; '
+               f'[ -f "$G/{MARKER_PATH}" ] || exit 0')
 HOOK_MODE_RE = re.compile(r"^# aigate-lite mode: (\w+)", re.M)
 HOOK_AGENT_TEST = ('[ -n "' + "".join("$" + v for v in BUILTIN_AGENT_ENV) + '" ] || [ "$(printf %s "$AIGATE_PROVENANCE" | '
                    "tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')\" = agent ]")
@@ -11428,6 +12143,9 @@ def installed_hook_script(kind: str, py: str) -> str:
         lines += ['REFS="$(cat)"', 'REMOTE="$1"',
                   f'if [ -x {local} ]; then printf "%s\\n" "$REFS" | {local} "$@" || exit $?; fi',
                   'run_with() { printf "%s\\n" "$REFS" | "$@" check --push --remote "$REMOTE"; }']
+    elif kind == "commit-msg":                         # $1 inside run_with() is the function's own: keep the message file apart
+        lines += [f'if [ -x {local} ]; then {local} "$@" || exit $?; fi', MARKER_TEST, 'MSG="$1"',
+                  'run_with() { "$@" check --commit-msg "$MSG"; }']
     else:
         lines += [f'if [ -x {local} ]; then {local} "$@" || exit $?; fi', 'run_with() { "$@" check --staged; }']
     generic = " ".join(_sh_quote(" ".join(c)) if len(c) > 1 else c[0] for c in PY_GENERIC)
@@ -11557,6 +12275,9 @@ def _sh_quote(value: str) -> str:
     return "'" + value.replace("'", "'\\''") + "'"
 
 
+# Checked 2026-12-15 against https://pre-commit.com/ ("commit-msg hooks will be passed a single filename"; the hook type is
+# installed with `pre-commit install --hook-type commit-msg` or `default_install_hook_types`) and
+# https://lefthook.dev/configuration/run ({1} is the first git hook argument: the commit message file).
 PRE_COMMIT_INSTALLED_SNIPPET = """  - repo: local
     hooks:
       - id: aigate-lite
@@ -11571,7 +12292,14 @@ PRE_COMMIT_INSTALLED_SNIPPET = """  - repo: local
         language: system
         pass_filenames: false
         always_run: true
-        stages: [pre-push]"""
+        stages: [pre-push]
+      - id: aigate-lite-msg
+        name: aigate-lite (commit message trailer)
+        entry: aigate-lite check --commit-msg
+        language: system
+        pass_filenames: true
+        always_run: true
+        stages: [commit-msg]"""
 PRE_COMMIT_SNIPPET = """  - repo: local
     hooks:
       - id: aigate-lite
@@ -11586,7 +12314,14 @@ PRE_COMMIT_SNIPPET = """  - repo: local
         language: system
         pass_filenames: false
         always_run: true
-        stages: [pre-push]"""
+        stages: [pre-push]
+      - id: aigate-lite-msg
+        name: aigate-lite (commit message trailer)
+        entry: python3 .aigate/aigate_lite.py check --commit-msg        # Windows: py .aigate/aigate_lite.py check --commit-msg
+        language: system
+        pass_filenames: true
+        always_run: true
+        stages: [commit-msg]"""
 
 
 MODES = ("installed", "vendored")
@@ -11662,7 +12397,8 @@ def parent_repo_gate(repo, args):
 
 
 HOOK_TOOLS = (("the pre-commit framework", ("File generated by pre-commit", "pre-commit hook-impl", "INSTALL_PYTHON")),
-              ("husky", ("husky",)), ("lefthook", ("lefthook", "LEFTHOOK")), ("git-lfs", ("git lfs", "git-lfs")),
+              ("husky", ("husky",)), ("lefthook", ("lefthook", "LEFTHOOK")), ("commitlint", ("commitlint",)),
+              ("Gerrit's Change-Id hook", ("Gerrit Code Review", "Change-Id")), ("git-lfs", ("git lfs", "git-lfs")),
               ("aigate-lite from another install", ("aigate-lite", "aigate_lite")))
 
 
@@ -11684,24 +12420,29 @@ def cmd_install(args) -> int:
     hooks_dir = repo.git_path("hooks")
     mode = resolve_mode(args)
     args.vendor = mode == "vendored"
+    trailer_on = bool(load_config(repo, "worktree")["gate"].get("trailer", True))     # a person's install reads the worktree's config
     hooks_path = run_git(repo.root, "config", "--get", "core.hooksPath", check=False).strip()
     if hooks_path and not args.force:
+        runner = "aigate-lite" if mode == "installed" else "python3 .aigate/aigate_lite.py"
+        msg_line = (f"\nAnd this line to {hooks_path}/commit-msg, which adds the trailer (put it after any command that restages "
+                    f"files, such as lint-staged in {hooks_path}/pre-commit, or the index changes after the check and the "
+                    f"commit gets no trailer):\n    {runner} check --commit-msg \"$1\"") if trailer_on else ""
         print(f"core.hooksPath is set to {hooks_path!r} (husky or a similar tool manages your hooks).\n"
               "Add this line to that tool's pre-commit hook instead:\n"
-              + ("    aigate-lite check --staged\n(run `aigate-lite install --force` to install plain git hooks anyway)"
+              + ("    aigate-lite check --staged" + msg_line + "\n(run `aigate-lite install --force` to install plain git hooks anyway)"
                  if mode == "installed" else
-                 "    python3 .aigate/aigate_lite.py check --staged      (Windows: py .aigate/aigate_lite.py check --staged)\n"
-                 "(run `aigate-lite install --vendor --force` to copy the script into .aigate/ and install anyway)"))
+                 "    python3 .aigate/aigate_lite.py check --staged      (Windows: py .aigate/aigate_lite.py check --staged)"
+                 + msg_line + "\n(run `aigate-lite install --vendor --force` to copy the script into .aigate/ and install anyway)"))
         return 1
     if os.path.exists(os.path.join(repo.root, ".pre-commit-config.yaml")) and not args.force and mode == "installed":
         print("This repo uses the pre-commit framework. Add this to .pre-commit-config.yaml under `repos:` and run "
-              "`pre-commit install -t pre-commit -t pre-push`:\n" + PRE_COMMIT_INSTALLED_SNIPPET +
+              f"`pre-commit install -t pre-commit -t pre-push{' -t commit-msg' if trailer_on else ''}`:\n" + PRE_COMMIT_INSTALLED_SNIPPET +
               "\nOr install plain git hooks anyway with --force (the existing hook is kept and still runs first).")
         return 1
     if os.path.exists(os.path.join(repo.root, ".pre-commit-config.yaml")) and not args.force:
         print("This repo uses the pre-commit framework. Copy aigate_lite.py to .aigate/aigate_lite.py,\n"
-              "then add this to .pre-commit-config.yaml under `repos:` and run `pre-commit install -t pre-commit -t pre-push`:\n"
-              + PRE_COMMIT_SNIPPET +
+              "then add this to .pre-commit-config.yaml under `repos:` and run "
+              f"`pre-commit install -t pre-commit -t pre-push{' -t commit-msg' if trailer_on else ''}`:\n" + PRE_COMMIT_SNIPPET +
               "\nOr install plain git hooks anyway with --force (the existing hook is kept and still runs first).")
         return 1
     script = os.path.abspath(__file__)
@@ -11714,7 +12455,7 @@ def cmd_install(args) -> int:
                 os.path.abspath(notice):
             import shutil
             shutil.copy2(notice, os.path.join(os.path.dirname(dest), "NOTICE"))
-    kinds = ["pre-commit"] + ([] if args.no_pre_push else ["pre-push"])
+    kinds = ["pre-commit"] + ([] if args.no_pre_push else ["pre-push"]) + (["commit-msg"] if trailer_on else [])
     for kind in kinds:
         path = os.path.join(hooks_dir, kind)
         if os.path.exists(path):
@@ -11741,6 +12482,18 @@ def cmd_install(args) -> int:
             fh.write(hook_script(kind, args.vendor, sys.executable, script, mode=mode))
         os.chmod(path, 0o755)
         print(f"installed {kind} hook -> {path}")
+    if not trailer_on:
+        ours = os.path.join(hooks_dir, "commit-msg")
+        try:
+            with open(ours, encoding="utf-8", errors="replace") as fh:
+                remove = HOOK_MARK in fh.read()
+        except OSError:
+            remove = False
+        if remove:
+            os.remove(ours)
+            if os.path.exists(ours + ".local"):
+                os.replace(ours + ".local", ours)
+        print("commit-msg hook not installed ([gate] trailer = false)")
     if mode == "installed":
         print("hook mode: installed (the hook runs $AIGATE_BIN, then `aigate-lite` on PATH, then "
               f"{sys.executable} -m aigate_lite; it never records where the package lives)")
@@ -11762,7 +12515,7 @@ def cmd_uninstall(_args) -> int:
     if refused is not None:
         return refused
     hooks_dir = repo.git_path("hooks")
-    for kind in ("pre-commit", "pre-push"):
+    for kind in ("pre-commit", "pre-push", "commit-msg"):
         path = os.path.join(hooks_dir, kind)
         if os.path.exists(path):
             with open(path, encoding="utf-8", errors="replace") as fh:
@@ -12604,9 +13357,11 @@ DOCTOR_URLS = (("PyPI", "https://pypi.org/pypi/pip/json"),
                ("pypistats", "https://pypistats.org/api/packages/pip/recent"))
 DOCTOR_SNIPPETS = {
     "husky": "add this line to .husky/pre-commit: python3 .aigate/aigate_lite.py check --staged "
-             "(Windows: py .aigate/aigate_lite.py check --staged; installed: aigate-lite check --staged)",
+             "(Windows: py .aigate/aigate_lite.py check --staged; installed: aigate-lite check --staged); and this to "
+             '.husky/commit-msg, after any command that restages files: python3 .aigate/aigate_lite.py check --commit-msg "$1"',
     "lefthook": "add to lefthook.yml: pre-commit: { commands: { aigate-lite: { run: python3 .aigate/aigate_lite.py "
-                "check --staged } } } (Windows: run: py .aigate/aigate_lite.py check --staged)",
+                "check --staged } } } (Windows: run: py .aigate/aigate_lite.py check --staged); and commit-msg: { commands: "
+                "{ aigate-lite: { run: python3 .aigate/aigate_lite.py check --commit-msg {1} } } }",
 }
 
 
@@ -12735,10 +13490,17 @@ def _doctor_git(cwd):
 
 def _doctor_hooks(repo, hooks_dir):
     out = []
-    for kind, missing in (("pre-commit", "fail"), ("pre-push", "warn")):
+    trailer_on = bool(load_config(repo, "worktree")["gate"].get("trailer", True))
+    for kind, missing in (("pre-commit", "fail"), ("pre-push", "warn"), ("commit-msg", "warn")):
         path = os.path.join(hooks_dir, kind)
         if not os.path.exists(path):
-            out.append((missing, f"{kind} hook not installed", "run: aigate-lite install"))
+            if kind == "commit-msg" and not trailer_on:
+                out.append(("ok", "commit-msg (not needed: [gate] trailer = false)", ""))
+            elif kind == "commit-msg":
+                out.append(("warn", "commit-msg hook not installed: commits get no aigate-lite trailer and CI reports them as "
+                            "unchecked", "run: aigate-lite setup"))
+            else:
+                out.append((missing, f"{kind} hook not installed", "run: aigate-lite install"))
             continue
         with open(path, encoding="utf-8", errors="replace") as fh:
             text = fh.read()
@@ -12762,7 +13524,8 @@ def _doctor_hooks(repo, hooks_dir):
         out.append(("ok", f"{kind}{chained}", ""))
     worst = next((s for s in ("fail", "warn") if any(o[0] == s for o in out)), "ok")
     bad = [o for o in out if o[0] != "ok"]
-    detail = "; ".join(o[1] for o in bad) if bad else "pre-commit and pre-push installed: " + ", ".join(o[1] for o in out)
+    detail = "; ".join(o[1] for o in bad) if bad else \
+        ("pre-commit, pre-push and commit-msg installed: " if trailer_on else "pre-commit and pre-push installed: ") + ", ".join(o[1] for o in out)
     fix = next((o[2] for o in bad if o[2]), "")
     return _check("hooks", worst, detail, fix)
 
@@ -13106,6 +13869,7 @@ def build_parser():
     target.add_argument("--push", action="store_true", help="pre-push hook mode: read refs from stdin")
     target.add_argument("--all", action="store_true",
                         help="scan every tracked file in HEAD as if newly added (an audit; not for hooks)")
+    target.add_argument("--commit-msg", metavar="FILE", default=None, help=argparse.SUPPRESS)      # the commit-msg hook
     c.add_argument("--remote", default=None, help=argparse.SUPPRESS)
     c.add_argument("--deep", action="store_true",
                    help="also run the reviewer checks (api.*, tests.missing_for_change, ...): slower, never in hooks")
@@ -13252,7 +14016,7 @@ def main(argv=None) -> int:
         command = args.command
         global ANNOUNCE_REPO       # a hook run (check --staged / --push) starts at the top of the repository: nothing to say
         ANNOUNCE_REPO = command in ("check", "audit", "review", "ci", "setup", "install", "unvendor", "uninstall", "init", "scope",
-                                    "trust", "baseline", "fix") and not (command == "check" and (args.staged or args.push))
+                                    "trust", "baseline", "fix") and not (command == "check" and (args.staged or args.push or args.commit_msg))
         if args.command == "check":
             return run_check(args, dict(os.environ))
         return {"ci": cmd_ci, "review": cmd_review, "setup": cmd_setup, "audit": cmd_audit, "install": cmd_install, "unvendor": cmd_unvendor, "uninstall": cmd_uninstall, "init": cmd_init, "scope": cmd_scope,

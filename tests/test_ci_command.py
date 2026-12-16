@@ -9,6 +9,7 @@ import pytest
 
 from conftest import SCRIPT, GitRepo, aigate, find, rules
 from test_ci import assert_minimal_sarif
+from trailer_helpers import ref_change_id, ref_trailer_hash
 
 EVAL = "def f(y):\n    return " + "ev" + "al(y)\n"            # built at run time: this file is scanned by the repository's own gate
 TRAILER = "Co-Authored-By: Claude <noreply@anthropic.com>"
@@ -27,9 +28,15 @@ def long_function(n=70):
     return "def long_fn(x):\n" + "".join(f"    x = x + {i}\n" for i in range(n)) + "    return x\n"
 
 
-def pull_request(repo, commits, base=None):
+NO_TRAILER = "version = 1\n[gate]\ntrailer = false\n"
+
+
+def pull_request(repo, commits, base=None, trailer=True):
     """main holds `base` (and README.md); refs/remotes/origin/main points at it, as a full checkout leaves it; the branch `topic`
-    holds one commit per (message, files) in `commits`."""
+    holds one commit per (message, files) in `commits`. These commits are made with --no-verify, so `ci` reports each as a commit
+    without a trailer; a test about something else passes `trailer=False`, which puts `[gate] trailer = false` into the base."""
+    if not trailer:
+        base = {**(base or {}), ".aigate/lite.toml": NO_TRAILER}
     for rel, text in (base or {}).items():
         repo.write(rel, text)
     if base:
@@ -90,7 +97,7 @@ def test_the_range_comes_from_the_gitlab_variables(repo):
 
 
 def test_an_explicit_range_wins_over_the_variables(repo):
-    pull_request(repo, [("add f", {"app.py": EVAL}), ("more", {"b.py": "x = 1\n"})])
+    pull_request(repo, [("add f", {"app.py": EVAL}), ("more", {"b.py": "x = 1\n"})], trailer=False)
     data = ci_json(repo, "--range", "HEAD~1..HEAD", GITHUB_BASE_REF="main")
     assert "range HEAD~1..HEAD (from --range)" in data["stderr"] and data["label"] == "range HEAD~1..HEAD"
     assert data["code"] == 0 and not rules(data, action=None)
@@ -245,7 +252,9 @@ def tip_merge_origin(repo):
     repo.commit("m1")
     repo.git("checkout", "-q", "-b", "feature")
     repo.write("app.py", EVAL)
-    repo.commit("f1")
+    repo.add()
+    good = ref_trailer_hash("none", ref_change_id(repo, repo.git("rev-parse", "HEAD").stdout.strip()))      # f1 as the hooks stamp it
+    repo.commit(f"f1\n\nAigate-Lite: {aigate.__version__} pass human sha256:{good}")
     repo.git("checkout", "-q", "main")
     repo.git("checkout", "-q", "-b", "pr-merge")
     repo.git("merge", "-q", "--no-ff", "-m", "merge", "feature")
@@ -506,7 +515,7 @@ def test_one_ai_trailer_among_three_commits_makes_the_whole_range_agent(repo, wh
     data = github(repo, **extra)
     assert data["provenance"]["kind"] == "agent" and "size.function_length" in rules(data, action=None), data["provenance"]
     line = ci(repo, "--color", "never", GITHUB_BASE_REF="main", **extra).stdout.splitlines()[0]
-    assert line.endswith("agent trailer on 1 of 3 commits"), line
+    assert "agent trailer on 1 of 3 commits" in line.split(" \u00b7 "), line      # the aigate trailer count follows it
 
 
 def test_strict_judges_a_person_range_by_the_agent_rules(repo):
@@ -551,7 +560,7 @@ def test_the_outputs_are_appended_to_the_github_output_file(repo, tmp_path):
 
 
 def test_the_outputs_of_a_clean_range_and_no_file_without_the_variable(repo, tmp_path):
-    pull_request(repo, [("add a clean file", {"app.py": "x = 1\n"})])
+    pull_request(repo, [("add a clean file", {"app.py": "x = 1\n"})], trailer=False)
     out = tmp_path / "out.txt"
     ci_json(repo, GITHUB_BASE_REF="main", GITHUB_OUTPUT=str(out))
     assert read_output(out) == {"verdict": "pass", "risk": "0", "findings": "0"}

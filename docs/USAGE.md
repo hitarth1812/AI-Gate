@@ -34,7 +34,7 @@ that is gone, look for `python3`, `python`, `python3.14`..`python3.11`, `py -3.1
 **Manual setup** (what `setup` does, step by step):
 
 ```bash
-aigate-lite install                                # adds both hooks (they run the installed aigate-lite)
+aigate-lite install                                # adds the three hooks (they run the installed aigate-lite)
 aigate-lite init                                   # optional: starter .aigate/lite.toml
 git add .aigate && git commit -m "add aigate-lite"
 ```
@@ -46,6 +46,7 @@ From then on:
 | When | What runs | Checks |
 |---|---|---|
 | `git commit` | `pre-commit` hook | The staged changes |
+| `git commit` (after the message is written) | `commit-msg` hook | Adds one `Aigate-Lite:` trailer line to a commit that passed the check (see below). It never blocks a commit, except when the message names an AI and the staged change then fails the agent rules. |
 | `git push` | `pre-push` hook | Every commit being pushed, one by one for secrets. This catches commits made with `--no-verify`. |
 | Any time | `aigate-lite check` | Staged changes, or `--range origin/main..HEAD` |
 | Audit | `aigate-lite audit` (same as `check --all`) | Every tracked file in HEAD, including the root commit (not used by hooks) |
@@ -58,6 +59,31 @@ Without `--vendor`, the hooks point at the script's current location.
 **Existing hooks.** If you already use husky or the pre-commit framework, `install` prints the line or
 YAML snippet to add instead. `--force` installs anyway; your old hook is kept as `<hook>.local` and
 still runs first.
+
+### The check trailer
+
+The `commit-msg` hook stamps a commit that passed `check --staged` with one line:
+
+```
+Aigate-Lite: 0.9.0 pass human sha256:e597db6afc9e6b3daeea9d8c8009de9b
+```
+
+The line says which check passed, who it judged the commit as and a hash of the change and of the config. `aigate-lite ci` uses it
+to find commits that were never checked (`git commit --no-verify`, no hook installed): see [CI.md](CI.md). It is a signal, not proof:
+a person can type the line, and the real gate is `ci` on the server. Notes:
+
+- The hook acts only on a commit the pre-commit check passed a moment before. `--no-verify` skips both hooks, so the commit has no
+  trailer; so does a commit made in a clone without the hooks.
+- `git commit --amend` gets a trailer with two hashes (the change against the amended commit and against its parent) when the amended
+  commit itself carried a valid trailer; a commit made with `--no-verify` and then amended gets only the first hash, so `ci` still
+  reports it. To re-stamp a commit on purpose (the change is checked again): `git reset --soft HEAD^ && git commit -C HEAD@{1}`. A rebase,
+  cherry-pick or revert runs no hooks and keeps the message and trailer as they were; a rebased commit whose change is the same
+  still matches.
+- A message that names an AI (`Co-Authored-By: Claude`, ...) makes the hook check the staged change again by the AI agent rules
+  before it adds the trailer; a failing change stops the commit and prints the findings.
+- `[gate] trailer = false` turns the trailer off (and `install` leaves out the `commit-msg` hook). An AI agent cannot turn it off: its
+  config is read from HEAD.
+- `aigate-lite doctor` reports a missing `commit-msg` hook; `aigate-lite uninstall` removes it with the others.
 
 ## Declaring a task scope (scope creep)
 

@@ -141,3 +141,85 @@ def test_json_output_is_unchanged_on_a_non_utf8_pipe(repo):
     repo.add()
     proc = repo.run("check", "--format", "json", env={"PYTHONIOENCODING": "cp1252"})
     assert find(json.loads(proc.stdout), "security.eval")
+
+
+# ---------------------------------------------------------------- the commit-msg hook (third hook kind)
+
+def hook_kinds(repo):
+    return sorted(p.name for p in (repo.path / ".git" / "hooks").iterdir() if not p.name.endswith(".sample"))
+
+
+def clean_env(repo, **extra):
+    from cache_helpers import clean_env as base
+    return base(repo, **extra)
+
+
+def test_install_writes_all_three_hooks_and_uninstall_removes_them(repo):
+    proc = repo.run("install", env=clean_env(repo))
+    assert proc.returncode == 0 and "installed commit-msg hook" in proc.stdout, proc.stdout + proc.stderr
+    assert hook_kinds(repo) == ["commit-msg", "pre-commit", "pre-push"]
+    assert all(aigate.HOOK_MARK in (repo.path / ".git" / "hooks" / k).read_text(encoding="utf-8") for k in hook_kinds(repo))
+    gone = repo.run("uninstall", env=clean_env(repo))
+    assert gone.returncode == 0 and "removed commit-msg hook" in gone.stdout and hook_kinds(repo) == []
+
+
+def test_install_without_pre_push_still_writes_commit_msg(repo):
+    assert repo.run("install", "--no-pre-push", env=clean_env(repo)).returncode == 0
+    assert hook_kinds(repo) == ["commit-msg", "pre-commit"]
+
+
+def test_setup_writes_the_commit_msg_hook_too(repo):
+    assert repo.run("setup", env=clean_env(repo)).returncode == 0
+    assert "commit-msg" in hook_kinds(repo)
+
+
+def test_a_foreign_commit_msg_hook_makes_install_stop_before_anything_is_written(repo):
+    hooks = repo.path / ".git" / "hooks"
+    hooks.mkdir(exist_ok=True)
+    (hooks / "commit-msg").write_text("#!/bin/sh\nnpx --no -- commitlint --edit \"$1\"\n", encoding="utf-8", newline="\n")
+    proc = repo.run("install", env=clean_env(repo))
+    assert proc.returncode == 1 and "looks like: commitlint" in proc.stdout and "commit-msg.local" in proc.stdout
+    assert hook_kinds(repo) == ["commit-msg"]
+    assert repo.run("install", "--force", env=clean_env(repo)).returncode == 0
+    assert "commitlint" in (hooks / "commit-msg.local").read_text(encoding="utf-8")
+    assert repo.run("uninstall", env=clean_env(repo)).returncode == 0
+    assert "commitlint" in (hooks / "commit-msg").read_text(encoding="utf-8") and not (hooks / "commit-msg.local").exists()
+
+
+def test_trailer_false_skips_the_commit_msg_hook_and_removes_ours(repo):
+    assert repo.run("install", env=clean_env(repo)).returncode == 0 and "commit-msg" in hook_kinds(repo)
+    repo.write(".aigate/lite.toml", "version = 1\n\n[gate]\ntrailer = false\n")
+    proc = repo.run("install", env=clean_env(repo))
+    assert proc.returncode == 0 and "commit-msg hook not installed ([gate] trailer = false)" in proc.stdout
+    assert hook_kinds(repo) == ["pre-commit", "pre-push"]
+
+
+def test_trailer_false_restores_a_chained_commit_msg_hook(repo):
+    hooks = repo.path / ".git" / "hooks"
+    hooks.mkdir(exist_ok=True)
+    (hooks / "commit-msg").write_text("#!/bin/sh\necho mine\n", encoding="utf-8", newline="\n")
+    assert repo.run("install", "--force", env=clean_env(repo)).returncode == 0
+    repo.write(".aigate/lite.toml", "version = 1\n\n[gate]\ntrailer = false\n")
+    assert repo.run("install", env=clean_env(repo)).returncode == 0
+    assert (hooks / "commit-msg").read_text(encoding="utf-8") == "#!/bin/sh\necho mine\n" and not (hooks / "commit-msg.local").exists()
+
+
+def test_the_framework_snippets_have_a_commit_msg_stage():
+    for snippet in (aigate.PRE_COMMIT_SNIPPET, aigate.PRE_COMMIT_INSTALLED_SNIPPET):
+        assert "id: aigate-lite-msg" in snippet and "stages: [commit-msg]" in snippet and "check --commit-msg" in snippet
+        assert "pass_filenames: true" in snippet.split("aigate-lite-msg", 1)[1]
+
+
+def test_the_pre_commit_framework_text_names_the_commit_msg_install_flag(repo):
+    repo.write(".pre-commit-config.yaml", "repos: []\n")
+    proc = repo.run("install", "--mode", "installed", env=clean_env(repo))
+    assert proc.returncode == 1 and "-t commit-msg" in proc.stdout and "aigate-lite-msg" in proc.stdout
+
+
+def test_a_core_hookspath_refusal_names_the_commit_msg_line_and_the_order_with_lint_staged(repo):
+    repo.git("config", "core.hooksPath", ".husky")
+    proc = repo.run("install", "--mode", "installed", env=clean_env(repo))
+    assert proc.returncode == 1 and '.husky/commit-msg' in proc.stdout and 'check --commit-msg "$1"' in proc.stdout
+    assert "after" in proc.stdout and "lint-staged" in proc.stdout
+    vendored = repo.run("install", "--vendor", env=clean_env(repo))
+    assert 'python3 .aigate/aigate_lite.py check --commit-msg "$1"' in vendored.stdout

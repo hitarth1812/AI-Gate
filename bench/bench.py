@@ -43,6 +43,9 @@ COLD = ("A", "C")                # also measured with each EXTRA flag below, not
 EXTRA = {"cold": "--no-cache",   # result and lookup caches off
          "cache": "--cache"}     # result cache on (it is off by default); the first run fills it
 EXTRA_ROWS = tuple(f"{s}-{tag}" for tag in EXTRA for s in COLD)
+# the commit-msg hook, per commit, in three states: no marker (the shell test alone), the stamp, and the stamp after the message named
+# an AI (the staged change is checked again as an agent's). Recorded, never gated.
+COMMIT_MSG_ROWS = ("commit-msg-nomarker", "commit-msg-stamp", "commit-msg-rejudge")
 D_FILES = 50_000
 STRIP = ("CLAUDECODE", "AI_AGENT", "GEMINI_CLI", "AIGATE_AGENT", "GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME",
          "VIRTUAL_ENV", "CONDA_PREFIX", "PRE_COMMIT_FROM_REF", "PRE_COMMIT_TO_REF")
@@ -464,6 +467,41 @@ def ratio_failures(res, limit) -> list:
     return [f"start-up is {ratio:g}x `python -c pass` (limit {limit:g}x, both measured in this run)"]
 
 
+def measure_commit_msg(py, script, runs) -> dict:
+    """The three COMMIT_MSG_ROWS: the installed `commit-msg` hook (run by `sh`, as git runs it) on a throwaway repository. Each timed
+    run has a fresh marker (the pre-commit check runs first, untimed) except `nomarker`. Empty when there is no `sh` or no hook."""
+    import tempfile
+    sh = shutil.which("sh") or shutil.which("bash")
+    tmp = tempfile.mkdtemp(prefix="aigate-bench-msg-")
+    repo = os.path.join(tmp, "repo")
+    env = {**base_env(), "AIGATE_CACHE_DIR": os.path.join(tmp, "cache")}
+    out = {}
+    try:
+        init_small(repo)
+        proc = subprocess.run([py, script, "install"], cwd=repo, env=env, capture_output=True, text=True)
+        hook = os.path.join(repo, ".git", "hooks", "commit-msg")
+        if proc.returncode or not sh or not os.path.exists(hook):
+            return out
+        msg = os.path.join(tmp, "msg.txt")
+        write(repo, "app/orders.py", py_module(0, 20))
+        git(repo, "add", "app/orders.py")
+        check = [py, script, "check", "--staged", "--offline", "--no-commands", "--quiet"]
+        for name, text, marked in (("commit-msg-nomarker", "feat: x\n", False), ("commit-msg-stamp", "feat: x\n", True),
+                                   ("commit-msg-rejudge", "feat: x\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n", True)):
+            times = []
+            for i in range(runs + 1):                    # the first run only warms the caches
+                if marked:
+                    run_once(check, repo, env)
+                write(tmp, "msg.txt", text)
+                ms = run_once([sh, hook, msg], repo, env)[0]
+                if i:
+                    times.append(ms)
+            out[name] = summarize(times)
+    finally:
+        remove_tree(tmp)
+    return out
+
+
 def measure(script, runs, py) -> dict:
     repos = build_fixtures()
     env = base_env()
@@ -499,6 +537,7 @@ def measure(script, runs, py) -> dict:
                 continue
             times = [run_once(cmd, repos[s], env)[0] for _ in range(runs)]
             result[f"{s}-{tag}"] = summarize(times)
+    result.update(measure_commit_msg(py, script, max(5, runs // 3)))
     return result
 
 
@@ -507,7 +546,7 @@ def measure(script, runs, py) -> dict:
 def table(res, base=None) -> str:
     rows = [f"{'measure':<12} {'median ms':>10} {'p95 ms':>9}  {'git calls':>9} {'blobs':>6}"
             + ("   vs baseline (median / p95)" if base else "")]
-    for key in ("python_noop", "startup", "startup-hook", *SCENARIOS, *EXTRA_ROWS):
+    for key in ("python_noop", "startup", "startup-hook", *SCENARIOS, *EXTRA_ROWS, *COMMIT_MSG_ROWS):
         if key not in res:
             continue
         r = res[key]
@@ -576,7 +615,7 @@ def markdown(res, base, cmd) -> str:
            "| measure | median ms | p95 ms | git calls | blobs read |"
            + (" baseline median ms | change |" if base else ""),
            "|---|---:|---:|---:|---:|" + ("---:|---:|" if base else "")]
-    for key in ("python_noop", "startup", "startup-hook", *SCENARIOS, *EXTRA_ROWS):
+    for key in ("python_noop", "startup", "startup-hook", *SCENARIOS, *EXTRA_ROWS, *COMMIT_MSG_ROWS):
         if key not in res:
             continue
         r, c = res[key], res[key].get("counters") or {}
@@ -812,6 +851,11 @@ def run_against(args) -> int:
                 text = "".join(part for part in kept if not part.startswith(f"## {args.section}\n")).rstrip() + "\n" + text
             with open(args.markdown, "w", encoding="utf-8", newline="\n") as fh:
                 fh.write(text)
+        rows = measure_commit_msg(args.python, new, max(5, pairs // 4))
+        if rows:
+            print("\ncommit-msg hook per commit (the new build only; recorded, no gate):")
+            for name, row in rows.items():
+                print(f"  {name:<20} median {row['median_ms']:7.1f} ms   p95 {row['p95_ms']:7.1f} ms   ({row['runs']} runs)")
         return 1 if attempts[-1]["failures"] else 0
     finally:
         drop_worktree(tmp)

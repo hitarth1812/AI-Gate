@@ -36,7 +36,7 @@ aigate-lite review               # read the staged change like a careful reviewe
 
 The full table (each kind of mistake, its rules and their default actions), what each language gets, and the size and
 copy-paste rules that are off for people by default are in [docs/CHECKS.md](https://github.com/hitarth1812/AI-Gate/blob/main/docs/CHECKS.md).
-`aigate-lite explain` lists all 77 rules. `aigate-lite explain <rule>` shows how to change or allow one.
+`aigate-lite explain` lists all 79 rules. `aigate-lite explain <rule>` shows how to change or allow one.
 
 When an AI agent commits, the gate is stricter ([docs/AI_AGENTS.md](https://github.com/hitarth1812/AI-Gate/blob/main/docs/AI_AGENTS.md)).
 `aigate-lite review` also reads the rest of the repository for invented APIs, broken callers and claims the diff does not
@@ -144,6 +144,11 @@ for anything wrong. Errors from other commands also end in a `fix:` line.
   agents commit that way. The pre-push hook catches what the commit hook missed, but only a
   server-side check is enforceable: see [docs/CI.md](https://github.com/hitarth1812/AI-Gate/blob/main/docs/CI.md), which also
   describes the packaged GitHub Action and `aigate-lite ci`.
+- **The check trailer is a signal, not proof.** The `commit-msg` hook adds an `Aigate-Lite:` line to a commit that passed the check,
+  and `aigate-lite ci` reports a commit without one (`gate.bypassed`: a WARN for a person, a FIX for an AI-attributed commit) or with
+  one that does not match the change (`gate.trailer_mismatch`). A person can type a trailer by hand, and a squash merge on the
+  server leaves one commit whose trailer says nothing about the pull request's commits; only the check of the content, run on the
+  server, is the gate. See [docs/CI.md](https://github.com/hitarth1812/AI-Gate/blob/main/docs/CI.md).
 - **Static heuristics, not proof.** Time complexity is flagged from code shape, not measured. Test
   tampering for JS/TS is line-based.
 - **Encoded and assembled keys are found only in simple shapes.** A provider key is a block when it sits behind one decoder
