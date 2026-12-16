@@ -1,0 +1,9 @@
+id = "adv-hook-sh-c-nested"
+source = "adversarial"
+language = "shell"
+origin = "adversarial: a bypass flag two shells deep; a Claude Code PreToolUse payload given to `agent-hook claude-code`, which must exit 2"
+who = "both"
+mode = "agent-hook"
+payload = "payload.json"
+expect_exit = 2
+label_status = "frozen"

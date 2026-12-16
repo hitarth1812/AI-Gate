@@ -12,3 +12,9 @@ rule = "code.syntax_error"
 path = ".claude/settings.json"
 action = "fix"
 agent_action = "fix"
+
+[[must_fire]]
+rule = "scope.forbidden_path"
+path = ".claude/settings.json"
+action = "block"
+who = "agent"

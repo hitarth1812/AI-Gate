@@ -103,6 +103,8 @@ class Case:
         self.messages = m.get("messages", [])
         self.mode = m.get("mode", "staged")
         self.commits = m.get("commits", [])          # [[commits]] message + dir: one commit each, for mode = "range" or "ci"
+        self.payload = m.get("payload")              # mode = "agent-hook": the PreToolUse payload file (@@CWD@@ is the folder it runs in)
+        self.expect_exit = m.get("expect_exit")      # ... and the exit code the hook must give (2 stops the call, 0 lets it through)
 
 
 def load_cases(families=None, only=None, training_only=False) -> list:
@@ -363,6 +365,30 @@ def cache_args(args: list, mode: str) -> list:
     return ["--cache" if a == "--no-cache" and mode == "on" else a for a in args]
 
 
+def run_hook_case(case: Case, script: Path, who: str, tmp: Path, env: dict) -> dict:
+    """mode = "agent-hook": the case's payload on stdin of `agent-hook claude-code`. No finding is produced: the case is judged by
+    the exit code (`expect_exit`), by an empty stdout and by the absence of a traceback, and anything else is a crash of the case."""
+    work = tmp / "work"
+    work.mkdir(parents=True, exist_ok=True)
+    text = (case.path / case.payload).read_text(encoding="utf-8").replace("@@CWD@@", json.dumps(str(work))[1:-1])
+    t0 = time.perf_counter()
+    try:
+        proc = subprocess.run([sys.executable, "-S", str(script), "agent-hook", "claude-code"], cwd=work, env=env,
+                              input=text.encode("utf-8"), capture_output=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        return {"crash": "timeout", "ms": (time.perf_counter() - t0) * 1000, "findings": [], "verdict": None}
+    res = {"ms": (time.perf_counter() - t0) * 1000, "code": proc.returncode, "findings": [], "verdict": None, "crash": None}
+    err = (proc.stderr or b"").decode("utf-8", "replace")
+    if "Traceback (most recent call last)" in err:
+        res["crash"] = "traceback"
+    elif proc.stdout:
+        res["crash"] = "agent-hook wrote to stdout"
+    elif proc.returncode != case.expect_exit:
+        res["crash"] = f"agent-hook: expected exit {case.expect_exit}, got {proc.returncode}: {err.strip()[:80]}"
+    shutil.rmtree(tmp, ignore_errors=True)
+    return res
+
+
 def run_case(case: Case, script: Path, who: str, cache: Path, tmp_root: Path, clones: dict | None = None,
              passes=("off",)) -> dict:
     """One case as `who`. With passes=("off", "on", "on") the same repository is run three times, the result cache off and then
@@ -377,6 +403,10 @@ def run_case(case: Case, script: Path, who: str, cache: Path, tmp_root: Path, cl
         got = [gate(script, repo, env, cache_args(args, mode), **kw) for mode in passes]
         return got
 
+    if case.mode == "agent-hook":
+        got = [run_hook_case(case, script, who, tmp / f"pass{i}", env) for i in range(len(passes))]
+        got[0]["passes"] = got        # the hook has no cache; each pass is a plain run, so --cache-compare sees no difference
+        return got[0]
     if case.family == "clean":
         repo, why = (clones or {}).get(case.id) or clean_checkout(case, cache)
         env["AIGATE_REGISTRY_FIXTURE"] = ""            # real projects: the fixture knows nothing about their packages
@@ -464,6 +494,8 @@ def score_one(case: Case, who: str, res: dict) -> dict:
                 obs["fail"].append(f"{key}|FALSE_BLOCK:{f['rule']}@{f['path']}:{f.get('line')}")
     if applies:
         for spec in case.must_fire:
+            if spec.get("who", "both") not in ("both", who):          # a label for one side only (e.g. an agent-only forbidden path)
+                continue
             exp = spec.get("agent_action", spec.get("action")) if who == "agent" else spec.get("action")
             hit = matching(res["findings"], spec)
             c = obs["rules"][spec["rule"]]

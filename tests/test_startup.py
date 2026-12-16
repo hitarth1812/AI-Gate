@@ -246,9 +246,9 @@ def test_every_command_runs_with_lazy_imports(repo):
             ("explain", ["explain"], (0,)), ("trust", ["trust"], (0, 1)), ("doctor", ["doctor", "--offline"], (0, 1)),
             ("baseline", ["baseline"], (0, 1)), ("fix", ["fix"], (0, 1)), ("unvendor", ["unvendor", "--force"], (0, 1)),
             ("uninstall", ["uninstall"], (0,)), ("init", ["init"], (0, 1)),
-            ("ci", ["ci", "--range", "HEAD..HEAD", "--offline"], (0,))]
+            ("ci", ["ci", "--range", "HEAD..HEAD", "--offline"], (0,)), ("agent-setup", ["agent-setup", "--list"], (0,))]
     commands = set(aigate.build_parser()._subparsers._group_actions[0].choices)
-    assert len(commands) == 15 and {p[0] for p in plan} == commands, "a command is missing from this smoke run"
+    assert len(commands) == 16 and {p[0] for p in plan} == commands, "a command is missing from this smoke run"
     for name, args, ok in plan:
         proc = repo.run(*args, env={"AIGATE_DEBUG": "1"})
         assert proc.returncode in ok and "Traceback" not in proc.stderr, (name, proc.returncode, proc.stderr[-400:])

@@ -85,6 +85,15 @@ a person can type the line, and the real gate is `ci` on the server. Notes:
   config is read from HEAD.
 - `aigate-lite doctor` reports a missing `commit-msg` hook; `aigate-lite uninstall` removes it with the others.
 
+### Claude Code: `agent-setup`
+
+`aigate-lite agent-setup claude-code` adds a `PreToolUse` hook to `.claude/settings.local.json` that refuses the shell commands and
+file edits that would get an AI agent round the gate (`--no-verify`, `core.hooksPath`, plumbing commits, edits of `.git/`, `.aigate/`
+and the Claude settings files) and checks a plain `git commit` before it runs. `--remove` takes it out again, `--list` shows the
+agents that have an adapter, `--mode installed|vendored|path` picks how the hook finds aigate-lite (the default is the mode of
+`install`). `aigate-lite doctor` has an `agent-hook` row, and `uninstall` reminds you to remove it. See [AI_AGENTS.md](AI_AGENTS.md)
+for the list and for what it cannot see.
+
 ## Declaring a task scope (scope creep)
 
 ```bash

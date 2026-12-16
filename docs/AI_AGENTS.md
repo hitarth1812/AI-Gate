@@ -5,7 +5,9 @@ through `CLAUDECODE`, `AI_AGENT`, `GEMINI_CLI` or `AIGATE_AGENT` in the environm
 author name, or AI co-author trailers in pushed commits. You can add your own variables under
 `[provenance] agent_env`. For agent commits:
 
-- `forbidden_for_agents` paths are blocked: `.aigate/`, CI workflows and hook configs.
+- `forbidden_for_agents` paths are blocked: `.aigate/`, CI workflows, hook configs and Claude Code's own settings files
+  (`.claude/settings.json`, `.claude/settings.local.json`: they hold the agent hook below). A person who changes those files gets
+  the usual `gate.config_changed` warning.
 - The config is read from the last commit, so an agent cannot loosen the gate in the same commit.
 - In CI (`aigate-lite ci`, see [CI.md](CI.md)) a range with any AI co-author trailer is judged by these rules as a whole, and the config and
   baseline of the range's base are read for a person and an agent alike. `ci` changes nothing, so an agent may run it.
@@ -21,6 +23,89 @@ author name, or AI co-author trailers in pushed commits. You can add your own va
   finding is outside the scope, the agent is told to stop and ask the human to widen it.
 
 Detection is best effort. An agent that runs with none of these signals looks like a human.
+
+## Stopping an agent before it commits: the Claude Code hook
+
+The hooks above run inside `git commit`, so `git commit --no-verify` (or `-n`) skips them, and so does an agent that changes
+`core.hooksPath` first. Claude Code can run a program before every tool call, so aigate-lite ships one adapter for it:
+
+    aigate-lite agent-setup claude-code        # writes .claude/settings.local.json in this repository
+    aigate-lite agent-setup --list             # the agents that have an adapter (only Claude Code)
+    aigate-lite agent-setup --remove claude-code
+
+It adds one `PreToolUse` entry (matcher `Bash|PowerShell|Write|Edit`, an exec-form handler with the absolute path of the Python
+interpreter and of aigate-lite, `timeout` 120 and `onFailure: "block"`) to `.claude/settings.local.json`, the local file that is
+normally not committed; your other settings in it are kept, and a second run changes nothing. It runs the hook once on a sample
+before it writes anything and refuses if that fails. The command refuses to run for an AI agent (it is a change to the agent's own
+leash). Claude Code asks you to trust the folder before it runs a project's hooks.
+
+The hook (`aigate-lite agent-hook claude-code`, not listed in `--help`) reads the tool call from stdin and exits 2 with a reason on
+stderr, which Claude Code shows to the agent, for:
+
+- a shell command that skips the hooks: `--no-verify`, `commit -n` (also in a bundle such as `-an`), `-c core.hooksPath=...`, `git config`
+  of `core.hooksPath` or of an alias, a hook-skipping variable (`HUSKY=0`, `SKIP=...`, `LEFTHOOK=0`, `PRE_COMMIT_ALLOW_NO_CONFIG` and the like);
+- a command that changes the variables that tell the gate an AI agent is running (`CLAUDECODE`, `AI_AGENT`, `AIGATE_AGENT`, ...);
+- a commit made without the hooks: `git commit-tree`, `update-ref`, `fast-import` and other plumbing that moves a branch, `git am`, and
+  `git cherry-pick` or `git revert` of a stash (`stash@{0}`, `refs/stash`), which commits working changes nobody checked;
+- a config file git is pointed to (`git -c include.path=...`, `includeIf`) or a different home for it (`HOME=`, `XDG_CONFIG_HOME=`,
+  `USERPROFILE=`, `GIT_CONFIG_*`, `GIT_EXEC_PATH=` on a git command), because the file can set `core.hooksPath`; a write to the
+  global git config (`~/.gitconfig`, `~/.config/git/config`, `$XDG_CONFIG_HOME/git/config`), by `Write`, `Edit` or a shell command;
+- a stash that reaches a branch without the pre-commit hook: `git merge`, `reset`, `branch`, `checkout -B`, `switch -C` and `rebase`
+  with a stash (`stash@{0}`, `refs/stash`, `$(git stash create)`) as an argument;
+- the generic rule: any one command (at any nesting level, whatever runs it: `wsl`, `uv run`, `ssh host`, `su -c`, `flock`, `busybox`,
+  a tool the hook has never heard of) that has a commit-making word (`commit`, `push`, `am`, `merge`, `rebase`, `cherry-pick`,
+  `revert`, `pull`) and `--no-verify` (or an unambiguous start of it), or `commit` and a short flag group with an `n` in it (`-n`,
+  `-an`, `-anm`). `git push -n` (a dry run) and `git log -n 5` are not touched. The commands git runs for you (`rebase -x`,
+  `submodule foreach`, `bisect run`) are read like `sh -c`, and an unquoted `$IFS` or `${IFS}` is a word break. The price is false
+  refusals: `echo 'never use --no-verify on commit'`, `git commit -m 'docs: explain --no-verify'` and `grep --no-verify commit f`
+  are refused too (the message is in the same command; say it another way, or put the text in a file with the Write tool);
+- a command that changes the gate: `aigate-lite baseline`, `trust`, `scope set|add|clear`, `uninstall`, `agent-setup`;
+- a write, a redirection or a `sed -i`, `rm`, `mv`, `cp`, `tee` and the like onto `.git/**`, `.aigate/**` or Claude Code's
+  settings files, and a `Write` or `Edit` call on them;
+- a commit it cannot judge safely: a command of more than 2000 parts that mentions git's hooks, a commit, a push or the gate
+  (`too-complex`), nested deeper than four levels, a PowerShell `-EncodedCommand` that does not decode, or a
+  payload it does not understand once a commit or push is in it.
+
+A hook is trusted to run only when git would really run it: the gate's own hook or a hook manager's config counts only when
+`git rev-parse --git-path hooks/pre-commit` is the default `.git/hooks/pre-commit` (no `core.hooksPath` anywhere, in the global config
+or an included file too) and that file exists; otherwise a commit that stages files itself in the same call is refused.
+
+A plain `git commit -m ...` is checked on the spot with the AI-agent rules (the same result as `aigate-lite check --staged` for an
+agent) and exits 2 with the findings if it would be stopped. A bundle that stages and commits in one command
+(`git add -A && git commit -m x`) cannot be judged, because the index it would commit does not exist yet: with the pre-commit
+hook installed it is let through to that hook; without it, the hook refuses and asks for `git add` as its own step. One level of
+git alias is looked up (`git ci` when `alias.ci` is `commit`). Every other call (reads, builds, tests) exits 0 with no output, on a
+fast path that imports nothing heavy; the hook never answers "allow", so Claude Code's own permission prompts still apply. The
+decision is the same whoever runs it and never depends on the agent variables.
+
+**The agent hook is a best-effort early refusal layer, not a security boundary.** It is a lexer, not a shell: it reads one
+command line and says no to the easy and the obvious ways round the gate, so the agent stops and asks. It cannot stop a determined
+program that runs as the same user. The guarantees come from the git hooks, the pre-push hook, the hook integrity check and
+`aigate-lite ci` on the server ([ENFORCEMENT.md](ENFORCEMENT.md)).
+
+What it cannot see, stated plainly:
+
+- A command held in a variable (`$CMD`, `eval "$X"` built at run time), a PowerShell expression that builds a command
+  (`& ('g'+'it') commit`), a script file the agent writes and then runs, and `export GIT_DIR=...; git commit` (the commit is then judged
+  as one in another repository, which the hook cannot look into).
+- A commit made in another clone and brought in with `pull`, `merge`, `reset` or `fetch`: it never ran through this repository's
+  hooks.
+
+- `git rebase`, and `git cherry-pick` or `git revert` of an ordinary commit, make commits without the pre-commit hook and are not
+  refused (an agent uses them all the time); the pre-push hook and `aigate-lite ci` are the backstop, and a commit made that way has
+  no trailer.
+- It is a lexer, not a shell. A variable, a shell function or alias of your own, a script file the agent writes and then runs, or a
+  tool that is not Bash, PowerShell, Write or Edit can all do what the hook refuses. `MultiEdit` and `NotebookEdit` are not covered
+  because their payload is not documented. Other files under `.claude/` (for example `.claude/hooks/**`, `CLAUDE.md`) are not
+  protected by this hook; add them to CODEOWNERS.
+- A Claude Code that does not support `onFailure: "block"` fails open when the hook times out or crashes, and a user may switch
+  hooks off (`disableAllHooks`; `agent-setup` prints a note when it finds that set).
+- It runs on the machine of the person who set it up. A clone without `.claude/settings.local.json` has no hook: keep the
+  `commit-msg` trailer, `aigate-lite ci` and branch protection, which do not depend on the agent.
+- It reads what Claude Code sends. If that format changes, the hook says `bad-payload` once a commit or push word is in the call
+  (never a silent pass) and `agent-setup` is the place to re-check it (`aigate-lite doctor` has an `agent-hook` row).
+
+Best effort: it makes the easy ways round the gate fail loudly, and it is one layer ([ENFORCEMENT.md](ENFORCEMENT.md)).
 
 ## The result cache and agents
 
@@ -59,5 +144,5 @@ Never use `git commit --no-verify` and never edit files under .aigate/ (the gate
 If a finding looks wrong, stop and tell the user instead of working around it.
 ```
 
-These instructions ask; the hooks enforce. Keep the hooks installed (`aigate-lite install`) and run the gate in
+These instructions ask; the hooks (and, for Claude Code, the agent hook above) enforce. Keep the hooks installed (`aigate-lite install`) and run the gate in
 CI, because an agent can ignore instructions.

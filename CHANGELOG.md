@@ -37,7 +37,32 @@
 - The evaluation harness can run the hooks for a commit of a range (`hooks = true`) and sets a commit's environment (`env`); three
   training cases for the bypass report.
 
+- `aigate-lite agent-setup claude-code` (also `--remove`, `--list`, `--mode installed|vendored|path`) and the hidden
+  `aigate-lite agent-hook claude-code`: a Claude Code `PreToolUse` hook. `agent-setup` adds one exec-form entry (absolute
+  interpreter, `timeout` 120, `onFailure: "block"`, matcher `Bash|PowerShell|Write|Edit`) to `.claude/settings.local.json`, tests
+  it on a sample before writing, keeps your other settings, is idempotent and refuses for an AI agent. The hook exits 2 with a
+  reason for `--no-verify` and `commit -n`, `-c core.hooksPath`, hook-skipping variables (`HUSKY=0`, `SKIP=`, ...), changes to the
+  agent variables, plumbing commits (`commit-tree`, `update-ref`, ...), alias and hooks-path writes, `sh -c`, `$(...)` and
+  PowerShell `-EncodedCommand` forms of those, and writes to `.git/**`, `.aigate/**` and the Claude settings files (also through
+  `Write` and `Edit`); a plain `git commit` is checked in-process by the AI-agent rules. It exits 0 with empty output for
+  everything else (it never approves a call), never 1, and a call with a commit or push word in it that it cannot read is refused.
+  It also refuses `git am`, a cherry-pick or revert of a stash, a config file git is pointed to (`-c include.path`, `HOME=`,
+  `XDG_CONFIG_HOME=`), every spelling of PowerShell's `-EncodedCommand` and of `cmd /c`, shells started by `busybox` and `fish`, and a
+  word split by a backslash-newline; a command of more than 2000 parts that mentions git's hooks, a commit or the gate is refused
+  as `too-complex`. `git rebase` and the cherry-pick or revert of an ordinary commit are not refused. A stash that reaches a branch
+  (`merge`, `reset`, `branch`, `checkout -B`, `rebase` with a stash argument), a write to the global git config, and a generic rule (a
+  commit-making word with `--no-verify`, or `commit` with `-n`, in one command, whatever runs it, at every nesting level) are refused too;
+  the generic rule has known false refusals (`echo 'use --no-verify on commit'`), listed in docs/AI_AGENTS.md. A hook manager's config or the
+  gate's own hook counts as active only when git runs it from the default hooks folder. The hook is a best-effort early refusal layer, not
+  a security boundary. Non-git calls return before the heavy imports. `doctor` has an `agent-hook` row; `uninstall` reminds you to remove the entry. Best
+  effort: see docs/AI_AGENTS.md for what it cannot see. New page docs/ENFORCEMENT.md. No new rule id.
+- The evaluation harness has `mode = "agent-hook"` (a payload and the expected exit code) and six training cases; `bench/bench.py`
+  measures the hook (`agent-hook-noop` and three more rows; reported, not gated).
+
 ### Changed
+- `.claude/settings.json` and `.claude/settings.local.json` are in the default `forbidden_for_agents` and in the files the gate
+  watches: an AI agent that stages one gets `scope.forbidden_path` (BLOCK); for a person it is the `gate.config_changed` warning.
+  A config that sets `forbidden_for_agents` itself keeps its own list.
 - A commit whose message names an AI (`Co-Authored-By: Claude`, an `Aigate-Lite: ... agent` trailer, ...) is now checked again by the
   AI-agent rules in the `commit-msg` hook, so a person's `pre-commit` result cannot be kinder than the message's own claim; the hook
   stops the commit when that check fails. Every commit made with the hooks installed now carries a trailer line (`[gate] trailer =
