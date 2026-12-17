@@ -12,7 +12,7 @@ import zipfile
 import pytest
 
 from conftest import SCRIPT, GitRepo, aigate, find
-from test_hooks import SH, fake_bin, needs_sh
+from test_hooks import SH, fake_bin, needs_sh, rerecord
 from test_python_discovery import calls, logged, staged_clean
 
 REAL_PY = sys.executable.replace("\\", "/").replace("'", "'\\''")
@@ -164,6 +164,7 @@ def install_installed(repo, pinned=None):
             i = next(n for n, line in enumerate(lines) if line.startswith("PINNED="))
             lines[i] = "PINNED='" + pinned + "'"
             hook.write_bytes("\n".join(lines).encode())
+        rerecord(repo)                          # the hooks were edited on purpose: record them again, as a person's `setup` would
     return proc
 
 

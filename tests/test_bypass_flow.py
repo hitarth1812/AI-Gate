@@ -461,6 +461,8 @@ def test_a_baseline_cannot_hide_a_bypass_finding():
 def test_a_missing_hook_and_a_bypass_flag_all_show_up_in_ci(hooked, tmp_path):
     topic(hooked)
     (hooked.path / ".git" / "hooks" / "commit-msg").unlink()                       # hook removed
+    (hooked.path / ".git" / "aigate" / "installed").unlink()                       # and its record: alone, the pre-commit hook would
+                                                                                   # report the missing hook and stop this commit
     assert commit(hooked, "no hook", files={"a.py": CLEAN}).returncode == 0
     gone = sha12(hooked)
     empty = tmp_path / "empty-hooks"

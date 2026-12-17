@@ -697,6 +697,14 @@ def markdown(res, base, cmd) -> str:
 # ---------------------------------------------------------------------------- interleaved comparison
 
 AGAINST_MEASURES = ("python_noop", "startup", "startup-direct", *SCENARIOS)
+# Hook integrity, measured on the A change in a repository whose hooks and signed record were written by `install --vendor`, with the
+# vendored gate and its approval passed to the loader (--aigate-pin) the way the hook does: warm (the person's seen-file exists),
+# cold (the seen-file is removed before every run, so the script is hashed), and as an AI agent (always hashed, `-I`, no bytecode
+# cache). The old build runs the same repository without the pin (it knows nothing of either). `A-integrity` is gated on the paired
+# difference: the new build's median may be at most INTEGRITY_BUDGET_MS above the old build's median on that same repository, the
+# runs interleaved (not above row A, which is another repository), and its git calls and blobs may not rise; the other two are recorded.
+INTEGRITY_ROWS = ("A-integrity", "A-integrity-cold", "A-integrity-agent")
+INTEGRITY_BUDGET_MS = 5
 STARTUP_BUDGET_PCT = 30            # with --budget, the hook start-up row also fails when its median alone is this much slower
 
 
@@ -717,9 +725,15 @@ def drop_worktree(tmp):
     subprocess.run(["git", "-C", ROOT, "worktree", "prune"], capture_output=True, text=True)
 
 
-def hook_style(script):
-    """The loader this script's hooks start it with on this OS, or None (they then run the script directly)."""
+VENDORED_PART_RE = re.compile(r"(?ms)^[ ]*#V\{\n.*?^[ ]*#V\}\n")      # the parts of the loader only a vendored hook uses (marked #V{ ... #V})
+
+
+def hook_style(script, vendored=False):
+    """The loader this script's hooks start it with on this OS, or None (they then run the script directly). A hook that is not
+    vendored has no approvals to check, so its loader is the one without the marked parts."""
     loader = hook_loader(script)
+    if loader and not vendored:
+        loader = VENDORED_PART_RE.sub("", loader)
     return loader if loader and (os.name != "nt" or "NT = os.name" in loader) else None
 
 
@@ -763,6 +777,73 @@ def _measure_against(old, new, pairs, py, repos, env, out) -> dict:
                 prof = run_once(cmds[side], cwd, {**env, "AIGATE_PROFILE": "1"})[1]
                 row[side]["counters"] = profile_counters(prof.stderr)
         out[name] = row
+    out.update(_measure_integrity(old, new, pairs, py, env))
+    return out
+
+
+def integrity_fixture(py, new, env):
+    """(temporary folder, repository, vendored script, "sha256:version" pin). The A change is staged in a small repository whose
+    hooks, vendored copy of the gate and signed record `install --vendor` of the new build wrote, with the cache folder of `env`
+    (where the signing key is made). Empty strings when the build has no integrity record."""
+    import hashlib
+    import tempfile
+    tmp = tempfile.mkdtemp(prefix="aigate-bench-integrity-")
+    repo = os.path.join(tmp, "repo")
+    init_small(repo)
+    stage_change(repo, "A")
+    proc = subprocess.run([py, new, "install", "--vendor"], cwd=repo, env=env, capture_output=True, text=True)
+    vendored = os.path.join(repo, ".aigate", "aigate_lite.py")
+    if proc.returncode or not os.path.exists(os.path.join(repo, ".git", "aigate", "installed")):
+        return tmp, repo, "", ""
+    with open(vendored, "rb") as fh:
+        data = fh.read()
+    version = re.search(rb'^__version__ = "([^"]+)"', data, re.M).group(1).decode()
+    return tmp, repo, vendored, hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest() + ":" + version
+
+
+def _measure_integrity(old, new, pairs, py, env) -> dict:
+    """The INTEGRITY_ROWS (interleaved like the others); {} for a build without a record (nothing to measure)."""
+    tmp, repo, vendored, pin = integrity_fixture(py, new, env)
+    out = {}
+    try:
+        if not pin:
+            return out
+        old_loader, new_loader = hook_style(old), hook_style(new, vendored=True)
+        args = scenario_args("A")
+
+        def old_cmd(flag):
+            return [py, flag, "-c", old_loader, old, *args] if old_loader else [py, old, *args]
+
+        def new_cmd(flag):
+            return [py, flag, "-c", new_loader, vendored, "--aigate-pin", pin, "--aigate-record", record, *args]
+        record = os.path.join(repo, ".git", "aigate", "installed")
+        pycache = os.path.join(env["AIGATE_CACHE_DIR"], "pycache")
+
+        def forget():                                          # a person's first run: no seen-file yet
+            if os.path.isdir(pycache):
+                for name in os.listdir(pycache):
+                    if name.endswith(".seen"):
+                        os.remove(os.path.join(pycache, name))
+        agent = {**env, "CLAUDECODE": "1"}
+        for name, flag, side_env, before in (("A-integrity", "-P", env, None), ("A-integrity-cold", "-P", env, forget),
+                                              ("A-integrity-agent", "-I", agent, None)):
+            cmds = {"old": old_cmd("-P"), "new": new_cmd(flag)}
+            for side, c in cmds.items():
+                run_once(c, repo, side_env)                    # warm the OS cache, the bytecode and the seen-file
+            samples = {"old": [], "new": []}
+            for i in range(pairs):
+                for side in (("old", "new") if i % 2 == 0 else ("new", "old")):
+                    if before is not None and side == "new":
+                        before()
+                    samples[side].append(run_once(cmds[side], repo, side_env)[0])
+            row = {side: summarize(samples[side]) for side in samples}
+            if name == "A-integrity":
+                for side in cmds:
+                    prof = run_once(cmds[side], repo, {**side_env, "AIGATE_PROFILE": "1"})[1]
+                    row[side]["counters"] = profile_counters(prof.stderr)
+            out[name] = row
+    finally:
+        remove_tree(tmp)
     return out
 
 
@@ -776,6 +857,13 @@ def against_gates(res, budget=None) -> list:
         med, p95 = n["median_ms"] / o["median_ms"] - 1, n["p95_ms"] / o["p95_ms"] - 1
         if name in ("startup-direct", "python_noop"):
             continue                                   # informational: not how hooks start the gate / the interpreter alone
+        if name in INTEGRITY_ROWS:                     # the paired difference on one repository (ms), never by percent
+            if name == "A-integrity" and n["median_ms"] > o["median_ms"] + INTEGRITY_BUDGET_MS:
+                fails.append(f"A-integrity: median {n['median_ms']} ms is more than {INTEGRITY_BUDGET_MS} ms above the old build's "
+                             f"{o['median_ms']} ms on the same repository (the runs interleaved)")
+            if name == "A-integrity":
+                fails += _counter_failures(name, o, n)
+            continue
         if name == "startup" and budget is not None and med > STARTUP_BUDGET_PCT / 100:
             fails.append(f"{name}: median {med * 100:+.1f}% (start-up budget +{STARTUP_BUDGET_PCT}% against the same run's base)")
             continue
@@ -790,12 +878,18 @@ def against_gates(res, budget=None) -> list:
         elif name in SCENARIOS:
             if med > 0.15 or p95 > 0.15:
                 fails.append(f"{name}: median {med * 100:+.1f}% / p95 {p95 * 100:+.1f}% (limit +15% for both)")
-        for counter in ("git_calls", "blobs_read"):
-            a, b = (o.get("counters") or {}).get(counter), (n.get("counters") or {}).get(counter)
-            if name == "E" and counter == "blobs_read":
-                continue               # E has a baseline file that older builds ignore: not like-for-like
-            if a is not None and b is not None and b > a:
-                fails.append(f"{name}: {counter} rose from {a} to {b} (hard gate)")
+        fails += _counter_failures(name, o, n)
+    return fails
+
+
+def _counter_failures(name, o, n) -> list:
+    fails = []
+    for counter in ("git_calls", "blobs_read"):
+        a, b = (o.get("counters") or {}).get(counter), (n.get("counters") or {}).get(counter)
+        if name == "E" and counter == "blobs_read":
+            continue                   # E has a baseline file that older builds ignore: not like-for-like
+        if a is not None and b is not None and b > a:
+            fails.append(f"{name}: {counter} rose from {a} to {b} (hard gate)")
     return fails
 
 
@@ -839,8 +933,11 @@ def markdown_against(ref, attempts, cmd, section=None) -> str:
            "C = 300-file change; D = the A change in a 50,000-file repo; E = A with a 1,000-entry baseline present. "
            "Rows run the way an installed hook starts the gate (through the bytecode loader when the build has one for this OS); "
            "`startup-direct` is `python aigate_lite.py --version` as typed by a person and is not gated. "
-           "E blob counts are not gated: only E has a baseline file, which older builds do not read.", "",
-           "Gates: startup and A median <= +5%; B-E median and p95 <= +15%; git calls and blobs read never rise."
+           "E blob counts are not gated: only E has a baseline file, which older builds do not read. "
+           "`A-integrity` is A with the hook-integrity record, the three hooks and the vendored-gate approval in place "
+           "(warm); `A-integrity-cold` has no seen-file yet and `A-integrity-agent` runs as an AI agent (hashes the gate every time); "
+           "the last two are recorded, not gated.", "",
+           "Gates: startup and A median <= +5%; B-E median and p95 <= +15%; git calls and blobs read never rise; A-integrity median <= the old build's median on the same repository + 5 ms (paired)."
            ' With `--budget N` (CI uses 20) a row fails only when both its median and its p95 are more than N% slower, and the start-up row also fails when its median alone is more than 30% slower.']
     return "\n".join(out + _against_attempts(ref, attempts, "##")).rstrip() + "\n"
 

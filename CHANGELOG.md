@@ -58,6 +58,26 @@
   effort: see docs/AI_AGENTS.md for what it cannot see. New page docs/ENFORCEMENT.md. No new rule id.
 - The evaluation harness has `mode = "agent-hook"` (a payload and the expected exit code) and six training cases; `bench/bench.py`
   measures the hook (`agent-hook-noop` and three more rows; reported, not gated).
+- Hook integrity. `setup`, `install`, `unvendor` and the new `aigate-lite trust --gate` record the hooks they wrote in a signed text file,
+  `<git common dir>/aigate/installed` (outside the work tree; HMAC-SHA256 under the result cache's key; no JSON on the hook path). Every
+  `check --staged` and `check --push` compares every recorded hook, its own included, before `AIGATE_SKIP` or an empty change can end the
+  run: a hook that is gone is `gate.hook_missing`, one that was edited or lost its executable bit is `gate.hook_modified` (two new
+  rules, 79 -> 81: a FIX for a person, a BLOCK for an AI agent; `[rules]` cannot change them, `[[allow]]` is ignored for an agent, no
+  baseline accepts them). An AI agent is blocked (`(hook record)`) when the record is gone while any hook of ours exists (hooks from
+  0.8 included: a person runs `setup` once), when its signature does not verify or its key is missing, when it names another hooks
+  folder or lacks a hook that exists; a person gets a note for a signature that cannot be checked, and a FIX for a record that
+  does not describe the hooks there. A hook that the hook runner reports as running from another folder (`core.hooksPath`,
+  `GIT_CONFIG_COUNT`) is `(hooks dir)`: FIX for a person, BLOCK for an agent. Hooks managed by husky, lefthook or the
+  pre-commit framework are not checked. `doctor` has a `hooks.integrity` row (it creates nothing). `ci`, `--range` and `--all` never
+  read the record. The check runs inside the hook's own Python process; the signature is checked with the built-in SHA-256 module
+  (no `hashlib` or `hmac` import). See docs/ENFORCEMENT.md.
+- `aigate-lite trust --gate`: a person approves the vendored `.aigate/aigate_lite.py` as it is. The vendored hooks list the approved
+  digests (the last 8) and pass them, with the path of the signed record, to the loader, which hashes the script it is about to run and,
+  for an AI agent, starts it only when the signed record also lists those bytes (a person's loader on native Linux skips the hash when
+  size, mtime, inode and ctime match the last approved run and a stat file signed with the cache key says so; Windows, macOS and WSL
+  hash every time, 3.5 ms for the 864,761-byte gate, because a program there can set a ctime back; an AI agent's never skips). A script that is not listed does not run: the
+  commit or push stops with `the vendored gate ... changed since it was approved` and the review-then-`trust --gate` fix (a
+  person's `AIGATE_SKIP=1` skips it without running it). Bench rows `A-integrity`, `A-integrity-cold`, `A-integrity-agent`.
 
 ### Changed
 - `.claude/settings.json` and `.claude/settings.local.json` are in the default `forbidden_for_agents` and in the files the gate
@@ -67,6 +87,18 @@
   AI-agent rules in the `commit-msg` hook, so a person's `pre-commit` result cannot be kinder than the message's own claim; the hook
   stops the commit when that check fails. Every commit made with the hooks installed now carries a trailer line (`[gate] trailer =
   false` turns it off).
+- `aigate-lite setup`, `install`, `unvendor` and `trust` (also `trust --gate`) refuse to run for an AI agent (exit 1, nothing written):
+  recording the gate's hooks and approving commands or the gate are a person's decisions. `trust` used to look only at the built-in
+  agent variables; it now honours `[provenance] agent_env` too, like `baseline` and `scope`.
+- The vendored and path hooks start Python with `-I` for an AI agent (PYTHONPATH and the user site are ignored, as the installed hook
+  already did) and `-P` for a person; an agent that only `[provenance] agent_env` declares is known to the hook as it was when
+  `setup` wrote it (no process is started for it). The hooks no longer start `tr` for a person (it ran only to read `AIGATE_PROVENANCE`; now it runs
+  when that variable is set).
+- After a `git pull` brings a different `.aigate/aigate_lite.py`, commits and pushes in a repository with vendored hooks stop until a
+  person approves it with `aigate-lite trust --gate` (a repository whose hooks came from 0.8 keeps running the copy as before until
+  `aigate-lite setup` is run again).
+- A hook you edited by hand after `setup` is now reported as `gate.hook_modified` until `setup` records it again (a hook you want to
+  keep changed belongs in `<hook>.local`, which the hook runs first and which `doctor` notes when it appears later).
 - `examples/github-actions.yml` uses the action pins of this repository's own workflows (checkout v7.0.1, setup-python v7.1.0).
 
 ## 0.8.0 — 2026-12-11: faster start-up, an opt-in audit cache, files not fully scanned are counted and listed

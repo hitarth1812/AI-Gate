@@ -56,6 +56,22 @@ the PATH, so teammates only need to run `python3 .aigate/aigate_lite.py install 
 (Windows: `py .aigate/aigate_lite.py install --vendor`).
 Without `--vendor`, the hooks point at the script's current location.
 
+**Hook integrity and the vendored gate.** `setup` and `install` also record the hooks (and, vendored, approve the copy of the gate
+they wrote) in a signed file in the git directory, and every commit and push checks that the hooks are still there and unchanged
+(`gate.hook_missing`, `gate.hook_modified`; `aigate-lite doctor` shows the `hooks.integrity` row). After `git pull` brings a
+different `.aigate/aigate_lite.py` (a teammate upgraded it), commits and pushes stop with
+`the vendored gate .aigate/aigate_lite.py changed since it was approved` until a person has read the change and runs:
+
+```bash
+git diff HEAD@{1} -- .aigate/aigate_lite.py     # or whatever you review it with
+aigate-lite trust --gate                        # or: python3 .aigate/aigate_lite.py trust --gate (Windows: py ...)
+```
+
+`trust --gate` adds the digest of the copy in `.aigate/` to the approval line of the vendored hooks (the last 8 are kept) and signs
+the record again; it refuses when the hooks no longer match their record (run `aigate-lite setup` then). `setup --vendor` over an
+older vendored copy approves the copy it wrote; a copy newer than the running tool is kept and is not approved. AI agents cannot run
+`setup`, `install`, `unvendor` or `trust`. `AIGATE_SKIP=1` (a person) skips an unapproved gate without running it.
+
 **Existing hooks.** If you already use husky or the pre-commit framework, `install` prints the line or
 YAML snippet to add instead. `--force` installs anyway; your old hook is kept as `<hook>.local` and
 still runs first.

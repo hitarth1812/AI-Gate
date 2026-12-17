@@ -132,3 +132,20 @@ def test_a_person_can_still_uninstall(repo):
 def test_an_agent_that_uninstalls_nothing_is_still_refused(repo):
     proc = repo.run("uninstall", env=AGENT)            # no hooks installed: the refusal does not depend on what would change
     assert proc.returncode == 1 and "AI agent" in proc.stderr
+
+
+# ------------------------------------------------------------------------------------- recording the gate and approving it
+
+def test_an_agent_cannot_install_set_up_unvendor_or_approve_the_gate_and_nothing_is_written(repo):
+    for args in (("setup",), ("install",), ("install", "--vendor"), ("unvendor", "--force"), ("trust", "--gate"), ("trust",)):
+        proc = repo.run(*args, env=AGENT)
+        assert proc.returncode == 1 and "AI agent" in proc.stderr and "CLAUDECODE" in proc.stderr, (args, proc.stderr)
+    assert not (repo.path / ".git" / "hooks" / "pre-commit").exists() and not (repo.path / ".git" / "aigate" / "installed").exists()
+    assert not (repo.path / ".aigate").exists()
+
+
+def test_trust_honours_the_agent_marker_of_the_config(repo):
+    repo.write(".aigate/lite.toml", '[provenance]\nagent_env = ["MY_BOT"]\n')
+    proc = repo.run("trust", env={"MY_BOT": "1"})
+    assert proc.returncode == 1 and "MY_BOT" in proc.stderr
+    assert not (repo.path / ".git" / "aigate" / "trusted").exists()

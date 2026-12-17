@@ -18,7 +18,7 @@ from conftest import ROOT, SCRIPT, aigate
 from test_bench_budget import bench, res, row
 from test_bytecode_cache import (EVIL, LOADER, VERSION, VERSION_LINE, clean_version, copy_script, direct, env_for, forge,
                                  needs_sh, normal, pycs, posix_only, not_root, windows_only, via_loader)
-from test_hooks import REAL, fake_bin, install_vendored, run_hook
+from test_hooks import REAL, fake_bin, install_vendored, rerecord, run_hook
 from test_installed_mode import in_venv, run_installed, venv  # (venv is a fixture)
 from test_python_discovery import staged_clean
 
@@ -100,6 +100,7 @@ def test_guard_the_vendored_and_path_hooks_reuse_bytecode_on_the_second_run(repo
             hook = repo.path / ".git" / "hooks" / kind
             hook.write_text(re.sub(r"(?m)^PY='.*'$", "PY='/nonexistent/python'", hook.read_text(encoding="utf-8")),
                             encoding="utf-8", newline="\n")
+        rerecord(repo)                                               # edited on purpose: record the hooks again
     repo.write("ok.py", "def add(a, b):\n    return a + b\n")
     repo.add()
     bin_dir = fake_bin(tmp_path, {"python3": REAL})

@@ -473,7 +473,7 @@ def test_the_rule_is_in_the_table_with_the_levels_of_the_spec():
     rule = aigate.RULES["gate.not_scanned"]
     assert (rule.action, rule.severity) == ("fix", "medium")                        # the agent's level; a person's change gets warn
     assert aigate.RULE_CACHE_CLASS["gate.not_scanned"] == "file-uncached"
-    assert len(aigate.RULES) == 79
+    assert len(aigate.RULES) == 81
 
 
 def test_contract_and_docs_name_the_key_the_rule_and_the_limits():
