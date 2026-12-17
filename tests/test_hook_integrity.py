@@ -573,7 +573,7 @@ def test_a_persons_hook_spawns_no_tr_and_an_agents_declared_by_provenance_does(r
     bin_dir.mkdir()
     log = tmp_path / "tr.log"
     real = shutil.which("tr")
-    (bin_dir / "tr").write_bytes(f'#!/bin/sh\necho spawned >> "{log.as_posix()}"\nexec "{real.replace(chr(92), '/')}" "$@"\n'.encode())
+    (bin_dir / "tr").write_bytes(f'#!/bin/sh\necho spawned >> "{log.as_posix()}"\nexec "{real.replace(chr(92), "/")}" "$@"\n'.encode())
     (bin_dir / "tr").chmod(0o755)
     stage_one(repo)
     keep = [os.path.dirname(shutil.which("git")), os.path.dirname(SH)]
