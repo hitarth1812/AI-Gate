@@ -566,6 +566,7 @@ def test_an_agents_vendored_hook_runs_python_isolated_and_a_persons_does_not(rep
         assert "PYOPT=-P" in text and "PYOPT=-I" in text and '$PYOPT -c "$LOADER"' in text
 
 
+@posix_only          # the tr shim must be found first on PATH; the Windows runner's MSYS shell did not run it, so there the test proves nothing
 @needs_sh
 def test_a_persons_hook_spawns_no_tr_and_an_agents_declared_by_provenance_does(repo, tmp_path):
     install_in(repo, "vendored")

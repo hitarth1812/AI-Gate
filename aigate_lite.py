@@ -12684,7 +12684,9 @@ HOOK_AGENT_TEST = ('[ -n "' + "".join("$" + v for v in BUILTIN_AGENT_ENV) + '" ]
 
 # The folder the running hook is in, told to the gate: it compares it with the hooks folder of the record (core.hooksPath, or
 # GIT_CONFIG_COUNT, can make git run a copy of the hooks from somewhere else).
-HOOK_DIR_LINES = ['HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"', 'export AIGATE_HOOK_DIR="$HOOK_DIR"']
+HOOK_DIR_LINES = ['HOOK_DIR="$(dirname "$0" 2>/dev/null)"',      # dirname understands the backslashes of a Windows path; a PATH without it falls back to built-ins
+                  '[ -n "$HOOK_DIR" ] || case $0 in */*) HOOK_DIR=${0%/*} ;; *) HOOK_DIR=. ;; esac',
+                  'HOOK_DIR="$(CDPATH= cd "${HOOK_DIR:-/}" && pwd)"', 'export AIGATE_HOOK_DIR="$HOOK_DIR"']
 AGENT_VAR_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 
 

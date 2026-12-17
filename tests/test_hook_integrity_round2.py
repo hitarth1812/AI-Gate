@@ -10,14 +10,16 @@ import hmac
 import importlib.util
 import os
 import re
+import shutil
 import stat
+import subprocess
 import sys
 
 import pytest
 
 from conftest import aigate
 from test_bytecode_cache import posix_only
-from test_hooks import needs_sh
+from test_hooks import SH, needs_sh
 from test_hook_integrity import (as_agent, append, cache_dir, doctor_row, gate_line, hooks_dir, install_in, integrity,
                                  record_path, run_json, staged, stage_one, vendored_commit)
 from trailer_helpers import env as person_env
@@ -433,3 +435,22 @@ def test_an_agents_block_for_a_missing_record_says_no_record_was_found_not_that_
 
 def json_hint(finding):
     return finding.get("hint") or finding.get("fix") or finding.get("next") or str(finding)
+
+
+@posix_only
+@needs_sh
+def test_a_hook_run_without_a_working_dirname_still_knows_its_own_folder(repo, tmp_path):
+    """macOS CI ran the hooks with a PATH that holds no dirname: the hook then took the working directory for its own folder and a
+    person's clean commit was stopped as 'git ran the hooks from another folder'. The folder is found with shell built-ins only."""
+    for mode in ("path", "vendored"):
+        install_in(repo, mode)
+        bin_dir = tmp_path / f"bin-{mode}"
+        bin_dir.mkdir()
+        (bin_dir / "dirname").write_bytes(b"#!/bin/sh\nexit 127\n")                      # what a PATH without dirname looks like
+        (bin_dir / "dirname").chmod(0o755)
+        stage_one(repo, f"{mode}.py")
+        keep = [os.path.dirname(shutil.which("git")), os.path.dirname(SH)]
+        env = {**repo.env, **person_env(repo), "PATH": os.pathsep.join([str(bin_dir), *keep])}
+        proc = subprocess.run([SH, str(hooks_dir(repo) / "pre-commit")], cwd=repo.path, env=env, text=True, capture_output=True)
+        assert proc.returncode == 0 and "gate.hook_modified" not in proc.stdout + proc.stderr, proc.stdout + proc.stderr
+        repo.git("reset", "-q")
