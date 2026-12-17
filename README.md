@@ -36,7 +36,7 @@ aigate-lite review               # read the staged change like a careful reviewe
 
 The full table (each kind of mistake, its rules and their default actions), what each language gets, and the size and
 copy-paste rules that are off for people by default are in [docs/CHECKS.md](https://github.com/hitarth1812/AI-Gate/blob/main/docs/CHECKS.md).
-`aigate-lite explain` lists all 79 rules. `aigate-lite explain <rule>` shows how to change or allow one.
+`aigate-lite explain` lists all 81 rules. `aigate-lite explain <rule>` shows how to change or allow one.
 
 When an AI agent commits, the gate is stricter ([docs/AI_AGENTS.md](https://github.com/hitarth1812/AI-Gate/blob/main/docs/AI_AGENTS.md)). For Claude Code, `aigate-lite agent-setup claude-code` also refuses `--no-verify`, `core.hooksPath` and the like before the command runs (best effort; the same page says what it cannot see).
 `aigate-lite review` also reads the rest of the repository for invented APIs, broken callers and claims the diff does not
@@ -179,7 +179,18 @@ for anything wrong. Errors from other commands also end in a `fix:` line.
   next commit: `[[commands]]` stay off until a person runs `aigate-lite trust`, and AI agents can't approve. How
   approval works: [docs/CONFIGURATION.md](https://github.com/hitarth1812/AI-Gate/blob/main/docs/CONFIGURATION.md#commands-need-your-approval).
 - **A vendored gate is code from the repo too.** With `install --vendor` the hook runs
-  `.aigate/aigate_lite.py` as committed; review changes to that file like any other code you execute.
+  `.aigate/aigate_lite.py`, but only the bytes a person approved: `setup`, `install` and `aigate-lite trust --gate` record the
+  approval, and a pulled or edited copy stops every commit and push with the review-and-approve message until a person runs
+  `trust --gate` (an AI agent cannot). Review that file like any other code you execute; the approval is the stop, not the review.
+- **Deleting or editing the hooks is noticed locally, not prevented.** `setup` and `install` record the hooks in a signed file
+  inside the git directory, and every commit and push checks all of them: a hook that is gone or edited (or lost its executable bit)
+  is `gate.hook_missing` / `gate.hook_modified`, a FIX for a person and a BLOCK for an AI agent, and `aigate-lite doctor` reports
+  it. What is guaranteed is detection when a hook, the record or the key is changed by something that cannot also compute the
+  HMAC; an AI agent whose record does not verify is blocked. Anything that can read `results.key` (your account, a program running
+  as you, an agent that points `AIGATE_CACHE_DIR` at a folder with a key of its own) can write a record that matches modified
+  hooks, and removing every aigate hook leaves nothing local: then only the server-side check (`aigate-lite ci` and a required
+  status check, which report every commit without a trailer) and `pre-push` hooks that were not removed see it. Hooks managed by
+  husky, lefthook or the pre-commit framework are not checked. See [docs/ENFORCEMENT.md](https://github.com/hitarth1812/AI-Gate/blob/main/docs/ENFORCEMENT.md).
 - **Resource limits are never silent.** The per-file time limit is off by default, in the commit and push
   hooks too. `[gate] file_time_limit = 20` turns it on (a number of seconds, fractions are fine, `0` is off; an AI agent cannot
   change it: its config is read from HEAD). With a limit on, the rules of a timed-out stage are not reported for that file; the

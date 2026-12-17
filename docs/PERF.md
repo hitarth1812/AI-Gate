@@ -6,9 +6,9 @@ Measured 2026-12-07T18:04:03 on Windows-11-10.0.26300-SP0, Python 3.12.10, `--of
 
     python bench/bench.py --against origin/main --pairs 40 --budget 20 --markdown docs/PERF.md --json against.json
 
-Each row alternates runs of `origin/main` (checked out into a temporary worktree) and the working tree, so slow drift on the machine hits both sides equally. Scenarios: A = 1 file / 20 lines; B = 20 files / 400 lines (Python + JS); C = 300-file change; D = the A change in a 50,000-file repo; E = A with a 1,000-entry baseline present. Rows run the way an installed hook starts the gate (through the bytecode loader when the build has one for this OS); `startup-direct` is `python aigate_lite.py --version` as typed by a person and is not gated. E blob counts are not gated: only E has a baseline file, which older builds do not read.
+Each row alternates runs of `origin/main` (checked out into a temporary worktree) and the working tree, so slow drift on the machine hits both sides equally. Scenarios: A = 1 file / 20 lines; B = 20 files / 400 lines (Python + JS); C = 300-file change; D = the A change in a 50,000-file repo; E = A with a 1,000-entry baseline present. Rows run the way an installed hook starts the gate (through the bytecode loader when the build has one for this OS); `startup-direct` is `python aigate_lite.py --version` as typed by a person and is not gated. E blob counts are not gated: only E has a baseline file, which older builds do not read. `A-integrity` is A with the hook-integrity record, the three hooks and the vendored-gate approval in place (warm); `A-integrity-cold` has no seen-file yet and `A-integrity-agent` runs as an AI agent (hashes the gate every time); the last two are recorded, not gated.
 
-Gates: startup and A median <= +5%; B-E median and p95 <= +15%; git calls and blobs read never rise. With `--budget N` (CI uses 20) a row fails only when both its median and its p95 are more than N% slower, and the start-up row also fails when its median alone is more than 30% slower.
+Gates: startup and A median <= +5%; B-E median and p95 <= +15%; git calls and blobs read never rise; A-integrity median <= the old build's median on the same repository + 5 ms (the two interleaved, not row A, which is another repository). With `--budget N` (CI uses 20) a row fails only when both its median and its p95 are more than N% slower, and the start-up row also fails when its median alone is more than 30% slower.
 
 ## Attempt 1 (40 pairs per row): PASS
 
@@ -73,3 +73,13 @@ a fresh `AIGATE_CACHE_DIR` per run, and with a warm one; medians of 5): 19.44 s,
 findings in many files, and a file with any finding is checked again on every run (the cache stores only clean verdicts), so
 warm is about 63% of the uncached time here, and cold costs nothing measurable. How much the cache helps depends on how many
 files are clean: it is off by default for that reason.
+
+## Vendored hook (A-integrity) on Windows and WSL
+
+A hand-written note from a review run of `bench/bench.py --against origin/main` (the A-integrity row, a vendored hook with the
+record and the approval in place, warm). On Windows the loader hashes the vendored gate on every run, so the row is slower than
+`origin/main`: +11.0 ms (80 pairs) and +15.3 ms (40 pairs), above the 5 ms budget of that row. On WSL it was +3.0 ms (40 pairs; that run
+was made before WSL was taken off the seen-file shortcut, so it is the figure with the shortcut). A hook that does not vendor the gate is not affected. The hash of the 864,761-byte
+gate (read, CRLF replace, SHA-256 in one process) took 3.47 ms on Windows and 3.35 ms on WSL. The seen-file shortcut that skips the hash is
+used only on native Linux, where the ctime belongs to the kernel, and the CI perf budget job runs on `ubuntu-latest`, so the gate is
+judged there; the Windows figures are recorded here and not gated.

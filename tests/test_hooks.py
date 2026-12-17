@@ -68,12 +68,20 @@ def unpin(repo):
         hook.write_bytes(chr(10).join(lines).encode())
 
 
+def rerecord(repo):
+    """The test edited the installed hooks on purpose; sign the integrity record again, as a person's `setup` would, so that the
+    hooks are not reported as changed (the test is about which Python the hook finds, not about integrity)."""
+    code = f"import sys; sys.path.insert(0, {str(SCRIPT.parent)!r}); import aigate_lite as a; a.save_record(a.Repo.discover())"
+    subprocess.run([sys.executable, "-c", code], cwd=repo.path, env=repo.env, check=True)
+
+
 def install_vendored(repo, pinned=False):
     """Install the vendored hooks. Installs now pin the interpreter (F2); by default the pin is removed again so
     that the scenarios below keep exercising discovery over PATH. `pinned=True` keeps it."""
     assert repo.run("install", "--vendor").returncode == 0
     if not pinned:
         unpin(repo)
+        rerecord(repo)
 
 
 @needs_sh
@@ -223,3 +231,31 @@ def test_a_core_hookspath_refusal_names_the_commit_msg_line_and_the_order_with_l
     assert "after" in proc.stdout and "lint-staged" in proc.stdout
     vendored = repo.run("install", "--vendor", env=clean_env(repo))
     assert 'python3 .aigate/aigate_lite.py check --commit-msg "$1"' in vendored.stdout
+
+
+# ---------------------------------------------------------------- hook integrity: what the generated hooks say
+
+INTEGRITY_MARK = "# aigate-lite integrity: recorded"
+
+
+def test_every_hook_kind_and_mode_carries_the_integrity_marker_and_only_vendored_hooks_carry_an_approval_line():
+    approved = ["a" * 64 + ":0.9.0", "b" * 64 + ":0.8.0"]
+    for kind in ("pre-commit", "pre-push", "commit-msg"):
+        vendored = aigate.hook_script(kind, True, sys.executable, str(SCRIPT), approved=approved)
+        path = aigate.hook_script(kind, False, sys.executable, str(SCRIPT))
+        installed = aigate.hook_script(kind, False, sys.executable, str(SCRIPT), mode="installed")
+        for text in (vendored, path, installed):
+            assert INTEGRITY_MARK in text.splitlines()[:4] and "\r" not in text
+        assert f"GATE_OK='{approved[0]} {approved[1]}'" in vendored.splitlines()
+        assert ' "$SCRIPT" --aigate-pin "$GATE_OK" --aigate-record "$HOOK_DIR/../aigate/installed" check ' in vendored
+        for text in (path, installed):
+            assert "GATE_OK=" not in text and '"$GATE_OK"' not in text and ' "$SCRIPT" --aigate-pin' not in text
+        assert aigate.hook_mode(vendored) == "vendored" and aigate.hook_mode(path) == "path"
+
+
+def test_vendored_and_path_hooks_use_p_for_a_person_and_i_for_an_agent_and_no_tr_for_a_person():
+    for vendored in (True, False):
+        text = aigate.hook_script("pre-commit", vendored, sys.executable, str(SCRIPT), approved=[] if vendored else ())
+        assert "PYOPT=-P; [ -n \"$AGENT\" ] && PYOPT=-I" in text and '"$PY" $PYFLAG $PYOPT -c "$LOADER"' in text
+        assert text.count("| tr ") <= 2 and "[ -n \"$AIGATE_PROVENANCE\" ] &&" in text          # tr only when it is set
+        assert aigate.HOOK_AGENT_TEST in text

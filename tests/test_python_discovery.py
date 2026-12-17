@@ -119,7 +119,7 @@ def test_hook_text_is_posix_sh_without_bashisms():
     for vendored in (True, False):
         text = aigate.hook_script("pre-push", vendored, "/opt/py 3/bin/python3", "/x/aigate_lite.py")
         for bashism in ("[[", "local ", "function ", "$'", "==", "<<<", "declare "):
-            assert bashism not in text.replace(aigate.HOOK_LOADER, ""), bashism
+            assert bashism not in text.replace(aigate.hook_loader_for(vendored), ""), bashism
 
 
 def test_python_discovery_mirror_reports_the_choice(monkeypatch, tmp_path):

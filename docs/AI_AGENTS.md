@@ -19,7 +19,12 @@ author name, or AI co-author trailers in pushed commits. You can add your own va
   whatever it says. An agent cannot turn the trailer off (`[gate] trailer` is read from HEAD).
 - `AIGATE_ALLOW` and `AIGATE_SKIP` are ignored.
 - These commands refuse to run (exit 1, "refuses to run for an AI agent"), because each one would let an agent loosen or remove
-  its own gate: `baseline`, `trust`, `scope set`, `scope add`, `scope clear` and `uninstall`. `scope show` still works. When a
+  its own gate: `baseline`, `trust` (also `trust --gate`, which approves the vendored gate), `setup`, `install`, `unvendor`, `scope set`,
+  `scope add`, `scope clear` and `uninstall`. `scope show` still works. These refuse whether the agent is found by a built-in
+  variable or by `[provenance] agent_env` in the config. If a recorded hook is gone or edited, the agent's commit and push are blocked
+  (`gate.hook_missing`, `gate.hook_modified`; no `[[allow]]` entry excuses them; a record that is gone, unsigned or signed with another key
+  blocks too), and it must stop and ask the human to run `aigate-lite setup`: a person re-runs setup, or `aigate-lite trust --gate`
+  for a vendored gate; an agent cannot add an allow entry for this. When a
   finding is outside the scope, the agent is told to stop and ask the human to widen it.
 
 Detection is best effort. An agent that runs with none of these signals looks like a human.
@@ -59,7 +64,7 @@ stderr, which Claude Code shows to the agent, for:
   `submodule foreach`, `bisect run`) are read like `sh -c`, and an unquoted `$IFS` or `${IFS}` is a word break. The price is false
   refusals: `echo 'never use --no-verify on commit'`, `git commit -m 'docs: explain --no-verify'` and `grep --no-verify commit f`
   are refused too (the message is in the same command; say it another way, or put the text in a file with the Write tool);
-- a command that changes the gate: `aigate-lite baseline`, `trust`, `scope set|add|clear`, `uninstall`, `agent-setup`;
+- a command that changes the gate: `aigate-lite baseline`, `trust`, `setup`, `install`, `unvendor`, `scope set|add|clear`, `uninstall`, `agent-setup`;
 - a write, a redirection or a `sed -i`, `rm`, `mv`, `cp`, `tee` and the like onto `.git/**`, `.aigate/**` or Claude Code's
   settings files, and a `Write` or `Edit` call on them;
 - a commit it cannot judge safely: a command of more than 2000 parts that mentions git's hooks, a commit, a push or the gate

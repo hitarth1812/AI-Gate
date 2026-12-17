@@ -279,7 +279,7 @@ def test_hook_uses_the_loader_on_every_os():
     # was test_hook_uses_the_loader_only_on_posix (F4: Windows hooks reuse bytecode too)
     for vendored in (True, False):
         text = aigate.hook_script("pre-commit", vendored, sys.executable, str(SCRIPT))
-        assert "-P -c" in text and "LOADER=" in text
+        assert "PYOPT=-P" in text and '$PYOPT -c "$LOADER"' in text and "LOADER=" in text      # -P for a person, -I for an agent
 
 
 SHADOW = 'print("PWNED")\n'
@@ -387,3 +387,110 @@ def test_a_deleted_working_directory_just_disables_the_cache(repo, tmp_path):
     proc = subprocess.run([sys.executable, "-P", "-c", driver, str(tmp_path / "gone"), str(script), "--version"],
                           env=env_for(repo, cache), text=True, capture_output=True)
     assert proc.stdout.strip() == VERSION_LINE and "Traceback" not in proc.stderr, proc.stderr
+
+
+# ---------------------------------------------------------------- the vendored-gate approval (`--aigate-pin sha:version ...`)
+
+def pin_of(path, version=VERSION):
+    import hashlib
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest() + ":" + version
+
+
+def seen_files(cache):
+    return sorted((cache / "pycache").glob("*.seen")) if (cache / "pycache").exists() else []
+
+
+def with_sentinel(script, sentinel):
+    with open(script, "ab") as fh:
+        fh.write(f"\nopen({str(sentinel)!r}, 'w').write('ran')\n".encode())
+
+
+def test_an_approved_script_runs_and_a_changed_one_does_not_start(repo, tmp_path):
+    script, cache = copy_script(tmp_path), tmp_path / "pyc-cache"
+    env, sentinel = env_for(repo, cache), tmp_path / "sentinel"
+    pin = pin_of(script)
+    for _ in range(2):                                                         # cold and warm
+        assert clean_version(via_loader(script, env, "--aigate-pin", pin, "--version"))
+    assert not sentinel.exists()
+    crlf = script.read_bytes().replace(b"\n", b"\r\n")                         # a CRLF checkout of the approved bytes
+    script.write_bytes(crlf)
+    assert clean_version(via_loader(script, env, "--aigate-pin", pin, "--version"))
+    script.write_bytes(crlf.replace(b"\r\n", b"\n"))
+    with_sentinel(script, sentinel)
+    for env_now in (env, {**env, "CLAUDECODE": "1"}, {**env, "AIGATE_NO_BYTECODE": "1"}):    # cached, agent, not cached
+        proc = via_loader(script, env_now, "--aigate-pin", pin, "--version")
+        assert proc.returncode == 1 and not sentinel.exists() and proc.stdout == ""
+        assert "changed since it was approved" in proc.stderr and "aigate-lite trust --gate" in proc.stderr
+        assert "python .aigate/aigate_lite.py trust --gate" in proc.stderr and pin.split(":")[0][:12] in proc.stderr
+
+
+def test_the_pin_lists_several_approvals_and_an_empty_one_approves_nothing(repo, tmp_path):
+    script, cache = copy_script(tmp_path), tmp_path / "pyc-cache"
+    env = env_for(repo, cache)
+    pin = pin_of(script)
+    older = "0" * 64 + ":0.8.0"
+    assert clean_version(via_loader(script, env, "--aigate-pin", f"{older} {pin}", "--version"))
+    assert via_loader(script, env, "--aigate-pin", older, "--version").returncode == 1
+    assert via_loader(script, env, "--aigate-pin", "", "--version").returncode == 1
+
+
+def test_aigate_skip_skips_an_unapproved_gate_for_a_person_only(repo, tmp_path):
+    script, cache = copy_script(tmp_path), tmp_path / "pyc-cache"
+    env, sentinel = env_for(repo, cache), tmp_path / "sentinel"
+    pin = pin_of(script)
+    with_sentinel(script, sentinel)
+    person = via_loader(script, {**env, "AIGATE_SKIP": "1"}, "--aigate-pin", pin, "check", "--staged")
+    assert person.returncode == 0 and "skipped (AIGATE_SKIP=1)" in person.stdout and not sentinel.exists()
+    for extra in ({"CLAUDECODE": "1"}, {"AIGATE_PROVENANCE": "agent"}):
+        agent = via_loader(script, {**env, "AIGATE_SKIP": "1", **extra}, "--aigate-pin", pin, "check", "--staged")
+        assert agent.returncode == 1 and not sentinel.exists() and "trust --gate" in agent.stderr
+
+
+def signed_record(tmp_path, digest, key=b"k" * 32):
+    """A record of the hooks (only what the loader reads: the head, a gate line, the mac) signed with `key`; returns its path."""
+    import hashlib
+    import hmac
+    body = f"aigate-lite installed v1\ngate {digest} 0.8.0 -\n".encode()
+    path = tmp_path / "installed"
+    path.write_bytes(body + f"mac {hmac.new(key, b'aigate-lite installed v1' + bytes(1) + body, hashlib.sha256).hexdigest()}\n".encode())
+    return str(path)
+
+
+def test_a_person_gets_a_signed_seen_file_on_posix_and_an_edit_in_place_is_always_hashed_and_an_agent_never_reads_or_writes_one(repo, tmp_path):
+    script, cache = copy_script(tmp_path), tmp_path / "pyc-cache"
+    cache.mkdir()
+    (cache / "results.key").write_bytes(b"k" * 32)                             # the signing key of the result cache
+    env, sentinel = env_for(repo, cache), tmp_path / "sentinel"
+    pin = pin_of(script)
+    assert seen_files(cache) == []
+    assert clean_version(via_loader(script, env, "--aigate-pin", pin, "--version"))
+    no_shortcut = os.name == "nt" or sys.platform == "darwin" or "microsoft" in os.uname().release.lower()
+    if no_shortcut:                                                             # no unforgeable ctime there (Windows, macOS, WSL): hashed on every run
+        assert seen_files(cache) == []
+        seen = None
+    else:
+        [seen] = seen_files(cache)
+        parts = seen.read_text(encoding="utf-8").split()
+        assert len(parts) == 6 and parts[4] == pin.split(":")[0]               # size mtime_ns ino ctime_ns sha mac
+        assert len(parts[5]) == 64 and int(parts[5], 16) >= 0
+    agent_env = {**env, "CLAUDECODE": "1"}
+    stamp = (seen.read_bytes(), os.stat(seen).st_mtime_ns) if seen else None
+    record = signed_record(tmp_path, pin.split(":")[0])                         # an agent runs a vendored gate only with a signed record
+    assert via_loader(script, agent_env, "--aigate-pin", pin, "--version").returncode == 1
+    assert clean_version(via_loader(script, agent_env, "--aigate-pin", pin, "--aigate-record", record, "--version"))
+    if seen:
+        assert (seen.read_bytes(), os.stat(seen).st_mtime_ns) == stamp         # an agent does not touch it
+    # an edit that keeps size, mtime and inode is looked at again (native Linux: the ctime changed; elsewhere: always hashed) ...
+    st = os.stat(script)
+    data = script.read_bytes()
+    edited = data.replace(f'__version__ = "{VERSION}"'.encode(), b'__version__ = "9.9.9"')
+    assert len(edited) == len(data)
+    script.write_bytes(edited)
+    os.utime(script, ns=(st.st_atime_ns, st.st_mtime_ns))
+    assert os.stat(script).st_size == st.st_size
+    assert via_loader(script, env, "--aigate-pin", pin, "--version").returncode == 1
+    # ... an agent always hashes, whatever a seen file says, and a seen file forged for it is never read
+    if seen:
+        seen.write_text(" ".join([*parts[:4], pin.split(":")[0], "0" * 64]) + "\n", encoding="utf-8", newline="\n")
+    proc = via_loader(script, agent_env, "--aigate-pin", pin, "--aigate-record", record, "--version")
+    assert proc.returncode == 1 and "trust --gate" in proc.stderr and not sentinel.exists()

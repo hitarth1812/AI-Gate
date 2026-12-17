@@ -125,6 +125,20 @@ Rule ids (`secrets.hardcoded`, `deps.hallucinated`, ...) are frozen: a rule may 
 deprecation cycle below. `tests/test_json_contract.py` lists the ids of the 0.5.2 release and fails if one disappears. A rule's
 default action can change in a minor release and is then listed in the CHANGELOG under "Changed".
 
+## Hook integrity
+
+`gate.hook_missing` and `gate.hook_modified` are reported by `check --staged` and `check --push` (never by `ci`, `--range` or `--all`)
+with the path `(hook pre-commit)`, `(hook pre-push)`, `(hook commit-msg)` or `(hook record)`. Their action is FIX for a person and
+BLOCK for an AI agent; `[rules]` cannot change them, `[[allow]]` is ignored for an agent, and a baseline never accepts them. The
+record is `<git common dir>/aigate/installed` (version 1: text, at most 8 KB, LF line endings, first line `aigate-lite installed v1`,
+last line `mac <hex>`, an HMAC-SHA256 of everything before it under the result cache's key); its format may change in a minor
+release, and an older reader reports a record it cannot parse as gone. A vendored hook passes its approvals to the loader as
+`--aigate-pin "<sha256>:<version> ..." --aigate-record <path of the record>`; a script whose sha256 (CRLF read as LF) is not listed is not run, and for an AI agent neither is one that the signed record does not list (exit 1, or 0 with a
+person's `AIGATE_SKIP=1`). `aigate-lite trust --gate` approves the vendored gate; `trust` and `trust --gate` refuse for an AI agent
+found by a built-in variable or by `[provenance] agent_env` (exit 1), like `setup`, `install` and `unvendor`. The hooks set
+`AIGATE_HOOK_DIR` (the folder they run from; a different one from the record's is `(hooks dir)`) and `AIGATE_HOOK_AGENT=1` (an agent
+the hook knows) for the gate; both are only read.
+
 ## Versioning (SemVer statement)
 
 aigate-lite follows [Semantic Versioning](https://semver.org). While the major version is `0`:

@@ -383,8 +383,10 @@ LONG_LINE = 4000                 # a line over this many characters is read by t
 ACTION_RANK = {"off": 0, "pass": 1, "warn": 2, "fix": 3, "block": 4}
 WEIGHTS = {"critical": 40, "high": 20, "medium": 8, "low": 2}
 BLOCK_AT = 60                    # risk score that escalates a Fix verdict to Block
-FIXED_RULES = {"commands.untrusted"}   # [rules] overrides cannot change these (a repo config must not hide or
-                                       # weaponise the notice that its own commands are unapproved)
+INTEGRITY_RULES = ("gate.hook_missing", "gate.hook_modified")
+FIXED_RULES = {"commands.untrusted", *INTEGRITY_RULES}   # [rules] overrides cannot change these (a repo config must not hide or
+                                       # weaponise the notice that its own commands are unapproved, or turn off the check that the
+                                       # gate's own hooks are still there)
 PROFILE = Counter(git_calls=0, blobs_read=0)   # AIGATE_PROFILE=1 prints these to stderr on exit
 SLOWEST: list = []                             # (seconds, check, path) of every per-file check; AIGATE_PROFILE_CHECKS=1 prints the 10 slowest
 
@@ -550,6 +552,12 @@ _RULE_ROWS = [
     ("gate.trailer_mismatch", "fix", "medium", 1.0, "A commit's aigate-lite trailer does not match the commit",
      'Re-stamp, which checks the change again: git reset --soft HEAD^ && git commit -C HEAD@{1} (one commit), or '
      'git rebase --exec "git reset --soft HEAD^ && git commit -q -C HEAD@{1}" <base>'),
+    ("gate.hook_missing", "block", "high", 1.0, "A hook that aigate-lite installed is gone",
+     "Restore it: aigate-lite setup (a person runs it; an AI agent stops and asks the human). Nothing else checks this commit "
+     "until the hook is back; bypassed commits show up in `aigate-lite ci`."),
+    ("gate.hook_modified", "block", "high", 1.0, "A hook that aigate-lite installed was changed",
+     "Look at what changed, then put the hook back: aigate-lite setup (a person runs it; an AI agent stops and asks the human). "
+     "A hook you edited on purpose is recorded again by `setup`."),
     ("gate.error", "block", "high", 1.0, "aigate-lite could not finish a check",
      "This is a bug or an environment problem, and the gate fails closed. Bypass once with git commit --no-verify and report it."),
 ]
@@ -866,6 +874,23 @@ class Repo:
         self._reader = None
         self._blobs: dict = {}
         self._empty_tree = None
+        self._common = None
+
+    @property
+    def common_dir(self) -> str:
+        """The git directory every worktree of this repository shares (hooks, config, the integrity record), found without a
+        process: $GIT_COMMON_DIR, else the `commondir` file of a linked worktree's git directory, else the git directory."""
+        if self._common is None:
+            base = self.git_dir or os.path.join(self.root, ".git")
+            path = os.environ.get("GIT_COMMON_DIR") or ""             # a relative value is relative to the folder git ran in
+            if not path:
+                try:
+                    with open(os.path.join(base, "commondir"), encoding="utf-8", errors="replace") as fh:
+                        path = os.path.join(base, fh.read().strip())    # relative to the git directory (an absolute value wins)
+                except OSError:
+                    path = base
+            self._common = os.path.abspath(path)
+        return self._common
 
     @classmethod
     def discover(cls, cwd=None) -> "Repo":
@@ -1327,8 +1352,11 @@ def requires_status(text, version):
 def validate_config(cfg: dict, problems: list) -> None:
     rules = {}
     for key, value in (cfg.get("rules") or {}).items():
-        if any(fnmatch.fnmatchcase(r, key) for r in FIXED_RULES):
-            problems.append(f'rules."{key}" does not apply to {", ".join(sorted(FIXED_RULES))} (it cannot be changed)')
+        # a pattern such as "gate.*" is no mistake just because it also covers the integrity rules: it is reported for the rules it
+        # always covered, and a rule's own name is reported for that rule
+        fixed = sorted(r for r in FIXED_RULES if fnmatch.fnmatchcase(r, key) and (r not in INTEGRITY_RULES or r == key))
+        if fixed:
+            problems.append(f'rules."{key}" does not apply to {", ".join(fixed)} (it cannot be changed)')
         value = str(value).lower()
         if value not in ("off", "warn", "fix", "block"):
             problems.append(f'rules."{key}" = "{value}": use off, warn, fix or block')
@@ -1998,7 +2026,7 @@ RULE_CACHE_CLASS = {
                      "tests.internals_touched"), "change"),                       # read other changes, provenance or the scope
     **dict.fromkeys(("code.duplicate_block", "size.diff_budget"), "cross-file"),
     **dict.fromkeys(("gate.baseline_changed", "gate.config_invalid", "gate.version_too_old", "gate.version_too_new",
-                     "gate.error", "gate.bypassed", "gate.trailer_mismatch"), "run"),
+                     "gate.error", "gate.bypassed", "gate.trailer_mismatch", *INTEGRITY_RULES), "run"),
     **dict.fromkeys((r for r in RULES if r.startswith("deps.")), "network"),
     "secrets.env_not_ignored": "git",
     **dict.fromkeys(("api.unknown_symbol", "api.bad_call", "api.broken_caller", "tests.missing_for_change",
@@ -2498,6 +2526,45 @@ def _load_cache_secret(directory):
     secret = os.urandom(32)
     _write_private(key_path, secret)                               # a damaged key file is replaced
     return secret
+
+
+def _read_cache_secret(directory):
+    """The key `_load_cache_secret` made, or None; nothing is created (a reader that only checks a signature must leave no
+    folder and no key behind: an AI agent's run and `doctor` are readers)."""
+    try:
+        secret = _read_retry(os.path.join(directory, "results.key"))
+    except OSError:
+        return None
+    return secret if len(secret) == 32 else None
+
+
+def _sha256_ctor():
+    """sha256 without importing hashlib, which costs 11 to 18 ms at start-up (a hook run has 5 ms for all of this): the module
+    built into this Python (`_sha2` from 3.12, `_sha256` before it), else hashlib."""
+    for name in ("_sha2", "_sha256"):
+        try:
+            return __import__(name).sha256
+        except (ImportError, AttributeError):
+            continue
+    import hashlib
+    return hashlib.sha256
+
+
+def fast_sha256(data) -> str:
+    return _sha256_ctor()(data).hexdigest()
+
+
+def fast_hmac(secret, data) -> str:
+    """HMAC-SHA256 (RFC 2104) as lower-case hex, equal to `_hmac` but without importing hmac and hashlib (test: RFC 4231)."""
+    new = _sha256_ctor()
+    key = (new(secret).digest() if len(secret) > 64 else secret).ljust(64, b"\0")
+    inner = new(bytes(b ^ 0x36 for b in key) + data).digest()
+    return new(bytes(b ^ 0x5C for b in key) + inner).hexdigest()
+
+
+def _same_text(a, b) -> bool:
+    """Equal strings, compared without stopping at the first difference."""
+    return isinstance(a, str) and isinstance(b, str) and len(a) == len(b) and sum(x != y for x, y in zip(a, b)) == 0
 
 
 # --------------------------------------------------------------------------- registry lookups
@@ -8448,6 +8515,8 @@ def apply_policy(findings, ctx, env) -> list:
         if f.action == "pass":
             f.allowed = "info only"                  # reported (JSON, -v) but never active: no verdict, no ranking
         for a in allows:
+            if ctx.agent and f.rule in INTEGRITY_RULES:
+                break                                   # an [[allow]] entry never excuses a missing or edited hook of the gate
             if fnmatch.fnmatchcase(f.rule, a["rule"]) and (not a["paths"] or path_matches(f.path, a["paths"])) \
                     and (not a["fingerprint"] or a["fingerprint"] == f.fingerprint
                          or (a["fingerprint"] == f.legacy_fingerprint and legacy_id not in legacy_used)):
@@ -8592,6 +8661,14 @@ def _next_line(res: Result, active, baselined, stage) -> str | None:
         base = f", then {adopt}" \
             if stage == "scan" and not any(r.startswith(BASELINE_NEVER) for r in rules) else ""
         if res.provenance[0] == "agent":              # an agent cannot allow a finding: never show it the route
+            gate_rules = [r for r in rules if r in INTEGRITY_RULES]
+            hooks = ("the gate's hooks or their record were changed: stop and ask the human to re-run `aigate-lite setup` "
+                     "(`aigate-lite trust --gate` for a vendored gate), a person decides that")
+            if len(gate_rules) == len(rules):         # nothing here is allowed by an [[allow]] entry: only a person re-records
+                return f"next: {n} BLOCK line{'' if n == 1 else 's'} above: {hooks}{hidden}"
+            if gate_rules:
+                return f"next: fix the BLOCK lines above ({'; '.join(advice)}){base}; for the hook line: {hooks}; if another is a " \
+                       f"false positive, {AGENT_ASK}: aigate-lite explain <rule>{hidden}"
             return f"next: fix the {n} BLOCK line{'' if n == 1 else 's'} above ({'; '.join(advice)}){base}; if it is a " \
                    f"false positive, {AGENT_ASK}: aigate-lite explain {pointer}{hidden}"
         return f"next: fix the {n} BLOCK line{'' if n == 1 else 's'} above ({'; '.join(advice)}){base}; or allow " \
@@ -11071,11 +11148,18 @@ def _run_check(args, env, collect, hook):
     else:
         pre = load_config(repo, "worktree", args.config)
     quick = detect_provenance(env, pre["provenance"]["agent_env"], pre["provenance"]["default"])
-    if env.get("AIGATE_SKIP") == "1" and quick[0] == "human" and not ci:
+    # The gate's own hooks, before anything can skip or end the run: a hook run only (never ci, a range or an audit, which have no
+    # hooks of this machine to check). A person's AIGATE_SKIP does not skip a gate whose hooks were changed or removed.
+    integrity, integrity_notes = ([], [])
+    if (getattr(args, "staged", False) or getattr(args, "push", False)) and not (ci or full or getattr(args, "range", None)):
+        integrity, integrity_notes = hook_integrity(repo, quick[0] == "agent", env.get("AIGATE_HOOK_DIR"))
+    if env.get("AIGATE_SKIP") == "1" and quick[0] == "human" and not ci and not integrity:
         print("aigate-lite: skipped (AIGATE_SKIP=1)")
         return 0
     runs = runs or plan_runs(repo, args, env)
     if not runs:
+        if integrity:
+            return _integrity_exit(args, env, repo, pre, quick, "push", integrity, integrity_notes, hook, collect, stage, started)
         if args.format == "text" and not args.quiet:
             print("aigate-lite: nothing to check")
         elif args.format == "agent":
@@ -11090,7 +11174,8 @@ def _run_check(args, env, collect, hook):
     results = ResultCache(cache_dir, enabled=use_cache, max_mb=pre["gate"].get("cache_max_mb", 50))
     if cache_off_note and args.verbose:
         print(f"aigate-lite: {cache_off_note}", file=sys.stderr)
-    findings, notes, stats, label = [], [], Counter(), runs[0][0] if len(runs) == 1 else f"push ({len(runs)} refs)"
+    findings, notes, stats, label = list(integrity), list(integrity_notes), Counter(), \
+        runs[0][0] if len(runs) == 1 else f"push ({len(runs)} refs)"
     gap_list: set = set()                              # (path, reason) of everything not fully scanned, over every run
     provenance, cfg = quick, pre
     baseline_pending = False
@@ -11120,6 +11205,9 @@ def _run_check(args, env, collect, hook):
         changes = collect_changes(repo, base, head)
         if full:
             changes = [fc for fc in changes if not path_matches(fc.path, cfg["paths"]["ignore"])]
+        if head is None and not changes and integrity:
+            return _integrity_exit(args, env, repo, cfg, provenance, run_label, integrity, integrity_notes, hook, collect, stage,
+                                   started)
         if head is None and not changes:
             if hook is not None:
                 hook.update(cfg=cfg, provenance=provenance, verdict="pass")      # an empty commit or an amend is stamped too
@@ -11282,6 +11370,12 @@ def _run_check(args, env, collect, hook):
         res.extra["review"] = final_ctx.cache.get("review")
         if full:
             notes.append("--deep does not run with --all: the reviewer judges a change, not the whole tree")
+    return _emit(res, args, env, repo, stage, full, collect, untracked_msg)
+
+
+def _emit(res, args, env, repo, stage, full, collect, untracked_msg=None):
+    """Print the report of a finished run (or return it when `collect`); the exit code is the verdict's."""
+    verdict, findings = res.verdict, res.findings
     if collect:
         return res
     if args.format == "text" and not args.quiet and verdict in ("fix", "block") and stage != "push":
@@ -11311,6 +11405,20 @@ def _run_check(args, env, collect, hook):
     except BrokenPipeError:                      # the reader stopped early: the verdict is known, so exit with it, quietly
         silence_stdout()
     return 1 if verdict in ("fix", "block") else 0
+
+
+def _integrity_exit(args, env, repo, cfg, provenance, label, found, notes, hook, collect, stage, started):
+    """A run that ends early (nothing staged, nothing pushed) still reports the hook-integrity findings, through an empty result."""
+    ctx = Context(repo, cfg, [], mode="staged", base=None, head=None, provenance=provenance, registry=None, label=label,
+                  hook=True, env=env)
+    findings = apply_policy(found, ctx, env)
+    risk = risk_score(findings, provenance[0] == "agent")
+    verdict, escalated = decide(findings, risk)
+    res = Result(findings, verdict, escalated, risk, provenance, label,
+                 {"files": 0, "added": 0, "removed": 0, "seconds": round(time.monotonic() - started, 2)}, cfg.origin, list(notes))
+    if hook is not None:
+        hook.update(cfg=cfg, provenance=provenance, verdict=verdict)
+    return _emit(res, args, env, repo, stage, False, collect)
 
 
 # --------------------------------------------------------------------------- the check trailer (commit-msg) and its bypass report
@@ -12119,14 +12227,15 @@ def cmd_ci(args) -> int:
 # --------------------------------------------------------------------------- hooks and small commands
 
 HOOK_MARK = "# aigate-lite managed hook"
+INTEGRITY_MARK = "# aigate-lite integrity: recorded"       # a hook with this line has a record in <common dir>/aigate/installed
 
 # Hooks start the gate through this loader (`python -P -c HOOK_LOADER script args...`) so its bytecode is
 # reused instead of recompiling ~280 KB on every run. It keeps one .pyc per script path for the gate itself
 # (stdlib imports are untouched) in <cache dir>/pycache, where the cache dir is $AIGATE_CACHE_DIR, else
 # %LOCALAPPDATA%\aigate-lite on Windows, else $XDG_CACHE_HOME/aigate-lite or ~/.cache/aigate-lite.
 # It is never used (nothing is read or written) when one of the loader's agent signals is set ($CLAUDECODE, $AI_AGENT,
-# $GEMINI_CLI, $AIGATE_AGENT or AIGATE_PROVENANCE=agent: the loader runs before any config is read, so an agent that is only
-# declared in `[provenance] agent_env` is not seen and the loader treats it as a person), when AIGATE_NO_BYTECODE is
+# $GEMINI_CLI, $AIGATE_AGENT, AIGATE_PROVENANCE=agent, or AIGATE_HOOK_AGENT=1, which the hook sets for the variables the config
+# declared in `[provenance] agent_env` when the hooks were written: the loader runs before any config is read), when AIGATE_NO_BYTECODE is
 # set, when the cache dir is not absolute, when it lies inside the working directory or next to the script (i.e.
 # inside the repository), or, on Windows, when it is outside the user's profile (USERPROFILE). Then the script is
 # started as it is (`python -P script args`, run_script below): Python's file parser takes about a quarter of the time
@@ -12140,6 +12249,16 @@ HOOK_MARK = "# aigate-lite managed hook"
 # already allows editing .git/hooks, so this does not widen what such an attacker can do.
 # On both, the header must carry this interpreter's magic number and the hash of the current source (any edit
 # is noticed, whatever its size or mtime).
+# Vendored hooks (--aigate-pin PINS --aigate-record PATH): the gate runs only when its sha256 is in PINS (the approvals in the hook)
+# and, when the signed record can be checked (HMAC-SHA256 under results.key of the cache folder, never one inside the repository or
+# next to the script: an AI agent can write those), the record lists it too. An AI agent's run needs the record to verify: the hook
+# and the approvals in it are files it can edit. Anything else stops before any of the script runs: exit 1, or exit 0 for a person
+# (AIGATE_SKIP=1 skips the gate; an AI agent cannot skip). A person on POSIX skips the hash when a seen-file in the bytecode folder
+# (size, mtime, inode, ctime and the approved sha256 of the last full check, signed under that key) matches: a program cannot set a
+# ctime back, so an edit in place that restores size and mtime is seen, and a seen-file written without the key is not believed.
+# That holds only where the ctime belongs to the kernel (native Linux): on Windows, macOS and WSL (a Windows program can set the
+# change time of a file under /mnt back) the script is hashed on every run (about 3.5 ms for the 865 KB gate). What is hashed is
+# what is compiled below.
 # The import system is never used for the gate, so a __pycache__ next to a vendored script is never read, and
 # sys.path is not changed: -P keeps the repository root off it and nothing is imported from the script's
 # directory. AGENT_ENV below must equal BUILTIN_AGENT_ENV (a test checks it).
@@ -12147,7 +12266,16 @@ HOOK_LOADER = """\
 import importlib.machinery, importlib.util, marshal, os, stat, sys
 AGENT_ENV = ("CLAUDECODE", "AI_AGENT", "GEMINI_CLI", "AIGATE_AGENT")
 script = os.path.abspath(sys.argv[1])
-sys.argv = [script] + sys.argv[2:]
+pins = None                                         # `--aigate-pin "sha256:version ..."` (vendored hooks): the gate bytes a person approved
+record = None                                       # `--aigate-record PATH`: the signed record of the hooks, next to the hooks
+if sys.argv[2:3] == ["--aigate-pin"]:
+    pins = (sys.argv[3] if len(sys.argv) > 3 else "").split()
+    sys.argv = [script] + sys.argv[4:]
+    if sys.argv[1:2] == ["--aigate-record"]:
+        record = sys.argv[2] if len(sys.argv) > 2 else ""
+        sys.argv = [script] + sys.argv[3:]
+else:
+    sys.argv = [script] + sys.argv[2:]
 CODE = type(compile("", "", "exec"))
 MAX_AGE = 30 * 86400
 NT = os.name == "nt"
@@ -12213,7 +12341,7 @@ def write_pyc(dfd, name, data):
             os.replace(tmp, name, src_dir_fd=dfd, dst_dir_fd=dfd)
         now = os.stat(at(name), **kw).st_mtime
         for entry in os.listdir(dfd):              # a new .pyc is rare: drop ones unused for MAX_AGE
-            if entry != name and entry.startswith("aigate_lite.") and entry.endswith((".pyc", ".tmp")):
+            if entry != name and entry.startswith("aigate_lite.") and entry.endswith((".pyc", ".tmp", ".seen")):
                 try:
                     if now - os.stat(at(entry), follow_symlinks=False, **kw).st_mtime > MAX_AGE:
                         os.unlink(at(entry), **kw)
@@ -12226,6 +12354,94 @@ def write_pyc(dfd, name, data):
             os.unlink(at(tmp), **kw)
         except OSError:
             pass
+
+
+#V{
+def sha256_new():
+    try:
+        from _sha2 import sha256                    # built in: hashlib costs 11 to 18 ms to import
+    except ImportError:
+        try:
+            from _sha256 import sha256
+        except ImportError:
+            from hashlib import sha256
+    return sha256
+
+
+def sha256_hex(data):
+    return sha256_new()(data.replace(b"\\r\\n", b"\\n")).hexdigest()
+
+
+def hmac_hex(key, data):
+    new = sha256_new()                              # HMAC-SHA256 (RFC 2104) without importing hmac and hashlib
+    key = (new(key).digest() if len(key) > 64 else key).ljust(64, bytes(1))
+    inner = new(bytes(b ^ 0x36 for b in key) + data).digest()
+    return new(bytes(b ^ 0x5C for b in key) + inner).hexdigest()
+
+
+def read_key():
+    if not os.path.isabs(cache) or here is None or inside(cache, here) or inside(cache, os.path.dirname(script)):
+        return None
+    try:
+        with open(os.path.join(cache, "results.key"), "rb") as fh:
+            key = fh.read(33)
+    except OSError:
+        return None
+    return key if len(key) == 32 else None
+
+
+HEAD = b"aigate-lite installed v1"
+
+
+def record_state():
+    if not record:
+        return "gone", ()
+    try:
+        with open(record, "rb") as fh:
+            raw = fh.read(8193)
+    except OSError:
+        return "gone", ()
+    key = read_key()
+    if key is None:
+        return "nokey", ()
+    lines = raw.split(b"\\n")[:-1]
+    if len(raw) > 8192 or not raw.endswith(b"\\n") or len(lines) < 2 or lines[0] != HEAD or not lines[-1].startswith(b"mac ") \\
+            or any(ln.startswith(b"mac ") for ln in lines[:-1]):
+        return "bad", ()
+    if hmac_hex(key, HEAD + bytes(1) + raw[:len(raw) - len(lines[-1]) - 1]) != lines[-1][4:].decode("ascii", "replace"):
+        return "bad", ()
+    words = [ln.split(b" ") for ln in lines]
+    return "ok", tuple(w[1].decode("ascii", "replace") for w in words if w[0] == b"gate" and len(w) > 1)
+
+
+def approve(source, got=None):
+    got = got or sha256_hex(source)
+    listed = got in [p.partition(":")[0] for p in pins]
+    why = None
+    if listed and rstate == "ok" and got not in rgates:
+        why = "the signed record of the hooks does not list these bytes as approved"
+    elif listed and agent and rstate != "ok":
+        why = {"gone": "there is no record of the installed hooks", "nokey": "the signing key of the record of the hooks cannot be read",
+               "bad": "the record of the installed hooks does not verify (its signature is wrong)"}[rstate]
+    elif listed:
+        return got
+    if env.get("AIGATE_SKIP") == "1" and not agent:
+        print("aigate-lite: skipped (AIGATE_SKIP=1)")
+        sys.exit(0)
+    if why:
+        sys.stderr.write("aigate-lite: the vendored gate .aigate/aigate_lite.py was not run: %s.\\n"
+                         "  fix: a person runs: aigate-lite setup --vendor   (AI agents cannot)\\n" % why)
+        sys.exit(1)
+    i = source.find(b"__version__ = " + bytes([34]))
+    now = source[i + 15:i + 40].split(bytes([34]))[0].decode("ascii", "replace") if i >= 0 else "unknown"
+    old_sha, _, old_version = (pins[0] if pins else "").partition(":")
+    what = ("changed since it was approved (%s -> %s, sha256 %s -> %s)" % (old_version or "?", now, old_sha[:12], got[:12])
+            if pins else "was never approved (version %s, sha256 %s)" % (now, got[:12]))
+    sys.stderr.write("aigate-lite: the vendored gate .aigate/aigate_lite.py %s.\\n"
+                     "  fix: review the change, then run: aigate-lite trust --gate   (or: python .aigate/aigate_lite.py trust --gate)"
+                     "   (a person; AI agents cannot approve)\\n" % what)
+    sys.exit(1)
+#V}
 
 
 def run_script():
@@ -12273,8 +12489,12 @@ try:
     here = os.getcwd()
 except OSError:                                    # the working directory was deleted: just do not cache
     here = None
-usable = os.path.isabs(cache) and here is not None and not any(env.get(v) for v in AGENT_ENV) \\
-    and env.get("AIGATE_PROVENANCE", "").strip().lower() != "agent" and env.get("AIGATE_NO_BYTECODE", "") in ("", "0") \\
+agent = any(env.get(v) for v in AGENT_ENV) or env.get("AIGATE_PROVENANCE", "").strip().lower() == "agent" \\
+    or env.get("AIGATE_HOOK_AGENT") == "1"          # the hook saw an agent that only the config declares
+#V{
+rstate, rgates = record_state() if pins is not None else ("gone", ())
+#V}
+usable = os.path.isabs(cache) and here is not None and not agent and env.get("AIGATE_NO_BYTECODE", "") in ("", "0") \\
     and not inside(cache, here) and not inside(cache, os.path.dirname(script)) \\
     and (not NT or inside(cache, env.get("USERPROFILE") or os.path.expanduser("~")))
 if usable and NT:
@@ -12282,9 +12502,37 @@ if usable and NT:
 elif usable and os.listdir in os.supports_fd and {os.open, os.rename, os.unlink, os.stat} <= os.supports_dir_fd:
     dfd, trusted = pinned_dir(os.path.join(cache, "pycache"))
 if dfd is None:
+    #V{
+    if pins is not None:                            # an AI agent (or no usable cache folder): hash the file, always
+        with open(script, "rb") as fh:              # (the second interpreter below reads the file again: a swap between the
+            approve(fh.read())                      # two reads is possible here, and not in the compile path further down)
+    #V}
     run_script()                                    # exits, unless no second interpreter can be started
 with open(script, "rb") as fh:
+    st = os.fstat(fh.fileno())
     source = fh.read()
+#V{
+if pins is not None:
+    seen = "aigate_lite.{}.seen".format(importlib.util.source_hash(script.encode("utf-8", "surrogateescape")).hex())
+    key = None if NT or not trusted or sys.platform == "darwin" or "microsoft" in os.uname().release.lower() else read_key()
+    sig = "%d %d %d %d" % (st.st_size, st.st_mtime_ns, st.st_ino, st.st_ctime_ns)
+    last, got = [], None
+    if key is not None:
+        try:
+            last = read_pyc(dfd, seen).decode("ascii", "replace").split()
+        except (OSError, ValueError):
+            last = []
+        if len(last) == 6 and " ".join(last[:4]) == sig and hmac_hex(key, ("seen " + " ".join(last[:5]) + " " + script).encode(
+                "utf-8", "surrogateescape")) == last[5]:
+            got = last[4]
+    if got is None or got not in [p.partition(":")[0] for p in pins]:
+        got = approve(source)
+        if key is not None:
+            write_pyc(dfd, seen, ("%s %s %s\\n" % (sig, got, hmac_hex(key, ("seen %s %s %s" % (sig, got, script)).encode(
+                "utf-8", "surrogateescape")))).encode("ascii"))
+    else:
+        approve(source, got)
+#V}
 header = importlib.util.MAGIC_NUMBER + b"\\x03\\x00\\x00\\x00" + importlib.util.source_hash(source)
 name = "aigate_lite.{}.{}.opt{}.pyc".format(importlib.util.source_hash(script.encode("utf-8", "surrogateescape")).hex(),
                                             sys.implementation.cache_tag, sys.flags.optimize)
@@ -12309,6 +12557,15 @@ sys.modules["aigate_lite"] = module
 exec(code, module.__dict__)
 sys.exit(module.main())
 """
+
+
+VENDORED_PART_RE = re.compile(r"(?ms)^[ ]*#V\{\n.*?^[ ]*#V\}\n")
+
+
+def hook_loader_for(vendored: bool) -> str:
+    """The loader a hook passes to Python. Only a vendored hook has approvals to check: its loader has the marked parts (#V{ ... #V}) that
+    do it, the others are left out because the loader is compiled again on every run (about 4 ms for the parts)."""
+    return HOOK_LOADER if vendored else VENDORED_PART_RE.sub("", HOOK_LOADER)
 
 
 # Interpreter discovery shared by hooks (as sh) and `install`/`doctor` (as Python, see discover_python).
@@ -12342,18 +12599,23 @@ discover() {
 PY=""
 PYFLAG=""
 if [ -n "$AIGATE_PYTHON" ]; then
-  if [ -n "%(agent_vars)s" ] || [ "$(printf %%s "$AIGATE_PROVENANCE" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" = agent ]; then
+  if [ -n "$AGENT" ]; then
     echo "aigate-lite: %(ignored)s" >&2
   else try_py "$AIGATE_PYTHON"; fi
 fi"""
 
 
-def hook_script(kind: str, vendored: bool, py: str, script: str, mode=None) -> str:
+def hook_script(kind: str, vendored: bool, py: str, script: str, mode=None, approved=None, recorded=True, agent_env=()) -> str:
+    """The hook file. `approved` ("<sha256>:<version>" entries, newest first) is the vendored gate's approval list, passed to the
+    loader as --aigate-pin; `recorded` puts the marker that tells a later run a record of this hook must exist; `agent_env` are
+    the variables the config declares as AI agents (the hook then starts Python isolated for them too)."""
     if mode == "installed":
-        return installed_hook_script(kind, py)
+        return installed_hook_script(kind, py, recorded=recorded, agent_env=agent_env)
     local = f'"$HOOK_DIR/{kind}.local"'
-    lines = ["#!/bin/sh", f"{HOOK_MARK} ({kind}). Remove with: aigate-lite uninstall",
-             'HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"']
+    lines = ["#!/bin/sh", f"{HOOK_MARK} ({kind}). Remove with: aigate-lite uninstall"]
+    if recorded:
+        lines.append(INTEGRITY_MARK)
+    lines += HOOK_DIR_LINES
     if kind == "pre-push":
         lines += ['REFS="$(cat)"',
                   f'if [ -x {local} ]; then printf "%s\\n" "$REFS" | {local} "$@" || exit $?; fi']
@@ -12364,16 +12626,20 @@ def hook_script(kind: str, vendored: bool, py: str, script: str, mode=None) -> s
     lines.append(f"PY={_sh_quote(py.replace(chr(92), '/'))}")
     if not vendored:
         lines.append(f"SCRIPT={_sh_quote(script.replace(chr(92), '/'))}")
+    else:                                              # the vendored gate bytes a person approved, newest first (at most GATE_OK_MAX)
+        lines.append(f"GATE_OK={_sh_quote(' '.join(approved or ()))}")
     lines.append('PINNED=$PY')
+    # An AI agent's run starts Python isolated (-I: no PYTHONPATH, no user site) and never looks an interpreter up by name; the
+    # test spawns no process unless AIGATE_PROVENANCE is set.
+    lines += [*hook_agent_lines(agent_env), 'PYOPT=-P; [ -n "$AGENT" ] && PYOPT=-I']
     # Resets PY and tries AIGATE_PYTHON. PY is always one word (quoted when used) and PYFLAG carries `py`'s
     # version flag, so paths with spaces work.
     candidates = " ".join(_sh_quote(" ".join(c)) if len(c) > 1 else c[0] for c in PY_GENERIC)
     lines += (HOOK_DISCOVERY % {"probe": _sh_quote(PY_PROBE), "ignored": AIGATE_PYTHON_IGNORED,
-                                "agent_vars": "".join("$" + v for v in BUILTIN_AGENT_ENV),
                                 "candidates": candidates}).splitlines()
     lines += ['if [ -z "$PY" ] && [ -x "$PINNED" ]; then PY=$PINNED',                  # fast path: no probe
               # an AI agent's commit never looks a Python up by name: a program earlier on PATH could stand in for it
-              f'elif [ -z "$PY" ] && {{ {HOOK_AGENT_TEST}; }}; then',          # braces: the test contains ||
+              'elif [ -z "$PY" ] && [ -n "$AGENT" ]; then',
               f'  printf "aigate-lite: {AGENT_UNPINNED_MSG % ("push" if kind == "pre-push" else "commit")}\\n" '
               '"$PINNED" >&2; exit 1',
               'elif [ -z "$PY" ]; then',
@@ -12389,8 +12655,9 @@ def hook_script(kind: str, vendored: bool, py: str, script: str, mode=None) -> s
     lines.append(f'[ -n "$PY" ] || {{ printf "aigate-lite: no Python 3.11+ found, so the {what} is blocked. Tried:%s\\n'
                  f'  fix: install Python 3.11+ or set AIGATE_PYTHON=/path/to/python3 '
                  f'(bypass once with git {what} --no-verify)\\n" "$TRIED" >&2; exit 1; }}')
-    lines.append(f"LOADER={_sh_quote(HOOK_LOADER)}")     # see HOOK_LOADER
-    run = '"$PY" $PYFLAG -P -c "$LOADER" "$SCRIPT"'
+    lines.append(f"LOADER={_sh_quote(hook_loader_for(vendored))}")     # see HOOK_LOADER
+    run = '"$PY" $PYFLAG $PYOPT -c "$LOADER" "$SCRIPT"' + (' --aigate-pin "$GATE_OK" --aigate-record "$HOOK_DIR/../aigate/installed"'
+                                                           if vendored else "")
     restore = ("restore it (git checkout -- .aigate/aigate_lite.py) or run: aigate-lite install --vendor"
                if vendored else "run: aigate-lite install")
     lines.append(f'[ -f "$SCRIPT" ] || {{ printf "aigate-lite: %s is missing\\n  fix: {restore} '
@@ -12410,8 +12677,29 @@ def hook_script(kind: str, vendored: bool, py: str, script: str, mode=None) -> s
 MARKER_TEST = ('G=${GIT_DIR:-.git}; if [ -z "$GIT_DIR" ] && [ -f .git ]; then read -r _ G < .git; fi; '
                f'[ -f "$G/{MARKER_PATH}" ] || exit 0')
 HOOK_MODE_RE = re.compile(r"^# aigate-lite mode: (\w+)", re.M)
-HOOK_AGENT_TEST = ('[ -n "' + "".join("$" + v for v in BUILTIN_AGENT_ENV) + '" ] || [ "$(printf %s "$AIGATE_PROVENANCE" | '
-                   "tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')\" = agent ]")
+# `tr` runs only when AIGATE_PROVENANCE is set at all: a person's hook spawns no process for this test
+HOOK_AGENT_TEST = ('[ -n "' + "".join("$" + v for v in BUILTIN_AGENT_ENV) + '" ] || { [ -n "$AIGATE_PROVENANCE" ] && '
+                   '[ "$(printf %s "$AIGATE_PROVENANCE" | tr \'[:upper:]\' \'[:lower:]\' | tr -d \'[:space:]\')" = agent ]; }')
+
+
+# The folder the running hook is in, told to the gate: it compares it with the hooks folder of the record (core.hooksPath, or
+# GIT_CONFIG_COUNT, can make git run a copy of the hooks from somewhere else).
+HOOK_DIR_LINES = ['HOOK_DIR="$(dirname "$0" 2>/dev/null)"',      # dirname understands the backslashes of a Windows path; a PATH without it falls back to built-ins
+                  '[ -n "$HOOK_DIR" ] || case $0 in */*) HOOK_DIR=${0%/*} ;; *) HOOK_DIR=. ;; esac',
+                  'HOOK_DIR="$(CDPATH= cd "${HOOK_DIR:-/}" && pwd)"', 'export AIGATE_HOOK_DIR="$HOOK_DIR"']
+AGENT_VAR_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+
+
+def hook_agent_lines(agent_env=()) -> list:
+    """sh lines that set AGENT=1 for an AI agent: the built-in variables, AIGATE_PROVENANCE=agent and the variables the config
+    declares (`[provenance] agent_env`, as they were when the hooks were written; no process is started for any of them), and
+    tell the loader and the gate (AIGATE_HOOK_AGENT)."""
+    names = [n for n in agent_env if isinstance(n, str) and AGENT_VAR_RE.match(n)]
+    lines = ['AGENT=""', f'if {HOOK_AGENT_TEST}; then AGENT=1; fi']
+    if names:
+        lines.append("for _v in " + " ".join(names) + '; do eval "[ -n \\"\\${$_v}\\" ]" && AGENT=1; done')
+    lines.append('if [ -n "$AGENT" ]; then export AIGATE_HOOK_AGENT=1; fi')
+    return lines
 
 
 def hook_mode(text: str) -> str:
@@ -12422,7 +12710,7 @@ def hook_mode(text: str) -> str:
     return "path" if re.search(r"^SCRIPT='", text, re.M) else "vendored"
 
 
-def installed_hook_script(kind: str, py: str) -> str:
+def installed_hook_script(kind: str, py: str, recorded=True, agent_env=()) -> str:
     """Hook for the installed mode: nothing about where the package lives is written into it. It runs, in order,
     $AIGATE_BIN, `aigate-lite` on PATH, the Python pinned at install with `-m aigate_lite`, then any Python 3.11+ on PATH that
     can import it, and otherwise stops with the install command. A candidate that cannot be executed (exit 126/127: a venv
@@ -12432,7 +12720,7 @@ def installed_hook_script(kind: str, py: str) -> str:
     what = "push" if kind == "pre-push" else "commit"
     local = f'"$HOOK_DIR/{kind}.local"'
     lines = ["#!/bin/sh", f"{HOOK_MARK} ({kind}). Remove with: aigate-lite uninstall",
-             "# aigate-lite mode: installed", 'HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"']
+             "# aigate-lite mode: installed", *([INTEGRITY_MARK] if recorded else []), *HOOK_DIR_LINES]
     if kind == "pre-push":
         lines += ['REFS="$(cat)"', 'REMOTE="$1"',
                   f'if [ -x {local} ]; then printf "%s\\n" "$REFS" | {local} "$@" || exit $?; fi',
@@ -12445,8 +12733,7 @@ def installed_hook_script(kind: str, py: str) -> str:
     generic = " ".join(_sh_quote(" ".join(c)) if len(c) > 1 else c[0] for c in PY_GENERIC)
     lines += [f"PINNED={_sh_quote(py.replace(chr(92), '/'))}",
               'TRIED=""',
-              'AGENT=""',
-              f'if {HOOK_AGENT_TEST}; then AGENT=1; fi',
+              *hook_agent_lines(agent_env),
               # an AI agent's commit: no lookup by name (a shim earlier on PATH could replace the gate) and an isolated
               # interpreter (-I ignores PYTHONPATH and the user site); a person's uses -P (no current directory on sys.path)
               'PYOPT=-P; [ -n "$AGENT" ] && PYOPT=-I',
@@ -12708,13 +12995,18 @@ def describe_hook(text) -> tuple:
 
 def cmd_install(args) -> int:
     repo = Repo.discover()
+    refused = refuse_for_agent(repo, "install", REFUSE_RECORD)
+    if refused is not None:
+        return refused
     stop = parent_repo_gate(repo, args)
     if stop is not None:
         return stop
     hooks_dir = repo.git_path("hooks")
     mode = resolve_mode(args)
     args.vendor = mode == "vendored"
-    trailer_on = bool(load_config(repo, "worktree")["gate"].get("trailer", True))     # a person's install reads the worktree's config
+    cfg = load_config(repo, "worktree")             # a person's install reads the worktree's config
+    trailer_on = bool(cfg["gate"].get("trailer", True))
+    agent_env = tuple(cfg["provenance"].get("agent_env") or ())
     hooks_path = run_git(repo.root, "config", "--get", "core.hooksPath", check=False).strip()
     if hooks_path and not args.force:
         runner = "aigate-lite" if mode == "installed" else "python3 .aigate/aigate_lite.py"
@@ -12740,6 +13032,7 @@ def cmd_install(args) -> int:
               "\nOr install plain git hooks anyway with --force (the existing hook is kept and still runs first).")
         return 1
     script = os.path.abspath(__file__)
+    approvals = []                                  # the vendored gate bytes a person approved (see HOOK_LOADER), newest first
     if args.vendor:
         dest = os.path.join(repo.root, ".aigate", "aigate_lite.py")
         os.makedirs(os.path.dirname(dest), exist_ok=True)
@@ -12749,6 +13042,11 @@ def cmd_install(args) -> int:
                 os.path.abspath(notice):
             import shutil
             shutil.copy2(notice, os.path.join(os.path.dirname(dest), "NOTICE"))
+        # this install approves only bytes it wrote or that equal this running script; a newer copy it kept is not approved
+        approvals = current_approvals(hooks_dir)
+        mine, theirs = _read_file(script), _read_file(dest)
+        if mine is not None and theirs is not None and _digest(mine) == _digest(theirs):
+            approvals = merge_approvals([f"{_digest(theirs)}:{__version__}"], approvals)
     kinds = ["pre-commit"] + ([] if args.no_pre_push else ["pre-push"]) + (["commit-msg"] if trailer_on else [])
     for kind in kinds:
         path = os.path.join(hooks_dir, kind)
@@ -12764,6 +13062,15 @@ def cmd_install(args) -> int:
             if not ours and os.path.exists(path + ".local"):
                 print(f"{path}.local already exists; resolve it by hand first.")
                 return 1
+    # The hooks are recorded (and carry the marker that says so) only when their folder is the repository's own hooks folder and the
+    # signing key can be had: a marker without a record would block every AI agent's commit.
+    own_folder = os.path.normcase(os.path.realpath(hooks_dir)) == os.path.normcase(os.path.realpath(common_hooks_dir(repo)))
+    secret = None
+    if own_folder:
+        try:
+            secret = _load_cache_secret(os.path.abspath(default_cache_dir()))
+        except OSError:
+            secret = None
     os.makedirs(hooks_dir, exist_ok=True)
     for kind in kinds:
         path = os.path.join(hooks_dir, kind)
@@ -12773,7 +13080,8 @@ def cmd_install(args) -> int:
             if not ours:                               # renamed after closing: Windows refuses open files
                 os.replace(path, path + ".local")
         with open(path, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(hook_script(kind, args.vendor, sys.executable, script, mode=mode))
+            fh.write(hook_script(kind, args.vendor, sys.executable, script, mode=mode, approved=approvals,
+                                 recorded=secret is not None, agent_env=agent_env))
         os.chmod(path, 0o755)
         print(f"installed {kind} hook -> {path}")
     if not trailer_on:
@@ -12788,6 +13096,14 @@ def cmd_install(args) -> int:
             if os.path.exists(ours + ".local"):
                 os.replace(ours + ".local", ours)
         print("commit-msg hook not installed ([gate] trailer = false)")
+    if secret is not None:
+        warn = save_record(repo, secret)
+        print(warn or f"hook integrity: the hooks are recorded and signed ({record_path(repo)}); `aigate-lite doctor` checks them")
+    else:
+        drop_record(repo)                              # a record of other hooks would call these ones modified
+        print("note: the hooks are not recorded for the integrity check ("
+              + ("they are in a folder other than the repository's own hooks folder" if not own_folder else
+                 f"the cache folder {default_cache_dir()} cannot hold the signing key") + ")")
     if mode == "installed":
         print("hook mode: installed (the hook runs $AIGATE_BIN, then `aigate-lite` on PATH, then "
               f"{sys.executable} -m aigate_lite; it never records where the package lives)")
@@ -12819,10 +13135,384 @@ def cmd_uninstall(_args) -> int:
                 if os.path.exists(path + ".local"):
                     os.replace(path + ".local", path)
                 print(f"removed {kind} hook")
+    drop_record(repo)                                  # no hooks of ours, no record
     if agent_hook_present(repo):
         print("agent hook still set: aigate-lite agent-setup --remove claude-code")
     return 0
 
+
+
+# --------------------------------------------------------------------------- hook integrity
+
+# `setup`/`install` (and `unvendor`, `trust --gate`) record the hooks they wrote in <common dir>/aigate/installed: a plain-text
+# file, no JSON (importing it costs 9 to 10 ms on a hook run), signed with HMAC-SHA256 under the result cache's key. Every
+# `check --staged` and `check --push` compares each recorded hook with it (a hook cannot report its own deletion, but the next
+# run of another hook can), and `doctor` does too. The record lives outside the work tree, so a pull cannot change it. It
+# stops accidents and a careless edit, not a program running as the same user (which can read the key); CI is the backstop.
+HOOK_KINDS = ("pre-commit", "pre-push", "commit-msg")
+RECORD_HEAD = "aigate-lite installed v1"
+RECORD_MAC = (RECORD_HEAD + "\0").encode()
+RECORD_MAX = 8192
+GATE_OK_MAX = 8
+GATE_REL = ".aigate/aigate_lite.py"
+GATE_OK_RE = re.compile(r"^GATE_OK='([^']*)'(?=\r?$)", re.M)
+REFUSE_RECORD = "installing or re-recording the gate's hooks is a person's decision; stop and ask the human"
+REFUSE_TRUST = "approving commands or the vendored gate is a person's decision; stop and ask the human"
+
+
+def record_path(repo) -> str:
+    return os.path.join(repo.common_dir, "aigate", "installed")
+
+
+def common_hooks_dir(repo) -> str:
+    return os.path.join(repo.common_dir, "hooks")
+
+
+def _digest(data) -> str:
+    """sha256 of file bytes with CRLF read as LF: an autocrlf checkout or an editor must not look like a change."""
+    return fast_sha256(data.replace(b"\r\n", b"\n"))
+
+
+def _read_file(path):
+    try:
+        return _read_retry(path)
+    except OSError:
+        return None
+
+
+def _our_hooks(repo) -> dict:
+    """kind -> bytes of each hook in the common hooks folder that carries the tool's mark."""
+    out = {}
+    for kind in HOOK_KINDS:
+        data = _read_file(os.path.join(common_hooks_dir(repo), kind))
+        if data is not None and HOOK_MARK.encode() in data:
+            out[kind] = data
+    return out
+
+
+def _is_executable(path) -> bool:
+    try:
+        return os.name == "nt" or bool(os.stat(path).st_mode & 0o111)
+    except OSError:
+        return False
+
+
+def parse_record(raw: bytes):
+    """The record as a dict, or None when it is not one of ours (too long, not UTF-8, wrong first line, text after the mac)."""
+    if len(raw) > RECORD_MAX or not raw.endswith(b"\n"):
+        return None
+    rec = {"mode": "", "dir": "hooks", "hooks": {}, "local": {}, "gate": None, "gates": [], "mac": None, "body": b""}
+    lines, offset = raw.split(b"\n")[:-1], 0
+    try:
+        lines = [ln.decode("utf-8") for ln in lines]
+    except UnicodeDecodeError:
+        return None
+    if not lines or lines[0] != RECORD_HEAD:
+        return None
+    for n, ln in enumerate(lines):
+        words = ln.split(" ")
+        if words[0] == "mac":
+            if len(words) != 2 or n != len(lines) - 1:
+                return None
+            rec["mac"], rec["body"] = words[1], raw[:offset]
+        elif words[0] == "hook" and len(words) == 4 and words[1] in HOOK_KINDS:
+            rec["hooks"][words[1]] = (words[2], words[3])
+        elif words[0] == "local" and len(words) == 3 and words[1] in HOOK_KINDS:
+            rec["local"][words[1]] = words[2]
+        elif words[0] == "mode" and len(words) == 2:
+            rec["mode"] = words[1]
+        elif words[0] == "hooks-dir" and len(words) >= 2:
+            rec["dir"] = ln[len("hooks-dir "):]
+        elif words[0] == "gate" and len(words) >= 3:
+            rec["gate"] = rec["gate"] or tuple(words[1:])        # the newest approval; `gates` has the digest of every one
+            rec["gates"].append(words[1])
+        offset += len(ln.encode("utf-8")) + 1
+    return rec
+
+
+def _folder_inside(path, parent) -> bool:
+    try:
+        parent = os.path.normcase(os.path.realpath(parent))
+        return os.path.commonpath([os.path.normcase(os.path.realpath(path)), parent]) == parent
+    except ValueError:
+        return False
+
+
+def same_hooks_dir(given, repo) -> bool:
+    """Is `given` (the folder the running hook reported: sh on Windows spells C:\\x as /c/x) the common hooks folder?"""
+    want = common_hooks_dir(repo)
+    if os.name == "nt":
+        m = re.match(r"/([A-Za-z])(/.*)?\Z", given)
+        if m:
+            given = m.group(1) + ":" + (m.group(2) or "/")
+    try:
+        return os.path.samefile(given, want)
+    except OSError:
+        return os.path.normcase(os.path.realpath(given)) == os.path.normcase(os.path.realpath(want))
+
+
+def read_record(repo):
+    """(state, record). state: gone | unreadable | nokey (no signing key to check the mac) | bad (the mac does not match) | ok.
+    Nothing is created: an AI agent's run and `doctor` only read."""
+    raw = _read_file(record_path(repo))
+    if raw is None:
+        return "gone", None
+    rec = parse_record(raw)
+    if rec is None:
+        return "unreadable", None
+    cache = os.path.abspath(default_cache_dir())
+    secret = None if _folder_inside(cache, repo.root) else _read_cache_secret(cache)      # a key in the work tree is one an agent can write
+    if secret is None:
+        return "nokey", rec
+    if rec["mac"] is None or not _same_text(fast_hmac(secret, RECORD_MAC + rec["body"]), rec["mac"]):
+        return "bad", rec
+    return "ok", rec
+
+
+def hook_integrity(repo, agent: bool, hook_dir=None):
+    """(findings, notes) for a hook run: every recorded hook compared with the record. Reads a few small files, starts no
+    process. `hook_dir` is the folder the running hook is in (AIGATE_HOOK_DIR), when a hook reported it.
+
+    An AI agent can write the hooks, the record and, with its own cache folder setting, a key; so for an agent anything but a record
+    that verifies, is for the repository's own hooks folder and lists every hook of ours is a block, and so is a record that is gone
+    while any hook of ours exists (the integrity marker could have been removed with it). A person's run is told in a note when
+    the signature cannot be checked (a cleared cache folder), and gets a fix for a record that does not describe the hooks there."""
+    findings, notes = [], []
+    state, rec = read_record(repo)
+    ours = _our_hooks(repo)
+    ask = "stop and ask the human to run: aigate-lite setup" if agent else "restore it: aigate-lite setup"
+
+    def add(rule, path, message, key):
+        f = make(rule, path, None, message, key=key, hint=ask)
+        f.human, f.person_flat = "fix", True
+        findings.append(f)
+
+    if state in ("gone", "unreadable"):
+        if agent and ours:                          # "gone" is also "never written": say that no record was found
+            add("gate.hook_missing", "(hook record)", ("no record of the hooks aigate-lite installed was found" if state == "gone"
+                else "the record of the hooks aigate-lite installed cannot be read") + ", so they cannot be checked "
+                "(and an AI agent could have changed them)", "record")
+        elif any(INTEGRITY_MARK.encode() in data for data in ours.values()):
+            notes.append(("no record of the installed hooks was found" if state == "gone" else "the record of the installed hooks "
+                          "cannot be read") + ", so they are not checked (restore it: aigate-lite setup)")
+        return findings, notes
+    if state == "nokey":
+        notes.append("the hook record has a signature that cannot be checked here (its key is missing from the cache folder); "
+                     "the hooks are still compared with it")
+    elif state == "bad":
+        notes.append("the hook record's signature does not verify (edited, or written with another key); "
+                     "the hooks are still compared with it")
+    if agent and state != "ok":
+        add("gate.hook_modified", "(hook record)", "the signature of the hook record "
+            + ("cannot be checked (its key is missing)" if state == "nokey" else "does not verify")
+            + ": an AI agent can write the hooks and the record, so the hooks cannot be trusted", "record")
+    if hook_dir and not same_hooks_dir(hook_dir, repo):
+        add("gate.hook_modified", "(hooks dir)", f"git ran the hooks from {hook_dir}, not from the repository's hooks folder "
+            f"{common_hooks_dir(repo)} that the record describes (core.hooksPath, or a copy of the hooks)", "dir")
+    if rec["dir"] != "hooks":
+        if ours or agent:
+            add("gate.hook_modified", "(hook record)", f"the hook record describes the folder {rec['dir']!r}, not the repository's "
+                "own hooks folder, so the hooks there are not covered by it", "record-dir")
+        return findings, notes
+    lacking = [k for k in ours if k not in rec["hooks"]]
+    if lacking:
+        add("gate.hook_modified", "(hook record)", "the hook record does not list " + ", ".join(lacking) + " (hooks that aigate-lite "
+            "installed are in the hooks folder): " + ("it lists none of them" if not set(rec["hooks"]) & set(ours) else "it was changed"),
+            "record-lacks")
+    for kind, (flag, digest) in rec["hooks"].items():
+        path = os.path.join(common_hooks_dir(repo), kind)
+        data = _read_file(path)
+        if data is None:
+            add("gate.hook_missing", f"(hook {kind})", f"the {kind} hook installed by aigate-lite is gone", kind)
+        elif _digest(data) != digest:
+            add("gate.hook_modified", f"(hook {kind})", f"the {kind} hook differs from the one aigate-lite installed "
+                f"(sha256 {digest[:12]} -> {_digest(data)[:12]})", kind)
+        elif flag == "x" and not _is_executable(path):
+            add("gate.hook_modified", f"(hook {kind})", f"the {kind} hook is no longer executable (chmod +x it, "
+                "or run `aigate-lite setup`)", kind)
+    return findings, notes
+
+
+def gate_approvals(text) -> list:
+    m = GATE_OK_RE.search(text)
+    return m.group(1).split() if m else []
+
+
+def merge_approvals(new, old) -> list:
+    out = []
+    for entry in [*new, *old]:
+        if entry.partition(":")[0] not in {e.partition(":")[0] for e in out}:
+            out.append(entry)
+    return out[:GATE_OK_MAX]
+
+
+def current_approvals(hooks_dir) -> list:
+    """The approval list of the hooks now installed there (the first of our vendored hooks that has one)."""
+    for kind in HOOK_KINDS:
+        data = _read_file(os.path.join(hooks_dir, kind))
+        if data is not None and HOOK_MARK.encode() in data and GATE_OK_RE.search(data.decode("utf-8", "replace")):
+            return gate_approvals(data.decode("utf-8", "replace"))
+    return []
+
+
+def build_record(repo, secret):
+    """The signed record for the hooks in the hooks folder now (None when none of them is ours)."""
+    hooks = _our_hooks(repo)
+    if not hooks:
+        return None
+    first = next(iter(hooks.values())).decode("utf-8", "replace")
+    mode = hook_mode(first)
+    lines = [RECORD_HEAD, f"written {__version__} {int(time.time())}", f"mode {mode}", "hooks-dir hooks"]
+    for kind in HOOK_KINDS:
+        if kind in hooks:
+            flag = "x" if _is_executable(os.path.join(common_hooks_dir(repo), kind)) else "-"
+            lines.append(f"hook {kind} {flag} {_digest(hooks[kind])}")
+    for kind in HOOK_KINDS:
+        if kind in hooks:
+            lines.append(f"local {kind} {int(os.path.exists(os.path.join(common_hooks_dir(repo), kind + '.local')))}")
+    if mode == "vendored":                             # a line for every gate a person approved, the newest (with its blob id) first
+        data = _read_file(os.path.join(repo.root, *GATE_REL.split("/")))
+        for n, entry in enumerate(gate_approvals(first)):
+            digest, _, version = entry.partition(":")
+            blob = "-"
+            if n == 0 and data is not None and _digest(data) == digest:
+                import hashlib
+                blob = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()       # the git blob id of the file as it is
+            lines.append(f"gate {digest} {version or 'unknown'} {blob}")
+    body = ("\n".join(lines) + "\n").encode("utf-8")
+    return body + f"mac {_hmac(secret, RECORD_MAC + body)}\n".encode("ascii")
+
+
+def save_record(repo, secret=None):
+    """Write the record for the hooks in the folder now. None when it was written (or there is nothing to record), else the
+    warning to print."""
+    try:
+        secret = secret or _load_cache_secret(os.path.abspath(default_cache_dir()))
+        raw = build_record(repo, secret)
+        path = record_path(repo)
+        if raw is None:
+            return None
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        _write_private(path, raw)
+    except OSError as e:
+        return (f"warning: the hook record could not be written ({e}); the integrity check will not see these hooks. "
+                "fix: run `aigate-lite setup` again once the cache folder is writable")
+    return None
+
+
+def drop_record(repo) -> None:
+    try:
+        os.remove(record_path(repo))
+    except OSError:
+        pass
+
+
+def _write_hook(path, text) -> None:
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+    os.chmod(tmp, 0o755)
+    os.replace(tmp, path)
+
+
+def trust_gate(repo) -> int:
+    """`trust --gate`: a person approves the vendored .aigate/aigate_lite.py as it is now. The approval is one more entry in the
+    GATE_OK line of the vendored hooks, and the record is signed again. Hooks that do not match the record are not blessed."""
+    hooks_dir = common_hooks_dir(repo)
+    ours = _our_hooks(repo)
+    vendored = {k: d.decode("utf-8", "replace") for k, d in ours.items() if GATE_OK_RE.search(d.decode("utf-8", "replace"))}
+    if not vendored:
+        old = [k for k, d in ours.items() if hook_mode(d.decode("utf-8", "replace")) == "vendored"]
+        print("aigate-lite: nothing to approve: the hooks here do not run a vendored gate with an approval list."
+              + (" They were installed by an older aigate-lite; `aigate-lite setup` records them and approves the vendored copy."
+                 if old else " (`aigate-lite setup --vendor` copies the gate into .aigate/ and installs hooks that run it.)"))
+        return 0
+    data = _read_file(os.path.join(repo.root, *GATE_REL.split("/")))
+    if data is None:
+        print(f"aigate-lite: {GATE_REL} not found, so there is nothing to approve", file=sys.stderr)
+        return 2
+    state, _rec = read_record(repo)
+    found, _notes = hook_integrity(repo, False)
+    if state != "ok" or found:
+        print(f"aigate-lite: the hooks do not match their record ({'; '.join(f.message for f in found) or 'the record is ' + state}), "
+              "so they are not approved as they are.\n  fix: look at the hooks, then run: aigate-lite setup --vendor "
+              "(it writes them again and records them)", file=sys.stderr)
+        return 1
+    version = _file_version(os.path.join(repo.root, *GATE_REL.split("/"))) or "unknown"
+    digest = _digest(data)
+    approved = current_approvals(hooks_dir)
+    print(f"Approving the vendored gate {GATE_REL}: version {version}, sha256 {digest[:12]}, {len(data)} bytes. It runs on every "
+          "commit and push of this repository, with your permissions: only approve what you reviewed.")
+    if approved:
+        print("previously approved: " + ", ".join(f"{e.partition(':')[2] or '?'} (sha256 {e.partition(':')[0][:12]})" for e in approved))
+    if digest in {e.partition(":")[0] for e in approved}:
+        print("already approved; nothing to change")
+        return 0
+    entries = merge_approvals([f"{digest}:{version}"], approved)
+    try:
+        for kind, text in vendored.items():
+            _write_hook(os.path.join(hooks_dir, kind), GATE_OK_RE.sub(lambda _m: "GATE_OK=" + _sh_quote(" ".join(entries)), text, 1))
+    except OSError as e:
+        print(f"aigate-lite: cannot update the hooks: {e}", file=sys.stderr)
+        return 2
+    warn = save_record(repo)
+    print(f"approved {GATE_REL} {version} (sha256 {digest[:12]}); the hooks and their record are updated"
+          + (f"\n{warn}" if warn else ""))
+    return 0
+
+
+def hook_manager_name(repo):
+    """The hook manager this repository uses (the same signs `doctor` already looks for), or None."""
+    path = _git_text(repo.root, "config", "--get", "core.hooksPath")
+    if os.path.exists(os.path.join(repo.root, ".pre-commit-config.yaml")):
+        return "the pre-commit framework"
+    if path or os.path.isdir(os.path.join(repo.root, ".husky")):
+        return "husky" if ".husky" in (path or ".husky") else f"core.hooksPath ({path})"
+    if any(os.path.exists(os.path.join(repo.root, n)) for n in ("lefthook.yml", "lefthook.yaml", ".lefthook.yml")):
+        return "lefthook"
+    return None
+
+
+def _doctor_integrity(repo):
+    """The `hooks.integrity` row: every recorded hook against its record, the vendored gate against its approvals. Creates nothing."""
+    state, rec = read_record(repo)
+    ours = _our_hooks(repo)
+    manager = hook_manager_name(repo)
+    if state in ("gone", "unreadable"):
+        if not ours:                                   # only hooks that do not carry the tool's mark can be a manager's
+            if manager:
+                return _check("hooks.integrity", "ok", f"integrity not checked: hooks managed by {manager}")
+            return _check("hooks.integrity", "ok", "no hooks installed by aigate-lite, so nothing to check")
+        if any(INTEGRITY_MARK.encode() in d for d in ours.values()):
+            return _check("hooks.integrity", "fail", f"the record of the installed hooks {'is gone' if state == 'gone' else 'cannot be read'}; "
+                          "an AI agent's commit is blocked until it is written again", "run: aigate-lite setup")
+        return _check("hooks.integrity", "warn", "no record: these hooks were installed by an older aigate-lite, so edits and deletions "
+                      "are not detected (and an AI agent's commit is blocked)", "run: aigate-lite setup")
+    problems, notes = [], []
+    path = _git_text(repo.root, "config", "--get", "core.hooksPath")
+    if path:
+        there = path if os.path.isabs(path) else os.path.join(repo.root, path)
+        if os.path.normcase(os.path.realpath(there)) != os.path.normcase(os.path.realpath(common_hooks_dir(repo))):
+            problems.append(f"core.hooksPath is {path}: git runs hooks from there, not from {common_hooks_dir(repo)}, where the "
+                            "recorded hooks are")
+    found, more = hook_integrity(repo, False)
+    problems += [f.message for f in found]
+    if rec["mode"] == "vendored":
+        data = _read_file(os.path.join(repo.root, *GATE_REL.split("/")))
+        approved = {e.partition(":")[0] for e in current_approvals(common_hooks_dir(repo))}
+        if data is not None and _digest(data) not in approved:
+            problems.append(f"the vendored gate {GATE_REL} was not approved (sha256 {_digest(data)[:12]})")
+    for kind, flag in rec["local"].items():
+        if flag == "0" and os.path.exists(os.path.join(common_hooks_dir(repo), kind + ".local")):
+            notes.append(f"{kind}.local appeared after the hooks were recorded; it runs before the gate")
+    if problems:
+        fix = ("review the vendored gate, then run: aigate-lite trust --gate"
+               if len(problems) == 1 and "was not approved" in problems[0] else "run: aigate-lite setup")
+        return _check("hooks.integrity", "fail", "; ".join(problems), fix)
+    if state != "ok":
+        return _check("hooks.integrity", "warn", " ".join(more), "run: aigate-lite setup (writes the record and its signature again)")
+    return _check("hooks.integrity", "ok", f"{len(rec['hooks'])} hook{'s' if len(rec['hooks']) != 1 else ''} match the signed record"
+                  + (": " + "; ".join(notes) if notes else ""))
 
 
 # --------------------------------------------------------------------------- agent-hook and agent-setup: Claude Code's PreToolUse hook
@@ -14400,6 +15090,9 @@ def cmd_setup(args) -> int:
     A repository that already has .aigate/aigate_lite.py stays vendored (`aigate-lite unvendor` switches it)."""
     import argparse
     repo = Repo.discover()
+    refused = refuse_for_agent(repo, "setup", REFUSE_RECORD)
+    if refused is not None:
+        return refused
     stop = parent_repo_gate(repo, args)
     if stop is not None:
         return stop
@@ -14437,6 +15130,9 @@ def cmd_unvendor(args) -> int:
     `git rm` that removes the copy."""
     import argparse
     repo = Repo.discover()
+    refused = refuse_for_agent(repo, "unvendor", REFUSE_RECORD)
+    if refused is not None:
+        return refused
     copy = [p for p in (".aigate/aigate_lite.py", ".aigate/NOTICE") if os.path.exists(os.path.join(repo.root, p))]
     if not installed_package() and not args.force:
         print("aigate-lite: this copy is not an installed package, so hooks in installed mode would not find it.\n"
@@ -14926,11 +15622,15 @@ def _visible(value) -> str:
 def cmd_trust(args) -> int:
     """Approve the [[commands]] in .aigate/lite.toml (the working tree's, or --rev's): exactly this list."""
     repo = Repo.discover()
-    agent = detect_provenance(dict(os.environ))
-    if agent[0] == "agent":
-        print(f"aigate-lite: refusing to trust commands for an AI agent (detected via {agent[1]}); "
-              "a person has to run `aigate-lite trust`", file=sys.stderr)
-        return 1
+    refused = refuse_for_agent(repo, "trust --gate" if args.gate else "trust", REFUSE_TRUST)   # the config's agent_env counts too
+    if refused is not None:
+        return refused
+    if args.gate:
+        if args.rev:
+            print("aigate-lite: --gate and --rev do not go together (--gate approves the vendored gate in this work tree)",
+                  file=sys.stderr)
+            return 2
+        return trust_gate(repo)
     if args.rev:
         rev = repo.commit(args.rev)
         if not rev:
@@ -15444,7 +16144,7 @@ def doctor_report(env, offline=False, fetch=None) -> list:
         else:
             checks.append(_check("repo", "ok", repo.root))
         cfg = load_config(repo, "worktree")
-        checks += [_doctor_hooks(repo, hooks_dir), _doctor_hook_manager(repo), _doctor_version(repo),
+        checks += [_doctor_hooks(repo, hooks_dir), _doctor_hook_manager(repo), _doctor_integrity(repo), _doctor_version(repo),
                    _doctor_install(repo, cfg, hooks_dir), _doctor_config(cfg), _doctor_commands(repo, cfg), _doctor_cache(cfg, repo, env),
                    _doctor_baseline(repo), _doctor_agent_hook(repo)]
         scope = load_scope(repo)
@@ -15634,8 +16334,10 @@ def build_parser():
     s = sub.add_parser("scope", help="declare which paths the current task may touch")
     s.add_argument("action", choices=("set", "add", "show", "clear"))
     s.add_argument("globs", nargs="*")
-    t = sub.add_parser("trust", help="approve the [[commands]] in .aigate/lite.toml so they may run")
+    t = sub.add_parser("trust", help="approve the [[commands]] in .aigate/lite.toml so they may run, or (--gate) the vendored gate")
     t.add_argument("--rev", help="approve the config as committed in this revision (e.g. a branch you push)")
+    t.add_argument("--gate", action="store_true",
+                   help="approve the vendored gate .aigate/aigate_lite.py as it is now (review it first); hooks run it only then")
     x = sub.add_parser("fix", help="fix debugger lines, focused tests and staged env files (shows a diff; --yes applies)")
     x.add_argument("--yes", action="store_true", help="apply the changes and stage them")
     x.add_argument("--only", metavar="RULE[,RULE]", help=f"only these rules ({', '.join(FIXABLE)})")
