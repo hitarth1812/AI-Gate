@@ -101,6 +101,24 @@ clone does not know) gets no baseline and the key is not read. With `--config FI
 must not come from the change being checked, as with the rest of the CI config. A value that is not true or false counts as
 true and is reported. An AI agent ignores the key.
 
+## `[agents]`: the block `agents-md` writes
+
+```toml
+[agents]
+file = "AGENTS.md"                                     # where `aigate-lite agents-md --write` puts the block (default)
+extra = ["Run the whole suite with `make test` before you stop."]   # your own fixed lines, added to the block
+```
+
+`file` is a plain relative path inside the repository (at most 200 characters; no `..`, no absolute or drive path, no backslash, no
+part named `.git` or `.aigate` at any depth, no part that ends in a dot or a space or is a Windows device name or a short name like
+`GIT~1`) and names a text file for agent instructions: `*.md`, `*.mdc`, `*.txt`, `.cursorrules`, `.windsurfrules` or `.clinerules`, so a
+setting can never aim `--write` at a workflow, hook, manifest or other file that runs or configures code; `--write` also resolves the real
+path and refuses a symbolic link or junction on the way. `extra` is a list of at most 20
+single-line texts of at most 200 characters of visible text: no control, format, zero-width, bidirectional, tag, variation-selector,
+filler, combining-joiner, Khmer or Mongolian invisible, private-use or unassigned character and no space other than the plain one. An invalid `file` falls back to `AGENTS.md`, and an invalid
+`extra` line is left out; each is reported as a `gate.config_invalid` finding. These keys only change the text `agents-md` prints and
+where `--write` writes it; they cannot loosen a check. An AI agent's run reads this section from HEAD like the rest of the config.
+
 ## Paths an AI agent may not change
 
 `[paths] forbidden_for_agents` lists them (a change to one is a `scope.forbidden_path` BLOCK for an AI agent). The default is

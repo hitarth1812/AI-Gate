@@ -238,14 +238,21 @@ def normal(text, version):
     return re.sub(r"\d+\.\d+s\b", "<t>", text)
 
 
-def agent_output(repo, script, fmt, scenario):
+def finding_heads(text):
+    """(action, rule, path:line) of every finding line of an agent report."""
+    return [ln.split(" ")[:3] for ln in text.splitlines() if ln.split(" ")[0] in ("BLOCK", "FIX", "WARN")]
+
+
+def agent_output(repo, script, fmt, scenario, protocol=None):
+    """`protocol`: the --agent-protocol to ask the current script for (0.6.1 has no such option, and prints what is now protocol 0)."""
     env = {"CLAUDECODE": "1"}
+    extra = ("--agent-protocol", str(protocol)) if protocol is not None and fmt == "agent" else ()
     if scenario == "push":
-        proc = gate(repo, "check", "--push", "--offline", "--format", fmt, "--color", "never", script=script, env=env,
+        proc = gate(repo, "check", "--push", "--offline", "--format", fmt, "--color", "never", *extra, script=script, env=env,
                     input=push_line(repo))
     else:
-        proc = gate(repo, "check", "--range", "main..topic", "--offline", "--format", fmt, "--color", "never", script=script,
-                    env=env)
+        proc = gate(repo, "check", "--range", "main..topic", "--offline", "--format", fmt, "--color", "never", *extra,
+                    script=script, env=env)
     text = proc.stdout
     if fmt == "json":
         doc = json.loads(text)
@@ -273,9 +280,14 @@ def scenario_repo(repo, scenario):
 @pytest.mark.parametrize("fmt", ["text", "json", "agent"])
 def test_an_ai_agent_gets_exactly_the_0_6_1_output(repo, tmp_path, scenario, fmt):
     scenario_repo(repo, scenario)
-    old = agent_output(repo, old_script(tmp_path), fmt, "push" if scenario == "push" else "range")
-    new = agent_output(repo, SCRIPT, fmt, "push" if scenario == "push" else "range")
+    where = "push" if scenario == "push" else "range"
+    old = agent_output(repo, old_script(tmp_path), fmt, where)
+    new = agent_output(repo, SCRIPT, fmt, where, protocol=0)           # the 0.6.1 layout is protocol 0: byte for byte
     assert old[1] and new == old
+    if fmt == "agent":                                                 # protocol 1: the same verdict, exit code and findings
+        one = agent_output(repo, SCRIPT, fmt, where)
+        assert one[0] == old[0] and finding_heads(one[1]) == finding_heads(old[1]) and finding_heads(old[1])
+        assert one[1].splitlines()[0].replace("protocol=1 ", "").rsplit(" who=", 1)[0] == old[1].splitlines()[0]
 
 
 # ------------------------------------------------------------------ 5. apply_on_push = false: 0.6.1 for a person

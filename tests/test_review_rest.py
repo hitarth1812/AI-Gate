@@ -358,7 +358,7 @@ def test_review_agent_format_is_the_agent_loop_format(repo):
     change(repo, BAD)
     out = review(repo, env=AGENT, fmt="agent")
     lines = out.splitlines()
-    assert lines[0].startswith("AIGATE verdict=") and lines[-1] == "END"
+    assert lines[0].startswith("AIGATE protocol=1 verdict=") and lines[-1] == "END"
     assert any(l.startswith("FIX api.unknown_symbol app/h.py:1 ") for l in lines)
 
 
@@ -375,7 +375,7 @@ def test_review_says_what_looks_good_only_when_it_is_true(repo):
 
 def test_review_with_nothing_staged_is_clean_in_every_format(repo):
     assert review(repo)["verdict"] == "pass" and "Must fix (0)" in review(repo, fmt="text")
-    assert review(repo, fmt="agent").startswith("AIGATE verdict=pass")
+    assert review(repo, fmt="agent").startswith("AIGATE protocol=1 verdict=pass")
     assert review(repo, fmt="md").startswith("## aigate-lite review: PASS")
 
 

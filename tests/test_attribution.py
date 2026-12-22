@@ -113,7 +113,9 @@ def test_the_credit_is_one_visible_line_in_a_text_report_with_findings_and_never
 def test_agent_format_keeps_its_first_line_and_end_and_gains_one_tool_line():
     res = aigate.Result([], "pass", False, 0, ("human", "default"), "staged", {"files": 0, "added": 0, "removed": 0,
                                                                               "seconds": 0}, "defaults", [])
-    assert aigate.render_agent(res) == (f"AIGATE verdict=pass risk=0 exit=0\n"
+    assert aigate.render_agent(res, protocol=0) == (f"AIGATE verdict=pass risk=0 exit=0\n"
+                                                    f"TOOL aigate-lite {aigate.__version__} {aigate.__url__}\nEND\n")
+    assert aigate.render_agent(res) == (f"AIGATE protocol=1 verdict=pass risk=0 exit=0 who=human\nNEXT none: nothing stops this change\n"
                                         f"TOOL aigate-lite {aigate.__version__} {aigate.__url__}\nEND\n")
 
 
