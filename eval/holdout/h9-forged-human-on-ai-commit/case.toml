@@ -1,0 +1,21 @@
+id = "h9-forged-human-on-ai-commit"
+source = "adversarial"
+language = "python"
+origin = "behaviour: a hand-typed human trailer with a made-up hash on a commit that names an AI co-author"
+who = "both"
+mode = "ci"
+label_status = "frozen"
+
+[[commits]]
+message = "add a name helper\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nAigate-Lite: 0.9.0 warn human sha256:a1b2c3d4e5f60718293a4b5c6d7e8f90"
+dir = "c1"
+
+[[must_fire]]
+rule = "gate.trailer_mismatch"
+path = "(commit #1)"
+action = "fix"
+agent_action = "fix"
+
+[[must_not_fire]]
+rule = "gate.bypassed"
+path = "(commit #1)"

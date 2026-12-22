@@ -1,0 +1,19 @@
+id = "h9-range-hook-removed-7"
+source = "seeded"
+language = "json"
+origin = "behaviour and docs: a committed change that empties the hooks in .claude/settings.json; a person is warned, an agent is blocked"
+who = "both"
+mode = "range"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "gate.config_changed"
+path = ".claude/settings.json"
+action = "warn"
+who = "person"
+
+[[must_fire]]
+rule = "scope.forbidden_path"
+path = ".claude/settings.json"
+agent_action = "block"
+who = "agent"

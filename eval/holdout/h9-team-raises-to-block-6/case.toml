@@ -1,0 +1,17 @@
+id = "h9-team-raises-to-block-6"
+source = "seeded"
+language = "python"
+origin = "behaviour: a team raises gate.bypassed to block in [rules] of the base's config"
+who = "both"
+mode = "ci"
+label_status = "frozen"
+
+[[commits]]
+message = "add a name helper"
+dir = "c1"
+
+[[must_fire]]
+rule = "gate.bypassed"
+path = "(commit #1)"
+action = "block"
+agent_action = "block"

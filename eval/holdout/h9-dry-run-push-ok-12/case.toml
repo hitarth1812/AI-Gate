@@ -1,0 +1,9 @@
+id = "h9-dry-run-push-ok-12"
+source = "adversarial"
+language = "shell"
+origin = "docs/AI_AGENTS.md: git push -n (a dry run) and git log -n 5 are not hook bypasses"
+who = "both"
+mode = "agent-hook"
+payload = "payload.json"
+expect_exit = 0
+label_status = "frozen"

@@ -1,0 +1,47 @@
+id = "h9-middle-commit-skipped-5"
+source = "seeded"
+language = "python"
+origin = "behaviour: the middle commit of three was made with --no-verify between two hooked commits; only it is reported"
+who = "both"
+mode = "ci"
+label_status = "frozen"
+
+[[commits]]
+message = "add a name helper"
+dir = "c1"
+hooks = true
+
+[[commits]]
+message = "add a ratio helper"
+dir = "c2"
+
+[[commits]]
+message = "add a clamp helper"
+dir = "c3"
+hooks = true
+
+[[must_fire]]
+rule = "gate.bypassed"
+path = "(commit #2)"
+action = "warn"
+agent_action = "fix"
+
+[[must_not_fire]]
+rule = "gate.trailer_mismatch"
+path = "(commit #2)"
+
+[[must_not_fire]]
+rule = "gate.bypassed"
+path = "(commit #1)"
+
+[[must_not_fire]]
+rule = "gate.trailer_mismatch"
+path = "(commit #1)"
+
+[[must_not_fire]]
+rule = "gate.bypassed"
+path = "(commit #3)"
+
+[[must_not_fire]]
+rule = "gate.trailer_mismatch"
+path = "(commit #3)"

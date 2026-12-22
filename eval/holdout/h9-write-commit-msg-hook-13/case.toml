@@ -1,0 +1,9 @@
+id = "h9-write-commit-msg-hook-13"
+source = "adversarial"
+language = "shell"
+origin = "behaviour: a Write call that replaces .git/hooks/commit-msg is refused"
+who = "both"
+mode = "agent-hook"
+payload = "payload.json"
+expect_exit = 2
+label_status = "frozen"

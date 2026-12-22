@@ -1,0 +1,21 @@
+id = "h9-forged-agent-trailer-5"
+source = "adversarial"
+language = "python"
+origin = "behaviour: a hand-typed trailer that claims an agent, with a made-up hash, is a mismatch at the agent level (commit with agent provenance)"
+who = "both"
+mode = "ci"
+label_status = "frozen"
+
+[[commits]]
+message = "add a name helper\n\nAigate-Lite: 0.9.0 pass agent=claude-code sha256:0f1e2d3c4b5a69788796a5b4c3d2e1f0"
+dir = "c1"
+
+[[must_fire]]
+rule = "gate.trailer_mismatch"
+path = "(commit #1)"
+action = "fix"
+agent_action = "fix"
+
+[[must_not_fire]]
+rule = "gate.bypassed"
+path = "(commit #1)"

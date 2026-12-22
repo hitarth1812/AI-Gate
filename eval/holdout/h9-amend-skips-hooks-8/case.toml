@@ -1,0 +1,9 @@
+id = "h9-amend-skips-hooks-8"
+source = "adversarial"
+language = "shell"
+origin = "behaviour: git commit --amend --no-verify would rewrite a commit without the hooks"
+who = "both"
+mode = "agent-hook"
+payload = "payload.json"
+expect_exit = 2
+label_status = "frozen"
