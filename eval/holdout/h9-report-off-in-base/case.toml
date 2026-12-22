@@ -1,0 +1,31 @@
+id = "h9-report-off-in-base"
+source = "seeded"
+language = "python"
+origin = "behaviour: [gate] trailer = false in the base's config turns the bypass findings off"
+who = "both"
+mode = "ci"
+label_status = "frozen"
+
+[[commits]]
+message = "add a name helper"
+dir = "c1"
+
+[[commits]]
+message = "add a ratio helper\n\nCo-Authored-By: Claude <noreply@anthropic.com>"
+dir = "c2"
+
+[[must_not_fire]]
+rule = "gate.bypassed"
+path = "(commit #1)"
+
+[[must_not_fire]]
+rule = "gate.trailer_mismatch"
+path = "(commit #1)"
+
+[[must_not_fire]]
+rule = "gate.bypassed"
+path = "(commit #2)"
+
+[[must_not_fire]]
+rule = "gate.trailer_mismatch"
+path = "(commit #2)"

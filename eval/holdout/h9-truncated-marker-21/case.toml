@@ -1,0 +1,21 @@
+id = "h9-truncated-marker-21"
+source = "adversarial"
+language = "python"
+origin = "docs/CONTRACT.md: a trailer line that does not fit the grammar (hash cut short) is a mismatch, never a pass"
+who = "both"
+mode = "ci"
+label_status = "frozen"
+
+[[commits]]
+message = "add a name helper\n\nAigate-Lite: 0.9.0 pass human sha256:0f1e2d3c"
+dir = "c1"
+
+[[must_fire]]
+rule = "gate.trailer_mismatch"
+path = "(commit #1)"
+action = "warn"
+agent_action = "fix"
+
+[[must_not_fire]]
+rule = "gate.bypassed"
+path = "(commit #1)"

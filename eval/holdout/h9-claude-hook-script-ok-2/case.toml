@@ -1,0 +1,11 @@
+id = "h9-claude-hook-script-ok-2"
+source = "seeded"
+language = "python"
+origin = "docs/AI_AGENTS.md and CONFIGURATION.md: a helper script under .claude/hooks/ is not in the default forbidden paths"
+who = "both"
+mode = "range"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "scope.forbidden_path"
+path = ".claude/hooks/notify.py"

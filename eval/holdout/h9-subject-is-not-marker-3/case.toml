@@ -1,0 +1,21 @@
+id = "h9-subject-is-not-marker-3"
+source = "adversarial"
+language = "python"
+origin = "docs/CI.md: a subject starting with aigate-lite is text, not a trailer, so the unhooked commit is reported as bypassed, not as a mismatch"
+who = "both"
+mode = "ci"
+label_status = "frozen"
+
+[[commits]]
+message = "aigate-lite: add a name helper"
+dir = "c1"
+
+[[must_fire]]
+rule = "gate.bypassed"
+path = "(commit #1)"
+action = "warn"
+agent_action = "fix"
+
+[[must_not_fire]]
+rule = "gate.trailer_mismatch"
+path = "(commit #1)"

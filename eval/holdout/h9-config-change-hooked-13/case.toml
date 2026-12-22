@@ -1,0 +1,37 @@
+id = "h9-config-change-hooked-13"
+source = "seeded"
+language = "python"
+origin = "docs/CI.md and CONFIGURATION.md: a person's hooked commit that changes the config, and a hooked commit after it, both carry a matching trailer"
+who = "both"
+mode = "ci"
+label_status = "frozen"
+
+[[commits]]
+message = "set the type suppression rule"
+dir = "c1"
+hooks = true
+
+[[commits]]
+message = "add a ratio helper"
+dir = "c2"
+hooks = true
+
+[[must_not_fire]]
+rule = "gate.bypassed"
+path = "(commit #1)"
+
+[[must_not_fire]]
+rule = "gate.bypassed"
+path = "(commit #2)"
+
+[[must_fire]]
+rule = "scope.forbidden_path"
+path = ".aigate/lite.toml"
+action = "block"
+who = "agent"
+
+[[must_fire]]
+rule = "gate.trailer_mismatch"
+path = "(commit #1)"
+action = "fix"
+who = "agent"
