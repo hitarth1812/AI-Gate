@@ -26,7 +26,7 @@ def test_an_agent_text_report_for_a_key_asks_the_human_and_shows_no_allow_route(
 def test_the_agent_format_for_a_key_asks_the_human_and_shows_no_allow_route(repo):
     stage_key(repo)
     out = repo.run("check", "--offline", "--format", "agent", env=AGENT).stdout
-    assert out.splitlines()[0].startswith("AIGATE verdict=block")
+    assert out.splitlines()[0].startswith("AIGATE protocol=1 verdict=block")
     assert ASK in out and "[[allow]]" not in out and "lite.toml:" not in out
 
 

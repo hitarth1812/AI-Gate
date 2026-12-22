@@ -40,9 +40,12 @@ def test_text_and_agent_nothing_staged_are_unchanged(repo):
     assert text.returncode == 0 and text.stdout == "aigate-lite: nothing staged to check\n"
     agent = repo.run("check", "--format", "agent")
     assert agent.returncode == 0
-    assert agent.stdout.startswith("AIGATE verdict=pass risk=0 exit=0\n") and agent.stdout.endswith("\nEND\n")
+    assert agent.stdout.startswith("AIGATE protocol=1 verdict=pass risk=0 exit=0 who=human\n") and agent.stdout.endswith("\nEND\n")
     as_agent = repo.run("check", "--format", "agent", env={"CLAUDECODE": "1"})
-    assert as_agent.returncode == 0 and as_agent.stdout == agent.stdout
+    assert as_agent.returncode == 0 and as_agent.stdout == agent.stdout.replace("who=human", "who=agent")   # protocol 1 names who ran it
+    old = repo.run("check", "--format", "agent", "--agent-protocol", "0")
+    assert old.stdout.startswith("AIGATE verdict=pass risk=0 exit=0\n") and old.stdout.endswith("\nEND\n")
+    assert repo.run("check", "--format", "agent", "--agent-protocol", "0", env={"CLAUDECODE": "1"}).stdout == old.stdout
 
 
 def test_json_nothing_staged_for_an_agent_is_the_same_pass(repo):

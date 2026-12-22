@@ -174,18 +174,24 @@ def test_review_json_keeps_every_key_and_type_and_adds_author_and_url(repo):
 def test_agent_format_has_one_tool_line_directly_before_end(repo):
     dirty(repo)
     out = lines(repo.run("check", "--offline", "--format", "agent"))
-    assert out[0].startswith("AIGATE verdict=block ") and out[-2] == TOOL and out[-1] == "END"
+    assert out[0].startswith("AIGATE protocol=1 verdict=block ") and out[-2] == TOOL and out[-1] == "END"
     assert sum(1 for ln in out if ln.startswith("TOOL ")) == 1
     clean(repo)
-    assert lines(repo.run("check", "--offline", "--format", "agent")) == ["AIGATE verdict=pass risk=0 exit=0", TOOL, "END"]
+    assert lines(repo.run("check", "--offline", "--format", "agent")) == [
+        "AIGATE protocol=1 verdict=pass risk=0 exit=0 who=human", "NEXT none: nothing stops this change", TOOL, "END"]
+    assert lines(repo.run("check", "--offline", "--format", "agent", "--agent-protocol", "0")) == [
+        "AIGATE verdict=pass risk=0 exit=0", TOOL, "END"]
 
 
 def test_agent_format_with_nothing_staged_and_for_review_has_the_tool_line(repo):
     base(repo, {"app/__init__.py": ""})
-    assert lines(repo.run("check", "--offline", "--format", "agent")) == ["AIGATE verdict=pass risk=0 exit=0", TOOL, "END"]
+    assert lines(repo.run("check", "--offline", "--format", "agent")) == [
+        "AIGATE protocol=1 verdict=pass risk=0 exit=0 who=human", "NEXT none: nothing stops this change", TOOL, "END"]
+    assert lines(repo.run("check", "--offline", "--format", "agent", "--agent-protocol", "0")) == [
+        "AIGATE verdict=pass risk=0 exit=0", TOOL, "END"]
     change(repo, {"notes.md": "hello\n"})
     out = lines(repo.run("review", "--offline", "--format", "agent"))
-    assert out[0].startswith("AIGATE verdict=") and out[-2] == TOOL and out[-1] == "END"
+    assert out[0].startswith("AIGATE protocol=1 verdict=") and out[-2] == TOOL and out[-1] == "END"
 
 
 def test_the_tool_line_is_ascii_and_carries_the_running_version():

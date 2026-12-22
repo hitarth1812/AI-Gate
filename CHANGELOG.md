@@ -3,6 +3,13 @@
 ## Unreleased
 
 ### Added
+- `aigate-lite agents-md`: prints a block of instructions for the repository's agent file between two marker lines, assembled from fixed
+  sentences, the rule table and the effective configuration (the paths an agent may not change, the task scope when one is set, and
+  `[agents] extra`). `--write [FILE]` inserts the block or replaces the one already there, keeps the file's line endings and
+  everything outside the markers, and refuses (exit 1, nothing written) for an AI agent, for broken markers, for a path outside the
+  work tree and for a symbolic link. `[agents] file` (a text file for agent instructions: `*.md`, `*.mdc`, `*.txt`, `.cursorrules`, `.windsurfrules`, `.clinerules`)
+  and `extra` are validated like the other keys (a bad value is a `gate.config_invalid` finding). `aigate-lite doctor` gets an `agents.md` row, and the agent hook refuses `agents-md --write`.
+- `--agent-protocol 0|1` on `check`, `audit`, `review` and `ci` (a usage error without `--format agent`); `--format agent` prints protocol 1 by default (see Changed).
 - `aigate-lite ci`: check the pull request this CI job is for. It works out the range from the CI variables (`GITHUB_BASE_REF`, the
   event file of a GitHub push or merge queue event, `CI_MERGE_REQUEST_DIFF_BASE_SHA` and `CI_MERGE_REQUEST_TARGET_BRANCH_NAME`
   for GitLab) or from `--range`, prints which one it used (`aigate-lite 0.9.0 · range origin/main..HEAD (from GITHUB_BASE_REF) · 6 files
@@ -80,6 +87,11 @@
   person's `AIGATE_SKIP=1` skips it without running it). Bench rows `A-integrity`, `A-integrity-cold`, `A-integrity-agent`.
 
 ### Changed
+- `--format agent` is protocol 1: the first line is `AIGATE protocol=1 verdict=... risk=... exit=... who=agent|human`, a finding line can end
+  in ` | can_autofix=yes` (a rule `aigate-lite fix` handles) or ` | ask_human=yes` (only a person can resolve it), there is exactly one
+  `NEXT` line before `TOOL` and `END`, the text of a finding is cut to 120 characters on one ASCII line and the `fix:` sentence is always the
+  tool's own. Verdicts, findings and exit codes are unchanged. `--agent-protocol 0` prints the 0.8 layout byte for byte for one minor
+  release. The agent hook's report for a stopped commit is protocol 1. The grammar and the `NEXT` rule are in docs/CONTRACT.md.
 - `.claude/settings.json` and `.claude/settings.local.json` are in the default `forbidden_for_agents` and in the files the gate
   watches: an AI agent that stages one gets `scope.forbidden_path` (BLOCK); for a person it is the `gate.config_changed` warning.
   A config that sets `forbidden_for_agents` itself keeps its own list.

@@ -110,6 +110,15 @@ agents that have an adapter, `--mode installed|vendored|path` picks how the hook
 `install`). `aigate-lite doctor` has an `agent-hook` row, and `uninstall` reminds you to remove it. See [AI_AGENTS.md](AI_AGENTS.md)
 for the list and for what it cannot see.
 
+## Instructions for your agents: `agents-md`
+
+`aigate-lite agents-md` prints a short block of instructions for the repository's agent file (`AGENTS.md`, or whatever `[agents] file`
+names): that every commit is checked, what to run, what an agent cannot do (add allow entries, change `.aigate/`, widen the scope,
+baseline findings), the paths it may not change, and the task scope when one is set. `aigate-lite agents-md --write [FILE]` inserts it
+between two marker lines or replaces the block already there, leaving the rest of the file alone; a person runs it, an AI agent is
+refused. Run it again after an upgrade (`aigate-lite doctor` warns when the block is out of date). See [AI_AGENTS.md](AI_AGENTS.md)
+and [CONFIGURATION.md](CONFIGURATION.md) (`[agents]`).
+
 ## Declaring a task scope (scope creep)
 
 ```bash
@@ -201,6 +210,10 @@ them on. The full table of what each preset changes is in
 
 - `--format text` (default), `json` (stable schema), `github` (annotations for Actions) or `sarif`
   (SARIF 2.1.0, for code-scanning uploads).
+- `--format agent` is the text for coding agents: `AIGATE protocol=1 verdict=... risk=... exit=... who=...`, one line per finding
+  (`can_autofix=yes` and `ask_human=yes` where they apply), one `NEXT` line, `TOOL`, `END`; `--agent-protocol 0` prints the 0.8 layout
+  (the flag is a usage error without `--format agent`).
+  See [CONTRACT.md](CONTRACT.md).
 - `-q` prints only what stops the commit; `-v` adds hints, fingerprints and allowed findings. A text report that prints
   a finding ends with a one-line credit (see [CREDIT.md](CREDIT.md)).
 - Exit codes: `0` pass or warnings only, `1` fix or block, `2` usage, git or internal error (one line, never a traceback). `--format json` carries `schema_version`. What stays stable (exit codes, JSON keys, rule ids, versioning and deprecation) is in [docs/CONTRACT.md](https://github.com/hitarth1812/AI-Gate/blob/main/docs/CONTRACT.md).

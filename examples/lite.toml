@@ -43,6 +43,10 @@ cache = false             # remember files the per-file checks found clean (same
 # agent_env = ["MY_AGENT_ENV_VAR"]   # extra env vars that mean "an AI agent is committing"
 # default = "agent"                  # treat every commit as AI-written (stricter)
 
+[agents]
+# file = "AGENTS.md"                 # where `aigate-lite agents-md --write` puts the block of instructions for AI agents
+# extra = ["Run the whole suite with `make test` before you stop."]   # your own fixed lines (at most 20, 200 characters each)
+
 [baseline]
 # apply_on_push = false              # default true: a person's push or range honours the committed .aigate/baseline.json
 #                                    # (the entries that were already there before the change). false: a baseline accepts only

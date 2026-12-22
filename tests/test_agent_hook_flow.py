@@ -167,7 +167,7 @@ def test_a_plain_commit_with_a_debugger_line_is_stopped_with_the_agent_report(re
     assert proc.returncode == 2 and proc.out == ""
     lines = proc.err.splitlines()
     assert lines[0] == "aigate-lite agent-hook: this commit would be stopped (verdict fix); fix these, then run the same git commit again"
-    assert lines[1].startswith("AIGATE verdict=fix risk=") and lines[-1] == "END" and lines[-2].startswith("TOOL aigate-lite ")
+    assert lines[1].startswith("AIGATE protocol=1 verdict=fix risk=") and lines[-1] == "END" and lines[-2].startswith("TOOL aigate-lite ")
     assert any(ln.startswith("FIX code.debug_leftover a.py:") for ln in lines) and proc.err.isascii()
 
 

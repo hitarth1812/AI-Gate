@@ -83,7 +83,7 @@ def test_audit_on_a_clean_repo_passes(repo):
 def test_audit_does_not_escalate_and_agent_format_works(repo):
     committed_leak(repo)
     proc = repo.run("audit", "--offline", "--format", "agent")
-    assert proc.returncode == 1 and proc.stdout.startswith("AIGATE verdict=") and proc.stdout.rstrip().endswith("END")
+    assert proc.returncode == 1 and proc.stdout.startswith("AIGATE protocol=1 verdict=") and proc.stdout.rstrip().endswith("END")
 
 
 def test_bare_command_still_runs_check(repo):

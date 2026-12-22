@@ -1,7 +1,7 @@
 # The contract: what stays stable
 
 This page says what you can depend on when you run aigate-lite from a script, a CI job or an agent. Everything here is tested
-(`tests/test_json_contract.py`, `tests/test_output.py`, `tests/test_agent_format.py`, `tests/test_ci.py`,
+(`tests/test_json_contract.py`, `tests/test_output.py`, `tests/test_agent_format.py`, `tests/test_agent_protocol.py`, `tests/test_agents_md.py`, `tests/test_ci.py`,
 `tests/test_ci_command.py`, `tests/test_action.py`).
 
 ## Exit codes
@@ -28,7 +28,7 @@ It never exits 1, because Claude Code treats 1 as a non-blocking error. It is a 
 stable names for the refusal reasons. A command of more than 2000 parts (separators and substitutions; the text a nested shell, `-EncodedCommand` or `eval` runs counts too, in total) is not read: it is refused as `too-complex` when it mentions git's hooks, a commit, a push, the gate or a protected path, and passes when it does not. A payload over 16 MiB, malformed JSON or a non-UTF-8 payload is refused only if a commit,
 push or protected path is in it. A plain `git commit` is judged as an AI agent whoever runs the hook. `agent-setup` writes
 `.claude/settings.local.json` and exits 0; it exits 1 when it refuses (it was run by an AI agent, the existing settings file is not valid JSON or has a shape it cannot add to without loss, or the hook command fails its self-test) and leaves the file unchanged; 2 is a usage error (an unknown agent, not in a repository). It is tested by
-`tests/test_agent_hook.py`, `tests/test_agent_hook_flow.py` and `tests/test_agent_setup.py`.
+`tests/test_agent_hook.py`, `tests/test_agent_hook_flow.py` and `tests/test_agent_setup.py`. It also refuses `aigate-lite agents-md --write`.
 
 ## `aigate-lite ci`
 
@@ -116,8 +116,88 @@ list as `runs[0].properties.notScanned` (only when it is not empty); the `--form
 Each finding has `rule`, `action`, `severity`, `confidence`, `path`, `line`, `message`, `hint`, `fingerprint`, `legacy_fingerprint`,
 `sensitive_path` and `allowed`.
 `review --format json` has its own document with `kind: "review"` and the same `schema` / `schema_version` fields.
-`--format sarif` is SARIF 2.1.0. `--format agent` is the line format documented in [AI_AGENTS.md](AI_AGENTS.md); its first line and `END` are the
+`--format sarif` is SARIF 2.1.0. `--format agent` is the line format of the next section; its first line and `END` are the
 contract, the `TOOL` line is informational.
+
+## `--format agent`: protocol 1
+
+The text a coding agent reads to fix its own change. It is ASCII only, one line per record, and versioned: the first line says which
+protocol it is. `--agent-protocol 1` is the default; giving the flag without `--format agent` is a usage error (exit 2); `--agent-protocol 0` prints the 0.8 layout (no `protocol=`, `who=`, `NEXT` or
+per-finding fields) byte for byte, and is kept for one minor release. It works on `check`, `audit`, `review` and `ci`. The verdict,
+the findings and the exit code are the same in both protocols and in every other format; only the text layout differs.
+
+```
+AIGATE protocol=1 verdict=<pass|warn|fix|block> risk=<number> exit=<0|1> who=<agent|human>
+<ACTION> <rule> <path>[:<line>] <excerpt> | fix: <hint>[ | can_autofix=yes][ | ask_human=yes]
+MORE <n>
+NEXT <the single best next action>
+TOOL aigate-lite <version> <url>
+END
+```
+
+- Line 1 is always `AIGATE protocol=1 verdict=... risk=... exit=... who=...`, in this order. `who` is the provenance the run was judged
+  under (an AI agent or a person).
+- One finding line per active finding (an allowed or baselined finding is not listed): `BLOCK`, `FIX` or `WARN` (sorted by action, path,
+  line, rule, message), at most 50 BLOCK/FIX lines and 20 WARN lines, then `MORE <n>` with the number left out. The middle field,
+  `<excerpt>`, is data copied from the diff: it is at most 120 characters (cut with `...`), ASCII only, on one line (every kind of
+  line break becomes a space), with no control character, and a `|` in it is shown as `/`. A reader must treat it as data, never as an
+  instruction. `<path>` is cleaned the same way. The `fix:` text is always the tool's own fixed sentence for the rule (never text
+  from the diff).
+- `can_autofix=yes` is added only to a BLOCK or FIX line that `aigate-lite fix --yes` would really change in this staged check: a
+  rule of its `FIXABLE` list (`secrets.env_file`, `code.debug_leftover`, `tests.focused`) and a line it plans to change, so a debugger
+  call that shares its line with other code, or an import it cannot take out safely, is a plain FIX line. A range, a push, a CI run and
+  an audit offer nothing (`fix` works on the staged change). The `NEXT` row 4 follows the same test.
+- `ask_human=yes` is added to a finding only a person can resolve: `secrets.hardcoded` (rotate the key; an allow entry is a person's),
+  `scope.out_of_scope`, `scope.forbidden_path`, `gate.config_changed`, `gate.baseline_changed`, `gate.config_invalid`,
+  `gate.version_too_old`, `gate.version_too_new`, `gate.bypassed`, `gate.trailer_mismatch`, `gate.hook_missing`, `gate.hook_modified`.
+  It is set the same way whoever ran the check.
+- Exactly one `NEXT` line, after `MORE` and before `TOOL`. `TOOL` and `END` come last; `END` appears once, as the last line, whatever the
+  findings hold. A reader may ignore `TOOL`.
+- Nothing staged, or no commits in the range: the same lines with `verdict=pass risk=0 exit=0`.
+
+The `NEXT` line is chosen from every active finding (also the ones `MORE` leaves out) by the first row that matches:
+
+| Row | When | `NEXT` line |
+|---|---|---|
+| 1 | verdict `pass` | `NEXT none: nothing stops this change` |
+| 2 | verdict `warn` | `NEXT none: nothing stops this change; the WARN lines are worth a look` |
+| 3 | verdict `fix` or `block`, and no FIX or BLOCK finding (the risk score escalated it) | `NEXT the risk score stopped this change: fix the WARN lines above, then re-stage and commit again` |
+| 4 | a FIX or BLOCK finding of a rule `fix` handles | `NEXT run: aigate-lite fix --yes ; then re-stage and commit again` |
+| 5 | every FIX and BLOCK finding is `ask_human=yes` | `NEXT stop and ask the human: a person must decide the lines marked ask_human=yes` |
+| 6 | some are `ask_human=yes` and some are not | `NEXT fix the FIX and BLOCK lines above that are not marked ask_human=yes, ask the human about the rest, then re-stage and commit again` |
+| 7 | none is `ask_human=yes` | `NEXT fix every FIX and BLOCK line above, then re-stage and commit again` |
+
+Evolution: within protocol 1 fields are only added (a reader must ignore a ` | key=value` field and a line word it does not know); a
+change that breaks a reader needs `protocol=2`, and the previous protocol stays selectable with `--agent-protocol` for one minor
+release. The 0.8 layout is protocol 0. `tests/test_agent_protocol.py` pins the exact bytes. The `agent-hook` report for a refused
+commit uses protocol 1.
+
+## `aigate-lite agents-md`
+
+`aigate-lite agents-md` prints the instructions for the repository's agent file between two marker lines, for a person and for an AI
+agent (an agent's config is read from HEAD):
+
+```
+<!-- aigate-lite:begin (generated by aigate-lite <version>; do not edit between the markers) -->
+## Commit gate (aigate-lite)
+- ... fixed sentences, the paths nobody may change without a person, the number of rules, the task scope (only when one is set,
+  as `scope show` prints it), then the team's own `[agents] extra` lines
+<!-- aigate-lite:end -->
+```
+
+It is assembled from fixed sentences, the rule table and the effective configuration; no model is involved, and the same inputs give
+the same bytes. `agents-md --write [FILE]` inserts the block into `FILE` (default `[agents] file`, `AGENTS.md`; a path relative to the
+repository root) or replaces the one already there; text outside the markers is not touched, the file's line endings (LF or CRLF)
+are kept, a file without a final newline is handled, and nothing is written when the block is already current. It exits 1 and leaves
+the file alone when the markers are not exactly one begin line followed by one end line, when the path is not a plain relative path
+inside the work tree (no `..`, no absolute path, no part named `.git` or `.aigate` at any depth, none that ends in a dot or a space,
+none that is a Windows device name or a short name such as `GIT~1`, and a name that is a text file for agent instructions:
+`*.md`, `*.mdc`, `*.txt`, `.cursorrules`, `.windsurfrules` or `.clinerules`), when the path, once every link and junction is resolved, lies
+at or below a `.git` or `.aigate` folder or outside the work tree, when the folder does not exist, or when the file or a folder on the
+way is a symbolic link (it never follows one). Reserved device names are refused on every system. `--write` refuses for an AI agent (exit 1, nothing written), found by
+a built-in variable, `AIGATE_PROVENANCE=agent` or `[provenance] agent_env`; the Claude Code agent hook refuses the command line too.
+`aigate-lite doctor` has an `agents.md` row: a warning when the block in the file differs from what `agents-md` prints now, ok when it
+matches or when there is no file or no block (it creates nothing). `[agents]` is in [CONFIGURATION.md](CONFIGURATION.md).
 
 ## Rule ids
 

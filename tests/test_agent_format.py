@@ -36,7 +36,7 @@ def golden_result():
 
 
 def test_golden_agent_report():
-    text = aigate.render_agent(golden_result())
+    text = aigate.render_agent(golden_result(), protocol=0)
     assert text == GOLDEN
     lines = text.splitlines()
     assert lines[0] == "AIGATE verdict=block risk=100 exit=1" and lines[-1] == "END"
@@ -47,7 +47,7 @@ def test_golden_agent_report():
 
 
 def test_ascii_only_and_no_colour():
-    text = aigate.render_agent(golden_result())
+    text = aigate.render_agent(golden_result(), protocol=0)
     text.encode("ascii")
     assert "\x1b" not in text and "->" in text
 
@@ -55,7 +55,7 @@ def test_ascii_only_and_no_colour():
 def test_caps_and_more_line():
     findings = [make("security.eval", f"src/f{i:03d}.py", 1, "eval() runs code") for i in range(60)]
     findings += [make("code.todo", f"src/t{i:03d}.py", 1, "# TODO") for i in range(30)]
-    lines = aigate.render_agent(result(findings, "fix", 100)).splitlines()
+    lines = aigate.render_agent(result(findings, "fix", 100), protocol=0).splitlines()
     assert sum(ln.startswith("FIX ") for ln in lines) == 50 and sum(ln.startswith("WARN ") for ln in lines) == 20
     assert lines[-3] == "MORE 20" and lines[-2] == TOOL_LINE.strip() and lines[-1] == "END"
 
@@ -64,11 +64,14 @@ def test_order_is_stable_across_runs_and_inputs():
     a = golden_result()
     b = golden_result()
     b.findings.reverse()
+    assert aigate.render_agent(a, protocol=0) == aigate.render_agent(b, protocol=0)
     assert aigate.render_agent(a) == aigate.render_agent(b)
 
 
 def test_pass_has_only_the_header_and_end():
-    assert aigate.render_agent(result([], "pass", 0)) == "AIGATE verdict=pass risk=0 exit=0\n" + TOOL_LINE + "END\n"
+    assert aigate.render_agent(result([], "pass", 0), protocol=0) == "AIGATE verdict=pass risk=0 exit=0\n" + TOOL_LINE + "END\n"
+    assert aigate.render_agent(result([], "pass", 0)) == ("AIGATE protocol=1 verdict=pass risk=0 exit=0 who=agent\n"
+                                                           "NEXT none: nothing stops this change\n" + TOOL_LINE + "END\n")
 
 
 def test_cli_format_agent_end_to_end(repo):
@@ -77,6 +80,6 @@ def test_cli_format_agent_end_to_end(repo):
     repo.add()
     proc = repo.run("check", "--format", "agent", env={"PYTHONIOENCODING": "cp1252"})
     lines = proc.stdout.splitlines()
-    assert proc.returncode == 1 and lines[0].startswith("AIGATE verdict=block ") and lines[-1] == "END"
+    assert proc.returncode == 1 and lines[0].startswith("AIGATE protocol=1 verdict=block ") and lines[-1] == "END"
     assert AWS_LIKE not in proc.stdout and all(ord(ch) < 128 for ch in proc.stdout)
     assert json.loads(repo.run("check", "--format", "json").stdout)["verdict"] == "block"   # json unchanged

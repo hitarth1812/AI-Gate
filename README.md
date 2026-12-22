@@ -38,6 +38,8 @@ The full table (each kind of mistake, its rules and their default actions), what
 copy-paste rules that are off for people by default are in [docs/CHECKS.md](https://github.com/hitarth1812/AI-Gate/blob/main/docs/CHECKS.md).
 `aigate-lite explain` lists all 81 rules. `aigate-lite explain <rule>` shows how to change or allow one.
 
+`aigate-lite agents-md --write` adds a block of instructions for AI agents to your `AGENTS.md`, generated from the rules and your configuration.
+
 When an AI agent commits, the gate is stricter ([docs/AI_AGENTS.md](https://github.com/hitarth1812/AI-Gate/blob/main/docs/AI_AGENTS.md)). For Claude Code, `aigate-lite agent-setup claude-code` also refuses `--no-verify`, `core.hooksPath` and the like before the command runs (best effort; the same page says what it cannot see).
 `aigate-lite review` also reads the rest of the repository for invented APIs, broken callers and claims the diff does not
 back up ([docs/REVIEWER.md](https://github.com/hitarth1812/AI-Gate/blob/main/docs/REVIEWER.md)).
