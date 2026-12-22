@@ -1,6 +1,23 @@
 # Changelog
 
-## Unreleased
+## 0.9.0 — 2026-12-22: a CI command and action, a commit trailer, agent hooks, hook integrity, agent protocol 1
+
+### Upgrading from 0.8
+- **Run `aigate-lite setup` once in every repository, as a person.** It installs the new `commit-msg` hook and records the hooks. Until
+  then an AI agent's commits are blocked (`gate.hook_missing`, `(hook record)`), because hooks from 0.8 have no record.
+- `aigate-lite setup` in 0.8 wrote `requires = ">=0.8,<0.9"` under `[gate]` in `.aigate/lite.toml`, and running it again keeps that line. Change
+  it to `">=0.9,<0.10"`; until then every check reports `gate.version_too_new`.
+- Commits made with the hooks now carry an `Aigate-Lite:` trailer line. `[gate] trailer = false` turns it off.
+- With a vendored `.aigate/aigate_lite.py`: after `setup`, a pulled gate update stops commits until a person reviews it and runs
+  `aigate-lite trust --gate`.
+- A script that reads `--format agent` sees a new first line and new fields; `--agent-protocol 0` keeps the 0.8 layout for now.
+
+### Known limits
+- An AI agent known only from `[provenance] agent_env` or `[provenance] default` in the config can remove that line in the work tree and
+  then run the commands that refuse for an agent. The built-in agent variables cannot be avoided this way.
+- `AGENTS.md` is not a protected path by default. To protect it, set `[paths] forbidden_for_agents` to the default list plus `AGENTS.md`
+  (setting the key replaces the whole list; docs/CONFIGURATION.md has the default).
+- Hook integrity and the trailer are signals, not a security boundary: see docs/ENFORCEMENT.md.
 
 ### Added
 - `aigate-lite agents-md`: prints a block of instructions for the repository's agent file between two marker lines, assembled from fixed
@@ -88,7 +105,7 @@
 
 ### Changed
 - `--format agent` is protocol 1: the first line is `AIGATE protocol=1 verdict=... risk=... exit=... who=agent|human`, a finding line can end
-  in ` | can_autofix=yes` (a rule `aigate-lite fix` handles) or ` | ask_human=yes` (only a person can resolve it), there is exactly one
+  in ` | can_autofix=yes` (`aigate-lite fix` really changes it) or ` | ask_human=yes` (only a person can resolve it), there is exactly one
   `NEXT` line before `TOOL` and `END`, the text of a finding is cut to 120 characters on one ASCII line and the `fix:` sentence is always the
   tool's own. Verdicts, findings and exit codes are unchanged. `--agent-protocol 0` prints the 0.8 layout byte for byte for one minor
   release. The agent hook's report for a stopped commit is protocol 1. The grammar and the `NEXT` rule are in docs/CONTRACT.md.

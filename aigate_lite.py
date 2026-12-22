@@ -36,7 +36,7 @@ if sys.version_info < (3, 11):    # keep this block parseable by old interpreter
                         "py -3.12" if sys.platform == "win32" else "python3.12"))
     sys.exit(2)
 
-__version__ = "0.8.0"
+__version__ = "0.9.0"
 __author__ = "Hitarth Khatiwala"
 __license__ = "Apache-2.0"
 __url__ = "https://github.com/hitarth1812/AI-Gate"
