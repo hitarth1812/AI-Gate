@@ -405,8 +405,10 @@ def test_a_symlinked_folder_is_never_followed(repo, tmp_path):
 
 
 def snapshot(root):
-    """{relative path: bytes} of every file under `root`, .git included."""
-    return {str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
+    """{relative path: bytes} of every file under `root`, .git included, but not the lock of git's own background maintenance,
+    which a git command of the test setup can create while the test is running."""
+    return {str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*"))
+            if p.name != "maintenance.lock" and p.is_file()}
 
 
 def nested_repo(repo):
