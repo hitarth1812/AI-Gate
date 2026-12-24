@@ -1,0 +1,6 @@
+[versions]
+slf4j = "2.0.13"
+
+[libraries]
+slf4j = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
+yaml = { module = "org.yaml:snakeyaml", version = "1.30" }

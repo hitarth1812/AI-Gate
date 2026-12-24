@@ -1207,7 +1207,8 @@ DEFAULT_CONFIG = {
                # always held to the limits above); a table-driven test's data rows count a quarter each
                "tests": {"function_lines": 120, "complexity": 15, "file_lines": 1500}},
     "deps": {"new_package_days": 30, "cooldown_days": 5, "first_party": [], "private": [],
-             "trusted_sources": [], "import_map": {}, "typosquat_min_weekly_downloads": 1000},
+             "trusted_sources": [], "import_map": {}, "typosquat_min_weekly_downloads": 1000,
+             "ecosystems": ["pypi", "npm", "go"]},
     "provenance": {"agent_env": [], "default": "human"},
     "review": {"test_map": {}},          # source glob -> test glob ({stem}, {dir}, {ext}) for tests.missing_for_change
     "baseline": {"apply_on_push": True},        # a person's push or range honours the committed baseline (see USAGE.md)
@@ -1220,6 +1221,7 @@ DEFAULT_CONFIG = {
 # "section.key" -> (its new name or None, the version that deprecated it). An old key keeps working, with a gate.config_invalid
 # warning, for at least two minor versions.
 DEPRECATED_KEYS: dict = {}
+ECOSYSTEMS = ("pypi", "npm", "go", "crates", "maven")       # what [deps] ecosystems may name; one that is not in the default is experimental
 BUILTIN_AGENT_ENV = ("CLAUDECODE", "AI_AGENT", "GEMINI_CLI", "AIGATE_AGENT")
 TRAILER_EXEMPT = ("merge", "squash")          # the commits `ci` leaves out of the bypass report
 
@@ -1590,6 +1592,10 @@ def validate_config(cfg: dict, problems: list) -> None:
     if not isinstance(trusted, list) or not all(isinstance(t, str) for t in trusted):
         problems.append('ci.trusted_actions must be a list of "owner/repo" patterns; the default applies')
         cfg["ci"]["trusted_actions"] = list(DEFAULT_CONFIG["ci"]["trusted_actions"])
+    ecosystems = cfg["deps"].get("ecosystems")
+    if not isinstance(ecosystems, list) or any(e not in ECOSYSTEMS for e in ecosystems):
+        problems.append(f"deps.ecosystems must be a list of {', '.join(ECOSYSTEMS)}; the default applies")
+        cfg["deps"]["ecosystems"] = list(DEFAULT_CONFIG["deps"]["ecosystems"])
     test_map = cfg["review"].get("test_map")
     if not isinstance(test_map, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in test_map.items()):
         problems.append('review.test_map must be a table of glob = "test glob", e.g. "app/**/*.py" = "tests/test_{stem}.py"')
@@ -1743,10 +1749,15 @@ class Finding:
     twin: int = 1                  # 1 for the first finding with this rule, file and key; 2, 3, ... after it
     human: str | None = None       # the action for a human's change, when softer than `action` (agents keep `action`)
     person_flat: bool = False      # a person's `human` action is final: no sensitive-path escalation (an agent still gets it)
+    experimental: bool = False     # a stable rule on ground that is still experimental (a new package ecosystem)
 
     @property
     def meta(self) -> Rule:
         return RULES[self.rule]
+
+    @property
+    def maturity(self) -> str:
+        return "experimental" if self.experimental else self.meta.maturity
 
     @property
     def fingerprint(self) -> str:
@@ -2818,7 +2829,7 @@ class Registry:
 
     TTL = {"exists": (86400, 3600), "info": (86400, 3600), "downloads": (7 * 86400, 3600), "osv": (86400, 3600),
            "vtime": (7 * 86400, 3600), "fixed": (86400, 3600)}
-    OSV_ECOSYSTEM = {"pypi": "PyPI", "npm": "npm", "go": "Go"}
+    OSV_ECOSYSTEM = {"pypi": "PyPI", "npm": "npm", "go": "Go", "crates": "crates.io", "maven": "Maven"}
 
     def __init__(self, *, offline=False, timeout=6.0, budget=20.0, use_cache=True, fixture=None):
         self.offline, self.timeout = offline, timeout
@@ -2990,6 +3001,11 @@ class Registry:
                     return self._http(f"{GO_PROXY}/{go_escape(name)}/@latest")[0] == 200
                 if eco == "pypi":
                     return self._http(f"https://pypi.org/pypi/{norm_py(name)}/json", method="HEAD")[0] == 200
+                if eco == "maven":                   # group:artifact:version, asked by its .pom file
+                    folder, _, version = name.rpartition(":")
+                    if not MAVEN_NAME.fullmatch(folder) or not MAVEN_PART.fullmatch(version):
+                        return False
+                    return self._http(f"{maven_url(folder)}{version}/{folder.split(':')[1]}-{version}.pom", method="HEAD")[0] == 200
                 status, raw = self._http(f"https://registry.npmjs.org/-/package/{npm_quote(name)}/dist-tags")
                 return status == 200 and "latest" in json.loads(raw or b"{}")
             if kind == "info":
@@ -3056,9 +3072,49 @@ class Registry:
         return {"name": name, "created": created, "versions": {v: None for v in ordered},
                 "latest": (stable or ordered)[-1], "yanked": [], "deprecated": None}
 
+    def _fetch_info_crates(self, name):
+        """The sparse index file of a crate: one JSON line per release, in the order of publication."""
+        if not CRATE_NAME.fullmatch(name):
+            return MISSING                                     # crates.io cannot hold it, so it is not sent either
+        status, raw = self._http(crate_url(name))
+        if status != 200:
+            return MISSING
+        versions, yanked = {}, []
+        for row in raw.decode("utf-8").splitlines():
+            d = json.loads(row)
+            if not isinstance(d["vers"], str):
+                raise ValueError("unexpected index line")
+            versions[d["vers"]] = d["pubtime"] if isinstance(d.get("pubtime"), str) else None
+            if d.get("yanked"):
+                yanked.append(d["vers"])
+        if not versions:
+            raise ValueError("empty index file")
+        live = [v for v in versions if v not in yanked and "-" not in v.split("+")[0]] or list(versions)
+        return {"name": name, "created": min((t for t in versions.values() if t), default=None), "versions": versions,
+                "latest": max(live, key=lambda v: release_tuple(v) or (0,)), "yanked": yanked, "deprecated": None}
+
+    def _fetch_info_maven(self, name):
+        """maven-metadata.xml of group:artifact: the list of versions (Central gives no publication times there)."""
+        if not MAVEN_NAME.fullmatch(name):
+            return MISSING
+        status, raw = self._http(maven_url(name) + "maven-metadata.xml")
+        if status != 200:
+            return MISSING
+        head, _, rest = raw.decode("utf-8").partition("<versions>")
+        versions = re.findall(r"<version>\s*([^<\s]+)\s*</version>", rest)
+        if not versions:
+            raise ValueError("unexpected metadata")
+        latest = re.search(r"<release>\s*([^<\s]+)\s*</release>", head + rest)
+        return {"name": name, "created": None, "versions": dict.fromkeys(versions), "latest": latest.group(1) if latest else versions[-1],
+                "yanked": [], "deprecated": None}
+
     def _fetch_info(self, eco, name):
         if eco == "go":
             return self._fetch_info_go(name)
+        if eco == "maven":
+            return self._fetch_info_maven(name)
+        if eco == "crates":
+            return self._fetch_info_crates(name)
         if eco == "pypi":
             status, raw = self._http(f"https://pypi.org/pypi/{norm_py(name)}/json")
             if status != 200:
@@ -5694,7 +5750,7 @@ TRUSTED_DEFAULT = ("https://pypi.org/", "https://files.pythonhosted.org/", "http
 
 @dataclasses.dataclass
 class Dep:
-    eco: str                     # pypi | npm | go
+    eco: str                     # pypi | npm | go | crates | maven
     name: str
     spec: str = ""
     source: str = "registry"     # registry | git | url | path | index | workspace
@@ -6626,7 +6682,8 @@ def go_manifest(ctx, fc, pending) -> list:
     return out
 
 
-REACHABILITY = {"go": "govulncheck ./...", "npm": "npm audit", "pypi": "pip-audit", "cargo": "cargo audit"}
+REACHABILITY = {"go": "govulncheck ./...", "npm": "npm audit", "pypi": "pip-audit", "crates": "cargo audit",
+                "maven": "mvn org.owasp:dependency-check-maven:check"}
 
 
 def vulnerable_finding(ctx, dep_eco, name, label, pinned, version, path, line, vulns, indirect=False):
@@ -6682,6 +6739,541 @@ def go_evaluate(ctx, dep, old, path) -> list:
     vulns = reg.vulns("go", name, dep.spec)
     if vulns:
         out.append(vulnerable_finding(ctx, "go", name, name, dep.spec, dep.spec, path, dep.line, vulns))
+    return out
+
+
+# Rust: Cargo.toml against the crates.io index. Experimental: only with "crates" in [deps] ecosystems.
+CRATE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}")
+CARGO_TABLES = ("dependencies", "dev-dependencies", "dev_dependencies", "build-dependencies", "build_dependencies")
+YOUNG_CRATE_DAYS = 365          # the index has no download counts: a near miss of a popular name counts when the crate is this young
+POPULAR_CRATES = frozenset(
+    "serde serde_json serde_yaml serde_derive tokio tokio-util tokio-stream futures futures-util async-trait hyper reqwest axum "
+    "actix-web warp rocket tower tower-http tonic prost clap structopt anyhow thiserror eyre color-eyre log env_logger tracing "
+    "tracing-subscriber rand rand_core getrandom regex lazy_static once_cell chrono time uuid itertools rayon crossbeam parking_lot "
+    "dashmap indexmap hashbrown smallvec bytes bitflags num-traits num-bigint libc nix winapi syn quote proc-macro2 "
+    "cfg-if memchr base64 hex sha2 sha1 md-5 hmac aes ring rustls native-tls openssl url http mime toml csv bincode "
+    "ron config dotenvy diesel sqlx rusqlite sea-orm redis mongodb postgres tempfile walkdir glob ignore globset notify "
+    "criterion proptest quickcheck mockall insta assert_cmd predicates wasm-bindgen web-sys js-sys image nalgebra ndarray polars "
+    "arrow crossterm ratatui indicatif console dialoguer colored semver flate2 zip tar tungstenite tokio-tungstenite jsonwebtoken "
+    "argon2 bcrypt secrecy zeroize either strum derive_more".split())
+
+
+def crate_url(name: str) -> str:
+    """The sparse index path: 1/a, 2/ab, 3/a/abc, ab/cd/abcd... in lower case."""
+    n = name.lower()
+    return "https://index.crates.io/" + (f"{len(n)}/{n}" if len(n) < 3 else f"3/{n[0]}/{n}" if len(n) == 3 else f"{n[:2]}/{n[2:4]}/{n}")
+
+
+def cargo_allows(spec: str, version: str):
+    """Does a Cargo requirement allow this release? None when it cannot be told (a pre-release, or not a requirement)."""
+    have = release_tuple(version)
+    if have is None or "-" in version.split("+")[0]:
+        return None
+    have = (*have, 0, 0)[:3]
+    for part in (spec or "*").split(","):
+        m = re.fullmatch(r"\s*(\^|~|=|>=|<=|>|<)?\s*(?:(\d+)(?:\.(\d+|[*xX]))?(?:\.(\d+|[*xX]))?(?:\+[\w.-]+)?|[*xX])\s*", part)
+        if not m:
+            return None
+        op, given = m.group(1), [int(g) for g in m.group(2, 3, 4) if g and g.isdigit()]
+        if not given:
+            continue
+        low = tuple(given + [0] * (3 - len(given)))
+        after = lambda at: (*given[:at], given[at] + 1, *[0] * (2 - at))                 # noqa: E731
+        wild = "*" in part or "x" in part.lower()
+        if op in (">=", ">", "<", "<="):
+            full = len(given) == 3
+            ok = {">=": have >= low, "<": have < low, ">": have > low if full else have >= after(len(given) - 1),
+                  "<=": have <= low if full else have < after(len(given) - 1)}[op]
+        elif op == "=" or wild:
+            ok = have[:len(given)] == tuple(given)
+        elif op == "~":
+            ok = low <= have < after(min(1, len(given) - 1))
+        else:
+            ok = low <= have < after(next((i for i, g in enumerate(given) if g), len(given) - 1))
+        if not ok:
+            return False
+    return True
+
+
+def parse_cargo(text: str, path: str) -> dict | None:
+    """{key: Dep} of every dependency table of a Cargo.toml, or None when it is not TOML. `workspace = true` is judged where the
+    version is written: in the root manifest."""
+    try:
+        doc = tomllib.loads(text.lstrip("\ufeff"))
+    except tomllib.TOMLDecodeError:
+        return None
+    table = lambda d, key: d[key] if isinstance(d, dict) and isinstance(d.get(key), dict) else {}      # noqa: E731
+    found = [(t, table(doc, t)) for t in CARGO_TABLES] + [("workspace", table(table(doc, "workspace"), "dependencies"))]
+    for cfg, target in table(doc, "target").items():
+        found += [(f"{cfg}.{t}", table(target, t)) for t in CARGO_TABLES]
+    found += [("patch", {k: v for k, v in table(table(doc, "patch"), at).items() if isinstance(v, dict) and ("git" in v or "path" in v)})
+              for at in table(doc, "patch")]
+    base, deps = path.rsplit("/", 1)[0] + "/" if "/" in path else "", {}
+    for where, entries in found:
+        for name, value in entries.items():
+            value = {"version": value} if isinstance(value, str) else value
+            if not isinstance(value, dict) or value.get("workspace"):
+                continue
+            get = lambda key: value[key] if isinstance(value.get(key), str) else ""                    # noqa: E731,B023
+            dep = Dep("crates", name, get("version"), "registry", None, path, get("package") or None)
+            if get("git"):
+                dep.source, dep.spec = "git", get("git")
+            elif get("path"):
+                at = os.path.normpath(base + get("path")).replace("\\", "/")
+                dep.source, dep.spec = "path" if at.startswith("..") or re.match(r"/|[A-Za-z]:", at) else "workspace", get("path")
+            elif get("registry") or get("registry-index"):
+                dep.source = "index"
+            deps.setdefault(name, dep) if deps.get(name, dep).spec == dep.spec else deps.setdefault(f"{where}:{name}", dep)
+    return deps
+
+
+def cargo_requirements(new_text, old_text, path, added, dcfg) -> tuple:
+    """([findings], [(dep, old dep)]) of a changed Cargo.toml: what the text alone tells, and what the index must be asked about."""
+    new = parse_cargo(new_text, path)
+    if new is None:
+        return [make("deps.unverified", path, None, "Cargo.toml could not be parsed, so its crates were not checked", key="parse")], []
+    old_deps, out, wanted = parse_cargo(old_text, path) or {} if old_text else {}, [], []
+    for key, dep in new.items():
+        old = old_deps.get(key)
+        if old and (old.spec, old.source, old.alias) == (dep.spec, dep.source, dep.alias):
+            continue
+        dep.line = find_line(new_text, dep.name, added)
+        if dep.source == "git":
+            out.append(make("deps.untrusted_source", path, dep.line, f"{dep.name} is installed from git ({safe_url(dep.spec)})", key=dep.name))
+        elif dep.source == "path":
+            out.append(make("deps.local_source", path, dep.line, f"{dep.name} is installed from a path outside the repository", key=dep.name))
+        elif dep.source == "registry" and not path_matches(dep.alias or dep.name, dcfg["private"]):
+            wanted.append((dep, old))
+    return out, wanted
+
+
+def cargo_locked(ctx, manifest, name) -> list:
+    """The versions of a crate in the nearest Cargo.lock at or above the manifest."""
+    folder = manifest.split("/")[:-1]
+    while True:
+        text = ctx.read_new("/".join([*folder, "Cargo.lock"]))
+        if text is not None:
+            return re.findall(rf'(?m)^name = "{re.escape(name)}"\r?\nversion = "([^"\n]+)"', text)
+        if not folder:
+            return []
+        folder.pop()
+
+
+def crate_version(ctx, dep, info, path):
+    """The release to judge: the one an exact requirement names, else the one Cargo.lock holds for it, else None."""
+    versions = info.get("versions") or {}
+    exact = re.fullmatch(r"\s*=\s*(\d+\.\d+\.\d+[^\s,]*)\s*", dep.spec)
+    if exact:
+        return exact.group(1) if exact.group(1) in versions else None
+    return next((v for v in cargo_locked(ctx, path, dep.alias or dep.name) if v in versions and cargo_allows(dep.spec, v)), None)
+
+
+def crate_evaluate(ctx, dep, old, path) -> list:
+    """Findings for one new or changed crate requirement."""
+    out, reg, dcfg = [], ctx.registry, ctx.cfg["deps"]
+    name = dep.alias or dep.name
+    label = f"{dep.name} (crate {name})" if dep.alias else f"crate {name}"
+    info = reg.info("crates", name)
+    if info is None:
+        return unverified(ctx, path, dep.line, f"{label}: could not reach crates.io to verify it", name)
+    near = typosquat_of("crates", name)
+    if info == MISSING:
+        swapped = name.replace("-", "_") if "-" in name else name.replace("_", "-")
+        near = swapped if swapped != name and isinstance(reg.info("crates", swapped), dict) else near
+        return [make("deps.hallucinated", path, dep.line, f"{label} does not exist on crates.io" + (f"; did you mean '{near}'?" if near else ""),
+                     key=name)]
+    versions, yanked = info.get("versions") or {}, set(info.get("yanked") or ())
+    allowed = {v: cargo_allows(dep.spec, v) for v in versions}
+    version = crate_version(ctx, dep, info, path)
+    if version is None and None not in (a for v, a in allowed.items() if "-" not in v.split("+")[0]) and not any(allowed.values()):
+        return [make("deps.hallucinated", path, dep.line, f"{label} has no version that fits '{dep.spec}' on crates.io", key=f"{name}@{dep.spec}")]
+    fits = [v for v in versions if allowed[v]]
+    if version in yanked or version is None and fits and yanked.issuperset(fits):
+        out.append(make("deps.deprecated", path, dep.line, f"{label} {version or repr(dep.spec)} was yanked by its maintainers", action="fix",
+                        key=f"{name}@{version or dep.spec}"))
+    age = age_days(info.get("created"))
+    if old is None and age is not None:
+        if age < dcfg["new_package_days"]:
+            out.append(make("deps.new_package", path, dep.line, f"{label} was first published {age_text(age)} ago", key=name))
+        if near and age < YOUNG_CRATE_DAYS:
+            out.append(make("deps.typosquat", path, dep.line, f"{label} is one or two edits from the popular '{near}' and was first published "
+                            f"{age_text(age)} ago", key=name))
+    pick = version or max((v for v in fits if v not in yanked), key=lambda v: release_tuple(v) or (0,), default=None)
+    age = age_days(versions.get(pick)) if pick else None
+    if age is not None and age < dcfg["cooldown_days"]:
+        before = old and crate_version(ctx, old, info, path)
+        if version is None:
+            f = make("deps.version_cooldown", path, dep.line, f"{label} '{dep.spec or '*'}' allows {pick}, published {age_text(age)} ago; a "
+                     "fresh build will pick it up", action="warn", key=f"{name}@{pick}", hint="Commit Cargo.lock so that builds are repeatable.")
+            f.human = "pass"                     # every plain Cargo requirement is a range: information for a person, a warning for an agent
+            out.append(f)
+        elif not (before and before != version and reg.vulns("crates", name, before)):               # security bumps are exempt
+            out.append(make("deps.version_cooldown", path, dep.line, f"{label} {version} was published {age_text(age)} ago (cooldown: "
+                            f"{dcfg['cooldown_days']} days)", key=f"{name}@{version}"))
+    vulns = version and reg.vulns("crates", name, version)
+    if vulns:
+        out.append(vulnerable_finding(ctx, "crates", name, label, version, version, path, dep.line, vulns))
+    return out
+
+
+def check_crates(ctx) -> list:
+    out, wanted = [], []
+    for fc in ctx.changes:
+        if fc.name != "Cargo.toml" or fc.deleted or fc.binary or fc.symlink or ctx.ignored(fc.path):
+            continue
+        text = ctx.new_text(fc)
+        if text is not None:
+            found, asked = cargo_requirements(text, ctx.old_text(fc), fc.path, fc.added, ctx.cfg["deps"])
+            out += found
+            wanted += [(dep, old, fc.path) for dep, old in asked]
+    reg = ctx.registry
+    reg.prefetch([("info", "crates", d.alias or d.name) for d, _, _ in wanted])
+    infos = [(d, path, reg.info("crates", d.alias or d.name)) for d, _, path in wanted]
+    pins = [(d, crate_version(ctx, d, info, path)) for d, path, info in infos if isinstance(info, dict)]
+    reg.prefetch([("osv", "crates", d.alias or d.name, v) for d, v in pins if v])
+    for dep, old, path in wanted:
+        out += crate_evaluate(ctx, dep, old, path)
+    for f in out:
+        f.experimental, f.human = True, "fix" if f.action == "block" else f.human
+    return out
+
+
+# Java and Kotlin: pom.xml, Gradle files and version catalogs against Maven Central. Experimental: only with "maven" in [deps] ecosystems.
+MAVEN_PART = re.compile(r"(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9_.+-]{0,199}")
+MAVEN_NAME = re.compile(rf"{MAVEN_PART.pattern}:{MAVEN_PART.pattern}")
+MAVEN_HOSTS = ("https://repo1.maven.org/", "https://repo.maven.apache.org/", "https://maven.google.com", "https://dl.google.com/",
+               "https://plugins.gradle.org/")
+# published in Google's repository and not on Central, so a missing name says nothing
+GOOGLE_MAVEN = ("androidx.", "android.arch.", "com.android.", "com.google.android.", "com.google.firebase", "com.google.gms", "com.google.mlkit")
+NOT_PUBLISHED = frozenset(("org.eclipse.m2e:lifecycle-mapping",))       # settings for Eclipse in the shape of a plugin; it exists nowhere
+XML_DOCTYPE = re.compile(r"(?i)<!\s*(?:DOCTYPE|ENTITY)")
+JVM_FILES = 3000                # at most this many build files of a repository are read for its modules and repositories
+POPULAR_MAVEN = frozenset(
+    "com.google.guava:guava com.google.code.gson:gson com.fasterxml.jackson.core:jackson-databind com.fasterxml.jackson.core:jackson-core "
+    "com.fasterxml.jackson.core:jackson-annotations org.apache.commons:commons-lang3 commons-io:commons-io commons-codec:commons-codec "
+    "org.apache.commons:commons-collections4 org.apache.commons:commons-text org.apache.httpcomponents:httpclient org.slf4j:slf4j-api "
+    "org.apache.httpcomponents.client5:httpclient5 ch.qos.logback:logback-classic org.apache.logging.log4j:log4j-core "
+    "org.apache.logging.log4j:log4j-api org.projectlombok:lombok junit:junit org.junit.jupiter:junit-jupiter "
+    "org.junit.jupiter:junit-jupiter-api org.mockito:mockito-core org.assertj:assertj-core org.hamcrest:hamcrest "
+    "org.testcontainers:testcontainers org.springframework:spring-core org.springframework:spring-context org.springframework:spring-web "
+    "org.springframework.boot:spring-boot-starter org.springframework.boot:spring-boot-starter-web "
+    "org.springframework.boot:spring-boot-starter-test org.springframework.boot:spring-boot-starter-data-jpa "
+    "org.hibernate.orm:hibernate-core org.postgresql:postgresql com.mysql:mysql-connector-j com.h2database:h2 com.zaxxer:HikariCP "
+    "org.flywaydb:flyway-core org.liquibase:liquibase-core redis.clients:jedis io.lettuce:lettuce-core org.mongodb:mongodb-driver-sync "
+    "org.apache.kafka:kafka-clients com.rabbitmq:amqp-client io.netty:netty-all io.projectreactor:reactor-core io.reactivex.rxjava3:rxjava "
+    "com.squareup.okhttp3:okhttp com.squareup.retrofit2:retrofit com.squareup.moshi:moshi org.jetbrains.kotlin:kotlin-stdlib "
+    "org.jetbrains.kotlinx:kotlinx-coroutines-core org.jetbrains.kotlinx:kotlinx-serialization-json io.ktor:ktor-server-core "
+    "com.google.protobuf:protobuf-java io.grpc:grpc-stub io.micrometer:micrometer-core org.yaml:snakeyaml org.jsoup:jsoup "
+    "org.apache.poi:poi com.google.inject:guice com.google.dagger:dagger io.jsonwebtoken:jjwt-api com.auth0:java-jwt "
+    "org.bouncycastle:bcprov-jdk18on org.mapstruct:mapstruct io.swagger.core.v3:swagger-annotations org.quartz-scheduler:quartz "
+    "com.github.ben-manes.caffeine:caffeine org.apache.spark:spark-core_2.12 org.scala-lang:scala-library".split())
+
+
+def maven_url(name: str) -> str:
+    group, artifact = name.split(":")
+    return f"https://repo1.maven.org/maven2/{group.replace('.', '/')}/{artifact}/"
+
+
+def _expand(value, props, rx=re.compile(r"\$\{([^{}]+)\}")) -> str | None:
+    """`value` with its properties filled in, or None when one is not known here (or refers to itself)."""
+    for _ in range(8):
+        new = rx.sub(lambda m: props.get(next(g for g in m.groups() if g is not None), m.group()), value)
+        if new == value or len(new) > 500:
+            break
+        value = new
+    return None if "$" in value else value.strip()
+
+
+def pom_model(text: str):
+    """What a pom.xml says: {"self", "parent", "props", "deps", "repos"}. "refused" for a document type (it can define entities:
+    no build file needs one), None for text that is not a POM."""
+    if XML_DOCTYPE.search(text):
+        return "refused"
+    import xml.etree.ElementTree as ET
+    try:
+        root = ET.fromstring(text.lstrip("\ufeff"))
+    except (ET.ParseError, ValueError, RecursionError):
+        return None
+    kids = lambda e, *names: [c for c in e if isinstance(c.tag, str) and c.tag.rpartition("}")[2] in names]      # noqa: E731
+
+    def below(e, *steps):
+        found = [e]
+        for step in steps:
+            found = [c for f in found for c in kids(f, step)]
+        return found
+
+    def value(e, name):
+        return next(((c.text or "").strip() for c in kids(e, name)), "")
+    if root.tag.rpartition("}")[2] != "project":
+        return None
+    parts = [root, *below(root, "profiles", "profile")]
+    deps, repos, props = [], [], {}
+    for part in parts:
+        for e in below(part, "properties"):
+            for p in e:
+                if isinstance(p.tag, str):
+                    props.setdefault(p.tag.rpartition("}")[2], (p.text or "").strip())
+        plugins = below(part, "build", "plugins", "plugin") + below(part, "build", "pluginManagement", "plugins", "plugin")
+        for e in plugins:
+            deps.append((value(e, "groupId") or "org.apache.maven.plugins", value(e, "artifactId"), value(e, "version")))
+        for e in (*below(part, "dependencies", "dependency"), *below(part, "dependencyManagement", "dependencies", "dependency"),
+                  *(d for p in plugins for d in below(p, "dependencies", "dependency"))):
+            if value(e, "scope") != "system":
+                deps.append((value(e, "groupId"), value(e, "artifactId"), value(e, "version")))
+        repos += [value(e, "url") for e in (*below(part, "repositories", "repository"), *below(part, "pluginRepositories", "pluginRepository"))]
+    parent = next(iter(kids(root, "parent")), None)
+    if parent is not None:
+        rel = kids(parent, "relativePath")
+        parent = (value(parent, "groupId"), value(parent, "artifactId"), value(parent, "version"), value(parent, "relativePath") if rel else "../pom.xml")
+    own = (value(root, "groupId") or (parent[0] if parent else ""), value(root, "artifactId"), value(root, "version") or (parent[2] if parent else ""))
+    return {"self": own, "parent": parent, "props": props, "deps": deps, "repos": [r for r in repos if r]}
+
+
+def pom_requirements(read, path, model) -> list:
+    """[(group:artifact, version or "")] of a pom.xml, with the properties of its parents in this repository. A parent that is not in
+    the repository is a requirement too."""
+    props, deps, at, seen = {}, list(model["deps"]), path, set()
+    first, chain = model, 0
+    while model:
+        group, _, version = model["self"]
+        for key, val in (*model["props"].items(), *((f"{p}.{k}", v) for p in ("project", "pom") for k, v in (("version", version), ("groupId", group)))):
+            props.setdefault(key, val)
+        parent = model["parent"]
+        if not parent:
+            break
+        props.setdefault("project.parent.version", parent[2])
+        at = os.path.normpath((at.rsplit("/", 1)[0] + "/" if "/" in at else "") + parent[3]).replace("\\", "/") if parent[3] else ""
+        if at and not at.endswith(".xml"):
+            at += "/pom.xml"
+        text = read(at) if at and at not in seen and not at.startswith("..") and chain < 8 else None
+        above = pom_model(text) if text else None
+        if not isinstance(above, dict) or above["self"][1] != parent[1]:
+            deps.append(parent[:3])
+            break
+        seen.add(at)
+        model, chain = above, chain + 1
+    out = {}
+    for group, artifact, version in deps:
+        group, artifact = _expand(group, props), _expand(artifact, props)
+        if group and artifact and f"{group}:{artifact}" != ":".join(first["self"][:2]):
+            out[f"{group}:{artifact}", _expand(version, props) or ""] = None
+    return list(out)
+
+
+GRADLE_TOKEN = re.compile(
+    r"""(?P<s>\'{3}[^']*(?:'{1,2}(?!')[^']*)*(?:'{3}|\Z)|"{3}[^"]*(?:"{1,2}(?!")[^"]*)*(?:"{3}|\Z)|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')"""
+    r"""|(?P<c>//[^\n]*|/\*[^*]*(?:\*(?!/)[^*]*)*(?:\*/|\Z))|(?P<o>(?:\b(?P<w>dependencies|publishing)\s{0,20})?\{)|(?P<e>\})""")
+GRADLE_COORD = re.compile(r"""(['"])([\w.${}-]+):([\w.${}-]+)(?::([^'":@\s]*))?(?::[^'"@\s]*)?(?:@\w+)?\1""")
+GRADLE_MAP = re.compile(r"""\bgroup\s{0,9}[:=]\s{0,9}(['"])([^'"\s]+)\1\s{0,99},\s{0,99}name\s{0,9}[:=]\s{0,9}(['"])([^'"\s]+)\3"""
+                        r"""(?:\s{0,99},\s{0,99}version\s{0,9}[:=]\s{0,9}(['"])([^'"\s]+)\5)?""")
+GRADLE_VAR = re.compile(r"""(?m)(?:^[ \t]{0,40}|\b(?:def|val|var|String|ext\.)[ \t]{0,9})([A-Za-z_]\w{0,80})[ \t]{0,9}=[ \t]{0,9}(['"])([^'"$\n]{1,80})\2""")
+GRADLE_USE = re.compile(r"\$(?:\{([\w.]+)\}|([A-Za-z_]\w*))")
+GRADLE_REPO = re.compile(r"""\bmaven\s{0,9}(?:\{[^{}'"]{0,200}\burl\b[^'"{}]{0,40}|\(\s{0,9}(?:url\s{0,9}=\s{0,9})?)(['"])([^'"\s]+)\1""")
+GRADLE_OTHER = re.compile(r"\b(?:google|jcenter|gradlePluginPortal|mavenLocal|ivy|flatDir|maven)\s{0,9}[({]|\bincludeBuild\b")
+
+
+def gradle_blocks(text) -> tuple:
+    """(text without comments, [the text of each outermost dependencies block with its offset], text without publishing blocks)."""
+    code, stack, spans, hidden, at = [], [], [], [], 0
+    for m in GRADLE_TOKEN.finditer(text):
+        if m.group("c"):
+            code += [text[at:m.start()], re.sub(r"[^\n]", " ", m.group())]
+            at = m.end()
+        elif m.group("o"):
+            stack.append((m.group("w"), m.end()))
+        elif m.group("e") and stack:
+            word, start = stack.pop()
+            if word:
+                (spans if word == "dependencies" else hidden).append((start, m.start()))
+    code = "".join([*code, text[at:]])
+    outer, end = [], -1
+    for a, b in sorted(spans):
+        if a > end:
+            outer.append((a, code[a:b]))
+            end = b
+    public = code
+    for a, b in hidden:
+        public = public[:a] + " " * (b - a) + public[b:] if len(hidden) < 20 else public
+    return code, outer, public
+
+
+def gradle_requirements(read, path, text) -> tuple:
+    """([(group:artifact, version or "", line)], [repository urls], uses other repositories) of a Gradle build or settings file."""
+    code, blocks, public = gradle_blocks(text)
+    props = {m.group(1): m.group(3) for m in GRADLE_VAR.finditer(code)}
+    folder = path.split("/")[:-1]
+    while any("$" in b for _, b in blocks):
+        for m in re.finditer(r"(?m)^[ \t]{0,40}([\w.]+)[ \t]{0,9}[=:][ \t]{0,9}(\S+)", read("/".join([*folder, "gradle.properties"])) or ""):
+            props.setdefault(m.group(1), m.group(2))
+        if not folder:
+            break
+        folder.pop()
+    out = []
+    for start, block in blocks:
+        for rx, groups in ((GRADLE_COORD, (2, 3, 4)), (GRADLE_MAP, (2, 4, 6))):
+            for m in rx.finditer(block):
+                group, artifact, version = (_expand(g or "", props, GRADLE_USE) for g in m.group(*groups))
+                if group and artifact and ("." in group or version):
+                    out.append((f"{group}:{artifact}", version or "", code.count("\n", 0, start + m.start(groups[0])) + 1))
+    urls = [m.group(2) for m in GRADLE_REPO.finditer(public) if "://" in m.group(2)]
+    return out, urls, GRADLE_OTHER.search(public) is not None
+
+
+def catalog_requirements(text) -> list | None:
+    """[(group:artifact, version or "")] of a Gradle version catalog, or None when it is not TOML."""
+    try:
+        doc = tomllib.loads(text.lstrip("\ufeff"))
+    except tomllib.TOMLDecodeError:
+        return None
+    versions, libraries = (doc[k] if isinstance(doc.get(k), dict) else {} for k in ("versions", "libraries"))
+    out = []
+    for lib in libraries.values():
+        if isinstance(lib, str):
+            name, _, version = lib.rpartition(":") if lib.count(":") == 2 else (lib, "", "")
+        elif isinstance(lib, dict):
+            name = lib.get("module") or f"{lib.get('group')}:{lib.get('name')}"
+            version = lib.get("version", "")
+            version = versions.get(version["ref"], "") if isinstance(version, dict) and isinstance(version.get("ref"), str) else version
+            if isinstance(version, dict):
+                version = version.get("strictly") or version.get("require") or version.get("prefer") or ""
+        else:
+            continue
+        if isinstance(name, str) and name.count(":") == 1:
+            out.append((name, version if isinstance(version, str) else ""))
+    return out
+
+
+def jvm_kind(path) -> str | None:
+    base = path.rsplit("/", 1)[-1]
+    return "pom" if base == "pom.xml" else "gradle" if base.endswith((".gradle", ".gradle.kts")) else \
+        "catalog" if base.endswith(".versions.toml") else None
+
+
+def _jvm_read(read, path, text) -> tuple:
+    """(requirements as (name, version, line), repository urls, other repositories?, problem) of one build file."""
+    kind = jvm_kind(path)
+    if kind == "gradle":
+        return (*gradle_requirements(read, path, text), None)
+    if kind == "catalog":
+        found = catalog_requirements(text)
+        return [(n, v, None) for n, v in found or []], [], False, "parse" if found is None else None
+    model = pom_model(text)
+    if not isinstance(model, dict):
+        return [], [], False, model or "parse"
+    return [(n, v, None) for n, v in pom_requirements(read, path, model)], model["repos"], bool(model["repos"]), None
+
+
+def jvm_requirements(read, path, new_text, old_text, added, dcfg) -> tuple:
+    """([findings], [(dep, old dep)]) of a changed build file: what the text alone tells, and what Central must be asked about."""
+    new, urls, _other, problem = _jvm_read(read, path, new_text)
+    base = path.rsplit("/", 1)[-1]
+    if problem == "refused":
+        f = make("gate.not_scanned", path, None, f"{base} has a document type (<!DOCTYPE ...>), so its dependencies were not read", key="doctype",
+                 hint="Remove the document type: a build file needs none, and it can pull in other files.")
+        f.human = "warn"
+        return [f], []
+    if problem:
+        return [make("deps.unverified", path, None, f"{base} could not be parsed, so its dependencies were not checked", key="parse")], []
+    old, old_urls = {}, set()
+    if old_text:
+        rows, before, _o, _p = _jvm_read(read, path, old_text)
+        old_urls = set(before)
+        for name, version, _line in rows:
+            old.setdefault(name, []).append(version)
+    out, wanted, seen = [], [], set()
+    trusted = TRUSTED_DEFAULT + MAVEN_HOSTS + tuple(dcfg["trusted_sources"])
+    for url in dict.fromkeys(urls):
+        if url not in old_urls and "$" not in url and classify_source(url, trusted) in ("git", "url"):
+            out.append(make("deps.untrusted_source", path, find_line(new_text, url, added), f"custom Maven repository {safe_url(url)}", key=url))
+    for name, version, line in new:
+        if (name, version) in seen or version in old.get(name, ()):
+            continue
+        seen.add((name, version))
+        if name in NOT_PUBLISHED or any(path_matches(n, dcfg["private"]) for n in (name, name.split(":")[0])):
+            continue
+        artifact = name.split(":")[1]
+        line = line or base == "pom.xml" and find_line(new_text, f"<artifactId>{artifact}</artifactId>", added) or find_line(new_text, artifact, added)
+        dep = Dep("maven", name, version, "registry", line, path)
+        wanted.append((dep, Dep("maven", name, old[name][0], "registry", None, path) if name in old else None))
+    return out, wanted
+
+
+def jvm_project(ctx) -> tuple:
+    """(coordinates of the modules in this repository, does any build file use a repository besides Central)."""
+    if "jvm_project" not in ctx.cache:
+        own, other = set(), False
+        for path in [p for p in ctx.files if jvm_kind(p) in ("pom", "gradle")][:JVM_FILES]:
+            text = ctx.read_new(path)
+            if not text or len(text) > MAX_BYTES:
+                continue
+            if jvm_kind(path) == "pom":
+                model = pom_model(text)
+                if isinstance(model, dict):
+                    own.add(":".join(model["self"][:2]))
+                    other = other or bool(model["repos"])
+            else:
+                other = other or GRADLE_OTHER.search(gradle_blocks(text)[2]) is not None
+        ctx.cache["jvm_project"] = own, other
+    return ctx.cache["jvm_project"]
+
+
+def jvm_evaluate(ctx, dep, old, path, foreign_parent) -> list:
+    """Findings for one new or changed Maven coordinate. Central gives no publication times, so there are no age rules."""
+    reg, name, version = ctx.registry, dep.name, dep.spec
+    exact = version if version and not re.search(r"[\[\](),$\s+]|^(?:LATEST|RELEASE|latest\..*)$", version) else ""
+    info = reg.info("maven", name)
+    if info is None:
+        return unverified(ctx, path, dep.line, f"{name}: could not reach Maven Central to verify it", name)
+    known = info.get("versions") or {} if isinstance(info, dict) else {}
+    if info == MISSING or exact and exact not in known:
+        elsewhere = name.startswith(GOOGLE_MAVEN) or exact.endswith("-SNAPSHOT")
+        there = reg.exists("maven", f"{name}:{exact}") if exact and not elsewhere else False       # a few old artifacts have no index
+        if there is None:
+            return unverified(ctx, path, dep.line, f"{name} {exact}: could not reach Maven Central to verify it", name)
+        if not there:
+            what = f"{name} does not exist on Maven Central" if info == MISSING else f"{name} has no version {exact} on Maven Central"
+            if elsewhere or foreign_parent or jvm_project(ctx)[1]:
+                return [make("deps.unverified", path, dep.line, f"{what}; this build can use other repositories, which are not checked (if it "
+                             "is private, set [deps] private)", key=f"{name}@{exact}")]
+            near = typosquat_of("maven", name) if info == MISSING else None
+            return [make("deps.hallucinated", path, dep.line, what + (f"; did you mean '{near}'?" if near else ""), key=f"{name}@{exact}")]
+    out = []
+    near = typosquat_of("maven", name) if old is None else None
+    if near and near.split(":")[0] != name.split(":")[0]:                            # another group: not a sibling of the popular one
+        out.append(make("deps.typosquat", path, dep.line, f"{name} is one or two edits from the popular '{near}'", key=name))
+    vulns = exact and reg.vulns("maven", name, exact)
+    if vulns:
+        out.append(vulnerable_finding(ctx, "maven", name, name, exact, exact, path, dep.line, vulns))
+    return out
+
+
+def check_jvm(ctx) -> list:
+    out, wanted = [], []
+    for fc in ctx.changes:
+        if not jvm_kind(fc.path) or fc.deleted or fc.binary or fc.symlink or ctx.ignored(fc.path):
+            continue
+        text = ctx.new_text(fc)
+        if text is None or len(text) > MAX_BYTES:
+            continue
+        found, asked = jvm_requirements(ctx.read_new, fc.path, text, ctx.old_text(fc), fc.added, ctx.cfg["deps"])
+        out += found
+        if asked:
+            own = jvm_project(ctx)[0]
+            model = pom_model(text) if jvm_kind(fc.path) == "pom" else None
+            parent = ":".join(model["parent"][:2]) if model and model["parent"] else ""
+            wanted += [(dep, old, fc.path, parent) for dep, old in asked if dep.name not in own]
+    reg = ctx.registry
+    parents = {p for *_, p in wanted if p and p not in jvm_project(ctx)[0]
+               and not any(path_matches(n, ctx.cfg["deps"]["private"]) for n in (p, p.split(":")[0]))}
+    reg.prefetch([("info", "maven", d.name) for d, *_ in wanted] + [("info", "maven", p) for p in sorted(parents)])
+    pins = [d for d, *_ in wanted if isinstance(reg.info("maven", d.name), dict) and d.spec in (reg.info("maven", d.name).get("versions") or {})]
+    reg.prefetch([("osv", "maven", d.name, d.spec) for d in pins])
+    for dep, old, path, parent in wanted:
+        foreign = bool(parent) and parent not in jvm_project(ctx)[0] and (parent not in parents or reg.info("maven", parent) in (None, MISSING))
+        out += jvm_evaluate(ctx, dep, old, path, foreign)
+    for f in out:
+        if f.rule != "gate.not_scanned":
+            f.experimental, f.human = True, "fix" if f.action == "block" else f.human
     return out
 
 
@@ -6849,7 +7441,7 @@ def unverified(ctx, path, line, message, key):
 
 def typosquat_of(eco, name):
     n = norm_py(name) if eco == "pypi" else name.lower()
-    popular = POPULAR_PYPI if eco == "pypi" else POPULAR_NPM
+    popular = {"pypi": POPULAR_PYPI, "crates": POPULAR_CRATES, "maven": POPULAR_MAVEN}.get(eco, POPULAR_NPM)
     if n in popular:
         return None
     for p in sorted(popular):
@@ -6961,10 +7553,13 @@ def check_deps(ctx) -> list:
     out, pending = [], []
     reg, dcfg = ctx.registry, ctx.cfg["deps"]
     trusted = TRUSTED_DEFAULT + tuple(dcfg["trusted_sources"])
+    on = set(dcfg["ecosystems"])
     for fc in ctx.changes:
         if fc.deleted or fc.binary or fc.symlink or ctx.ignored(fc.path):
             continue
         kind = manifest_kind(fc.path)
+        if kind and {"gomod": "go", "npm": "npm"}.get(kind, "pypi") not in on:
+            continue
         if kind == "gomod":
             out += go_manifest(ctx, fc, pending)
             continue
@@ -7006,11 +7601,15 @@ def check_deps(ctx) -> list:
                         out.append(make("deps.untrusted_source", fc.path, line,
                                         f"lockfile resolves a package from a {kind_} source: {safe_url(url)}", key=url))
 
-    py_find, py_cand = python_imports(ctx)
-    js_find, js_cand = js_imports(ctx)
+    py_find, py_cand = python_imports(ctx) if "pypi" in on else ([], [])
+    js_find, js_cand = js_imports(ctx) if "npm" in on else ([], [])
+    if "crates" in on:
+        out += check_crates(ctx)
+    if "maven" in on:
+        out += check_jvm(ctx)
     out += py_find + js_find
     imports = py_cand + js_cand
-    go_cand = go_imports(ctx)
+    go_cand = go_imports(ctx) if "go" in on else []
     squats = [(dep, fc, p) for dep, old, fc in pending if old is None and dep.eco != "go"
               for p in [typosquat_of(dep.eco, dep.alias or dep.name)] if p]
 
@@ -9056,7 +9655,7 @@ def apply_policy(findings, ctx, env) -> list:
     legacy_used: set = set()       # a 0.1 fingerprint allows one finding per file (the first), never its copies
     out = []
     for f in sorted(unique, key=lambda f: (f.path, f.line or 0)):
-        experimental = f.meta.maturity == "experimental"
+        experimental = f.maturity == "experimental"
         if not ctx.agent:
             # softer treatment that only humans get, decided here so the per-file result cache (which knows nothing
             # about who commits) stays valid: a declared-generated file is not judged on size, copy-paste or
@@ -9124,7 +9723,7 @@ def risk_score(findings, agent: bool) -> float:
     for f in findings:
         if f.allowed:
             continue
-        w = WEIGHTS[f.meta.severity] * f.meta.confidence * (1.5 if f.sensitive else 1.0) * (0.5 if f.meta.maturity == "experimental" else 1.0)
+        w = WEIGHTS[f.meta.severity] * f.meta.confidence * (1.5 if f.sensitive else 1.0) * (0.5 if f.maturity == "experimental" else 1.0)
         if f.action in ("fix", "block"):
             fix_sum += w
         elif f.action == "warn":
@@ -9137,7 +9736,7 @@ def judge(findings, agent: bool, escalate=True):
     """(risk, verdict, escalated). For a person, experimental findings add to the score that is shown but not to the one that turns
     a Fix verdict into a Block."""
     risk = risk_score(findings, agent)
-    counted = risk if agent else risk_score([f for f in findings if f.meta.maturity != "experimental"], agent)
+    counted = risk if agent else risk_score([f for f in findings if f.maturity != "experimental"], agent)
     return risk, *decide(findings, counted, escalate)
 
 
@@ -9216,7 +9815,7 @@ def shown_hint(res, f):
 
 def maturity_label(f) -> str:
     """Put before the message, so that a narrow terminal never cuts it off."""
-    return "[experimental] " if f.meta.maturity == "experimental" else ""
+    return "[experimental] " if f.maturity == "experimental" else ""
 
 
 def _block_advice(rule: str) -> str:
@@ -9677,7 +10276,7 @@ def report_json(res: Result, view=None) -> None:
                       "path": f.path, "line": f.line, "message": f.message,
                 "hint": (shown_hint(res, f) if f.rule in ("scope.out_of_scope", "gate.not_scanned") else f.hint) or f.meta.hint,
                       "fingerprint": f.fingerprint, "legacy_fingerprint": f.legacy_fingerprint,
-                      "sensitive_path": f.sensitive, "allowed": f.allowed, "maturity": f.meta.maturity}
+                      "sensitive_path": f.sensitive, "allowed": f.allowed, "maturity": f.maturity}
                      for f in shown],
     }, indent=2))
 

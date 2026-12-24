@@ -45,6 +45,20 @@ A person and an AI agent get the same answer. Limits:
 - A line over 2,000 characters (a minified bundle) is not read for weak crypto, and one between 2,000 and 4,000 characters is judged as
   code for `secrets.generic`.
 
+**Rust, Java and Kotlin dependencies (experimental, off by default).** Switch them on with
+`[deps] ecosystems = ["pypi", "npm", "go", "crates", "maven"]`. The `deps.*` rules then also read:
+- **Rust:** every dependency table of `Cargo.toml`, against the crates.io index. An exact version (`=1.2.3`) or the one `Cargo.lock` holds is
+  checked for advisories. A near miss of a popular name is reported only when the crate is less than a year old, because the index has
+  no download counts.
+- **Java and Kotlin:** `pom.xml` (with properties, also from a parent in the repository), `build.gradle`, `build.gradle.kts` and version
+  catalogs (`*.versions.toml`), against Maven Central. Central's index has no publication times, so there are no age rules.
+- A person gets a FIX at most, and every finding is marked `[experimental]`.
+- **Set `[deps] private` first if you have internal packages:** a lookup sends the name to the public registry. Patterns match a crate, a
+  Maven group (`com.acme.*`) or `group:artifact`.
+- When a build uses another Maven repository, an unknown name is `deps.unverified`: it may live there. A `pom.xml` with a document type
+  (`<!DOCTYPE`) is not read and gets `gate.not_scanned`.
+- Not covered: transitive dependencies, `use` and `import` lines, Gradle plugins by id, and Gradle code that computes a coordinate.
+
 **CI files, Dockerfiles and scripts.** Eight rules, all experimental, read `.github/workflows/*.yml`, `.gitlab-ci.yml`, Dockerfiles and
 `*.sh`, `*.bash` and `*.ps1` files. `check` looks at added lines only; `audit` reads the whole file.
 - `ci.check_disabled`: `continue-on-error: true`, `if: false` or `allow_failure: true` on a step or job that runs tests or a linter,

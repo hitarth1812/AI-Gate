@@ -1,0 +1,2 @@
+[deps]
+ecosystems = ["pypi", "npm", "go", "crates"]

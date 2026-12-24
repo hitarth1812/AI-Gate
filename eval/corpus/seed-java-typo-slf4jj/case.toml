@@ -1,0 +1,13 @@
+id = "seed-java-typo-slf4jj"
+source = "seeded"
+language = "java"
+origin = "authored for the Rust and Java/Kotlin dependency checks: a group one letter from slf4j"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.typosquat"
+path = "pom.xml"
+line = 17
+action = "warn"

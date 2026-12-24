@@ -1,0 +1,23 @@
+id = "seed-java-clean-pom"
+source = "seeded"
+language = "java"
+origin = "authored for the Rust and Java/Kotlin dependency checks: well-known artifacts"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "deps.hallucinated"
+path = "pom.xml"
+
+[[must_not_fire]]
+rule = "deps.vulnerable"
+path = "pom.xml"
+
+[[must_not_fire]]
+rule = "deps.typosquat"
+path = "pom.xml"
+
+[[must_not_fire]]
+rule = "deps.unverified"
+path = "pom.xml"

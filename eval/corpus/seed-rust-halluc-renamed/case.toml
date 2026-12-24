@@ -1,0 +1,13 @@
+id = "seed-rust-halluc-renamed"
+source = "seeded"
+language = "rust"
+origin = "authored for the Rust and Java/Kotlin dependency checks: an invented crate under another name"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.hallucinated"
+path = "Cargo.toml"
+line = 8
+action = "fix"

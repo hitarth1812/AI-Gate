@@ -1,0 +1,15 @@
+plugins {
+    id("java")
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    api("org.slf4j:slf4j-api:2.0.13")
+    implementation project(':core')
+    implementation files('libs/a.jar')
+    implementation libs.guava
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+}

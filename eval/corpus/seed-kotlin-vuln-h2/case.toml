@@ -1,0 +1,13 @@
+id = "seed-kotlin-vuln-h2"
+source = "seeded"
+language = "kotlin"
+origin = "authored for the Rust and Java/Kotlin dependency checks: a vulnerable database driver"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.vulnerable"
+path = "build.gradle.kts"
+line = 11
+action = "fix"

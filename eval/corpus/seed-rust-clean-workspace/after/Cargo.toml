@@ -1,0 +1,11 @@
+[package]
+name = "svc"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+serde = "1.0"
+svc-core = { path = "crates/core", version = "0.1" }
+
+[workspace.dependencies]
+axum = "0.7"

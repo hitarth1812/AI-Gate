@@ -1,0 +1,13 @@
+id = "seed-gradle-typo-okhtpp3-b"
+source = "seeded"
+language = "java"
+origin = "authored for the Rust and Java/Kotlin dependency checks: a group with two letters swapped"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.typosquat"
+path = "build.gradle"
+line = 11
+action = "warn"

@@ -16,6 +16,10 @@
   `ci.unpinned_action`, `ci.permissions_widened`, `shell.pipe_to_shell`, `docker.latest_tag` and `docker.secret_in_layer`. A person gets
   a FIX or a WARN, never a BLOCK. `[ci] trusted_actions` lists the actions a person may use by a tag. What they do not see is in
   docs/CHECKS.md.
+- **Experimental dependency checks for Rust, Java and Kotlin**, off by default. `[deps] ecosystems` takes `"crates"` (`Cargo.toml` against the
+  crates.io index) and `"maven"` (`pom.xml`, Gradle files and version catalogs against Maven Central). They use the `deps.*` rules you
+  know; a person gets a FIX at most. These are two new public lookups, made only when you switch them on. Set `[deps] private` first if you
+  have internal packages.
 
 ## 0.9.0 — 2026-12-22: a CI command and action, a commit trailer, agent hooks, hook integrity, agent protocol 1
 

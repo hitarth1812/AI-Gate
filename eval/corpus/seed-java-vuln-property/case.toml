@@ -1,0 +1,13 @@
+id = "seed-java-vuln-property"
+source = "seeded"
+language = "java"
+origin = "authored for the Rust and Java/Kotlin dependency checks: a vulnerable version given by a property"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.vulnerable"
+path = "pom.xml"
+line = 18
+action = "fix"

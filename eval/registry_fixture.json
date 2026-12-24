@@ -349,5 +349,284 @@
     "v1.0.0": "v1.1.0"
    }
   }
+ },
+ "crates": {
+  "serde": {
+   "created": "2018-01-01T00:00:00Z",
+   "versions": {
+    "1.0.100": "2018-01-01T00:00:00Z",
+    "1.0.200": "2024-05-01T00:00:00Z"
+   },
+   "latest": "1.0.200"
+  },
+  "serde_json": {
+   "created": "2018-01-01T00:00:00Z",
+   "versions": {
+    "1.0.120": "2024-05-01T00:00:00Z"
+   },
+   "latest": "1.0.120"
+  },
+  "tokio": {
+   "created": "2018-01-01T00:00:00Z",
+   "versions": {
+    "0.2.25": "2018-01-01T00:00:00Z",
+    "1.38.0": "2024-05-01T00:00:00Z"
+   },
+   "latest": "1.38.0"
+  },
+  "tokio-util": {
+   "created": "2018-01-01T00:00:00Z",
+   "versions": {
+    "0.7.10": "2024-05-01T00:00:00Z"
+   },
+   "latest": "0.7.10"
+  },
+  "regex": {
+   "created": "2018-01-01T00:00:00Z",
+   "versions": {
+    "1.10.4": "2024-05-01T00:00:00Z"
+   },
+   "latest": "1.10.4"
+  },
+  "anyhow": {
+   "created": "2018-01-01T00:00:00Z",
+   "versions": {
+    "1.0.86": "2024-05-01T00:00:00Z"
+   },
+   "latest": "1.0.86"
+  },
+  "rand": {
+   "created": "2018-01-01T00:00:00Z",
+   "versions": {
+    "0.7.3": "2018-01-01T00:00:00Z",
+    "0.8.5": "2024-05-01T00:00:00Z"
+   },
+   "latest": "0.8.5"
+  },
+  "clap": {
+   "created": "2018-01-01T00:00:00Z",
+   "versions": {
+    "2.34.0": "2018-01-01T00:00:00Z",
+    "4.5.4": "2024-05-01T00:00:00Z"
+   },
+   "latest": "4.5.4"
+  },
+  "log": {
+   "created": "2018-01-01T00:00:00Z",
+   "versions": {
+    "0.4.21": "2024-05-01T00:00:00Z"
+   },
+   "latest": "0.4.21"
+  },
+  "axum": {
+   "created": "2018-01-01T00:00:00Z",
+   "versions": {
+    "0.7.5": "2024-05-01T00:00:00Z"
+   },
+   "latest": "0.7.5"
+  },
+  "time": {
+   "created": "2018-01-01T00:00:00Z",
+   "versions": {
+    "0.1.43": "2018-01-01T00:00:00Z",
+    "0.2.23": "2018-01-01T00:00:00Z",
+    "0.3.36": "2024-05-01T00:00:00Z"
+   },
+   "latest": "0.3.36",
+   "vulns": {
+    "0.1.43": [
+     "RUSTSEC-2020-0071"
+    ]
+   },
+   "fixed": {
+    "0.1.43": "0.2.23"
+   }
+  },
+  "hyper": {
+   "created": "2018-01-01T00:00:00Z",
+   "versions": {
+    "0.14.9": "2018-01-01T00:00:00Z",
+    "0.14.10": "2018-01-01T00:00:00Z",
+    "1.3.1": "2024-05-01T00:00:00Z"
+   },
+   "latest": "1.3.1",
+   "vulns": {
+    "0.14.9": [
+     "RUSTSEC-2021-0078"
+    ]
+   },
+   "fixed": {
+    "0.14.9": "0.14.10"
+   }
+  },
+  "smallvec": {
+   "created": "2018-01-01T00:00:00Z",
+   "versions": {
+    "1.6.0": "2018-01-01T00:00:00Z",
+    "1.13.2": "2024-05-01T00:00:00Z"
+   },
+   "latest": "1.13.2",
+   "vulns": {
+    "1.6.0": [
+     "RUSTSEC-2021-0003"
+    ]
+   },
+   "fixed": {
+    "1.6.0": "1.6.1"
+   }
+  },
+  "chrono": {
+   "created": "2018-01-01T00:00:00Z",
+   "versions": {
+    "0.4.19": "2018-01-01T00:00:00Z",
+    "0.4.38": "2024-05-01T00:00:00Z"
+   },
+   "latest": "0.4.38",
+   "vulns": {
+    "0.4.19": [
+     "RUSTSEC-2020-0159"
+    ]
+   },
+   "fixed": {
+    "0.4.19": "0.4.20"
+   }
+  },
+  "reqwests": {
+   "created": "2026-08-01T00:00:00Z",
+   "versions": {
+    "0.1.0": "2026-08-01T00:00:00Z"
+   },
+   "latest": "0.1.0"
+  },
+  "tokioo": {
+   "created": "2026-08-01T00:00:00Z",
+   "versions": {
+    "0.1.0": "2026-08-01T00:00:00Z"
+   },
+   "latest": "0.1.0"
+  },
+  "serde_jsom": {
+   "created": "2026-08-01T00:00:00Z",
+   "versions": {
+    "0.1.0": "2026-08-01T00:00:00Z"
+   },
+   "latest": "0.1.0"
+  }
+ },
+ "maven": {
+  "com.google.guava:guava": {
+   "versions": {
+    "33.2.0-jre": null
+   },
+   "latest": "33.2.0-jre"
+  },
+  "org.slf4j:slf4j-api": {
+   "versions": {
+    "2.0.13": null
+   },
+   "latest": "2.0.13"
+  },
+  "org.junit.jupiter:junit-jupiter": {
+   "versions": {
+    "5.10.2": null
+   },
+   "latest": "5.10.2"
+  },
+  "com.squareup.okhttp3:okhttp": {
+   "versions": {
+    "4.12.0": null
+   },
+   "latest": "4.12.0"
+  },
+  "org.apache.commons:commons-lang3": {
+   "versions": {
+    "3.14.0": null
+   },
+   "latest": "3.14.0"
+  },
+  "org.postgresql:postgresql": {
+   "versions": {
+    "42.7.3": null
+   },
+   "latest": "42.7.3"
+  },
+  "org.apache.logging.log4j:log4j-core": {
+   "versions": {
+    "2.14.1": null,
+    "2.23.1": null
+   },
+   "latest": "2.23.1",
+   "vulns": {
+    "2.14.1": [
+     "GHSA-jfh8-c2jp-5v3q"
+    ]
+   },
+   "fixed": {
+    "2.14.1": "2.15.0"
+   }
+  },
+  "org.yaml:snakeyaml": {
+   "versions": {
+    "1.30": null,
+    "2.2": null
+   },
+   "latest": "2.2",
+   "vulns": {
+    "1.30": [
+     "GHSA-mjmj-j48q-9wg2"
+    ]
+   },
+   "fixed": {
+    "1.30": "2.0"
+   }
+  },
+  "org.apache.commons:commons-text": {
+   "versions": {
+    "1.9": null,
+    "1.12.0": null
+   },
+   "latest": "1.12.0",
+   "vulns": {
+    "1.9": [
+     "GHSA-599f-7c49-w659"
+    ]
+   },
+   "fixed": {
+    "1.9": "1.10.0"
+   }
+  },
+  "com.h2database:h2": {
+   "versions": {
+    "1.4.200": null,
+    "2.2.224": null
+   },
+   "latest": "2.2.224",
+   "vulns": {
+    "1.4.200": [
+     "GHSA-h376-j262-vhq6"
+    ]
+   },
+   "fixed": {
+    "1.4.200": "2.0.206"
+   }
+  },
+  "org.slf4jj:slf4j-api": {
+   "versions": {
+    "1.0": null
+   },
+   "latest": "1.0"
+  },
+  "com.squareup.okhtpp3:okhttp": {
+   "versions": {
+    "4.0.0": null
+   },
+   "latest": "4.0.0"
+  },
+  "org.projectlombock:lombok": {
+   "versions": {
+    "1.18.0": null
+   },
+   "latest": "1.18.0"
+  }
  }
 }
