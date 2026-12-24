@@ -43,6 +43,10 @@ Experimental rules: `[gate] experimental = false` hides the findings of every ru
 agent still gets them); the default is `true`. An experimental rule never gives a person more than a FIX, also when `[rules]` says
 `block` (a note says so). See [CONTRACT.md](CONTRACT.md#rule-maturity).
 
+Trusted actions: `[ci] trusted_actions = ["actions/*", "github/*", "slsa-framework/slsa-github-generator"]` (the default) lists the
+`owner/repo` patterns a person may use by a tag without a `ci.unpinned_action` finding. Setting the key replaces the list. An AI agent
+is told about every action that is not pinned by a commit SHA, whatever the list says.
+
 Check trailer: `[gate] trailer = true` (the default) makes the `commit-msg` hook add an `Aigate-Lite:` trailer to each commit that
 passed `check --staged`; `trailer = false` turns it off (no trailer, and `install` leaves out the `commit-msg` hook; `aigate-lite ci`
 also stops reporting commits without one). `[gate] trailer_exempt = ["merge", "squash"]` lists what `ci` does not report as

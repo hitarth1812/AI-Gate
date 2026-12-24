@@ -12,6 +12,10 @@
   schema 1, agent protocol 1, the check trailer, configuration keys) and what is not covered (wording, the risk formula, timing).
 - A removed rule id, and a renamed or removed configuration key, is answered with what replaced it. None is removed today.
 - `scripts/rule_maturity.py`: the evidence behind each rule's maturity, checked in CI.
+- **Eight experimental rules for CI files, Dockerfiles and scripts**: `ci.check_disabled`, `ci.secret_echo`, `ci.pr_target_checkout`,
+  `ci.unpinned_action`, `ci.permissions_widened`, `shell.pipe_to_shell`, `docker.latest_tag` and `docker.secret_in_layer`. A person gets
+  a FIX or a WARN, never a BLOCK. `[ci] trusted_actions` lists the actions a person may use by a tag. What they do not see is in
+  docs/CHECKS.md.
 
 ## 0.9.0 — 2026-12-22: a CI command and action, a commit trailer, agent hooks, hook integrity, agent protocol 1
 

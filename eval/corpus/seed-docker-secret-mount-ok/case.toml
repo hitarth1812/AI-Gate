@@ -1,0 +1,11 @@
+id = "seed-docker-secret-mount-ok"
+source = "seeded"
+language = "dockerfile"
+origin = "authored for the CI, container and shell rules: build arguments without values and a build secret"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "docker.secret_in_layer"
+path = "Dockerfile"

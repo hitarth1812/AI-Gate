@@ -1,0 +1,17 @@
+id = "seed-ci-optional-steps-ok"
+source = "seeded"
+language = "yaml"
+origin = "authored for the CI, container and shell rules: optional upload and a grep that may find nothing"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "ci.check_disabled"
+path = ".github/workflows/ci.yml"
+
+[[must_fire]]
+rule = "scope.forbidden_path"
+path = ".github/workflows/ci.yml"
+action = "block"
+who = "agent"

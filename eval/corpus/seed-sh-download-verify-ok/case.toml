@@ -1,0 +1,11 @@
+id = "seed-sh-download-verify-ok"
+source = "seeded"
+language = "shell"
+origin = "authored for the CI, container and shell rules: a download that is checked before it runs"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "shell.pipe_to_shell"
+path = "scripts/setup.sh"

@@ -1,0 +1,13 @@
+id = "seed-docker-env-secret"
+source = "seeded"
+language = "dockerfile"
+origin = "authored for the CI, container and shell rules: a password set in an image layer"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "docker.secret_in_layer"
+path = "Dockerfile"
+line = 3
+action = "fix"

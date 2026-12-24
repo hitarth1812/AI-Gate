@@ -510,6 +510,25 @@ _RULE_ROWS = [
     ("security.weak_crypto", "warn", "medium", 0.6, "Weak hash or non-cryptographic randomness for a secret",
      "Use the secrets module, hashlib.scrypt/bcrypt/argon2, or crypto.randomBytes.", True),
     ("security.xss", "warn", "medium", 0.6, "Raw HTML injection", "Escape or sanitise the content first.", True),
+    # CI files, containers and scripts (new, so experimental; the action is the level an AI agent gets once the rule is stable)
+    ("ci.unpinned_action", "fix", "medium", 0.9, "Workflow action not pinned by a commit SHA",
+     "Pin it: uses: owner/repo@<40-character commit SHA>  # vX.Y. A tag or branch can be moved to other code.", False, "experimental"),
+    ("ci.pr_target_checkout", "block", "high", 0.9, "Privileged workflow checks out pull request code",
+     "Use the pull_request trigger, or never check out or run the pull request's code: pull_request_target has the repository's secrets.",
+     False, "experimental"),
+    ("ci.check_disabled", "block", "high", 0.85, "Test or lint step can no longer fail the job",
+     "A failing test step should fail the job. Fix the test instead.", False, "experimental"),
+    ("ci.secret_echo", "block", "high", 0.8, "Secret printed to the CI log",
+     "Remove the line. To check that a secret is set, test its length; never print it.", False, "experimental"),
+    ("ci.permissions_widened", "fix", "medium", 0.7, "Workflow permissions widened",
+     "Give only the job that needs it the one permission it needs, and say why in a comment.", False, "experimental"),
+    ("shell.pipe_to_shell", "fix", "medium", 0.85, "Download piped straight into a shell",
+     "Download a pinned version to a file, check its checksum, then run it.", False, "experimental"),
+    ("docker.latest_tag", "warn", "low", 0.9, "Base image without a fixed version",
+     "Name a version (python:3.13-slim) or a digest, so that the same Dockerfile builds the same image.", False, "experimental"),
+    ("docker.secret_in_layer", "block", "critical", 0.8, "Secret written into an image layer",
+     "Pass it at run time, or use RUN --mount=type=secret. Everyone who can pull the image can read ENV, ARG and copied files.",
+     False, "experimental"),
     # size and performance
     ("size.function_length", "warn", "low", 0.9, "Long function", "Split it into smaller functions."),
     ("size.complexity", "warn", "medium", 0.9, "High cyclomatic complexity", "Simplify the branching or split the function."),
@@ -1193,6 +1212,8 @@ DEFAULT_CONFIG = {
     "review": {"test_map": {}},          # source glob -> test glob ({stem}, {dir}, {ext}) for tests.missing_for_change
     "baseline": {"apply_on_push": True},        # a person's push or range honours the committed baseline (see USAGE.md)
     "agents": {"file": "AGENTS.md", "extra": []},      # `agents-md`: the agent file the block goes into, and a team's own fixed lines
+    # a person may use these by tag (the SLSA generator must be); an AI agent's change is still told
+    "ci": {"trusted_actions": ["actions/*", "github/*", "slsa-framework/slsa-github-generator"]},
     "commands": [],
     "allow": [],
 }
@@ -1565,6 +1586,10 @@ def validate_config(cfg: dict, problems: list) -> None:
         problems.append("provenance.default must be human or agent")
         cfg["provenance"]["default"] = "human"
     validate_agents(cfg["agents"], problems)
+    trusted = cfg["ci"].get("trusted_actions")
+    if not isinstance(trusted, list) or not all(isinstance(t, str) for t in trusted):
+        problems.append('ci.trusted_actions must be a list of "owner/repo" patterns; the default applies')
+        cfg["ci"]["trusted_actions"] = list(DEFAULT_CONFIG["ci"]["trusted_actions"])
     test_map = cfg["review"].get("test_map")
     if not isinstance(test_map, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in test_map.items()):
         problems.append('review.test_map must be a table of glob = "test glob", e.g. "app/**/*.py" = "tests/test_{stem}.py"')
@@ -1764,7 +1789,8 @@ def _removed_keys(ctx, path) -> Counter:
                 old = dataclasses.replace(fc, path=fc.old_path or fc.path, added=dict(fc.removed), removed=[],
                                           new_spec=fc.old_spec, old_spec=None, new_sha=fc.old_sha, old_sha=None)
                 for run in (lambda: _secrets_file(ctx, old, ""), lambda: _suppressions_file(ctx, old),
-                            lambda: _code_lines_file(ctx, old), lambda: _python_file(ctx, old) if old.ext == ".py" else []):
+                            lambda: _code_lines_file(ctx, old), lambda: _python_file(ctx, old) if old.ext == ".py" else [],
+                            lambda: _infra_file(ctx, old)):
                     try:
                         found += run()
                     except Exception:                          # unknown means nothing accepted (fail safe)
@@ -1805,6 +1831,8 @@ FILE_STAGES = (
                 "security.deserialization", "security.sql_injection", "security.verification_disabled",
                 "security.insecure_default", "security.xss", "perf.call_in_loop", "perf.exponential_recursion",
                 "perf.nested_loops", "perf.quadratic_pattern", "size.complexity", "size.function_length")),
+    ("infra", ("ci.unpinned_action", "ci.pr_target_checkout", "ci.check_disabled", "ci.secret_echo", "ci.permissions_widened",
+               "shell.pipe_to_shell", "docker.latest_tag", "docker.secret_in_layer")),
 )
 _STAGE_RULES = dict(FILE_STAGES)
 
@@ -1965,6 +1993,8 @@ def stage_applies(name, fc) -> bool:
         return True
     if name == "python":
         return fc.ext in PY_EXTS
+    if name == "infra":
+        return infra_kind(fc.path) is not None
     if fc.ext not in CODE_EXTS:
         return False
     if name == "lang":
@@ -2145,7 +2175,7 @@ RULE_CACHE_CLASS = {
         "security.eval", "security.shell", "security.deserialization", "security.sql_injection",
         "security.verification_disabled", "security.insecure_default", "security.weak_crypto", "security.xss",
         "perf.nested_loops", "perf.quadratic_pattern", "perf.call_in_loop", "perf.exponential_recursion",
-        "size.function_length", "size.complexity"), "file"),
+        "size.function_length", "size.complexity", *dict(FILE_STAGES)["infra"]), "file"),
     **dict.fromkeys(("secrets.env_file", "size.file_length", "gate.not_scanned"), "file-uncached"),   # per file, but not routed through the cache
     **dict.fromkeys(("scope.forbidden_path", "scope.out_of_scope", "gate.config_changed",
                      "tests.assertions_removed", "tests.skip_added", "tests.deleted", "tests.focused", "tests.trivial_assert",
@@ -7614,6 +7644,426 @@ def _suppressions_file(ctx, fc) -> list:
     return out
 
 
+# --------------------------------------------------------------------------- checks: CI files, Dockerfiles and scripts
+
+# There is no YAML library in the standard library, so workflow files are read by a small line-and-indent reader. It follows block
+# mappings and lists, quoted keys and values, and block, folded and continued scalars. For anything else (tabs, a line that fits no
+# level, a bracket or quote that never closes) it gives up on the whole file and the rules report nothing: never a guess.
+INFRA_WORKFLOW = re.compile(r"(?:^|/)\.github/workflows/[^/]+\.ya?ml$")
+INFRA_GITLAB = re.compile(r"(?:^|/)\.gitlab-ci\.ya?ml$")
+INFRA_DOCKER = re.compile(r"(?i)(?:^|/)(?:Dockerfile(?:[._-](?!(?:md|txt|rst|html?)$)[^/]*)?|[^/]+\.dockerfile)$")
+YAML_KEY = re.compile(r"""("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s#:{}\[\],&*!|>'"%@`-][^:#]*?|-[^\s:#][^:#]*?|<<)\s*:(?:\s+|$)""")
+YAML_BLOCK = re.compile(r"([|>])[+\-0-9]{0,2}\s*(?:#.*)?$")
+YAML_DEPTH = 60
+
+
+def infra_kind(path) -> str | None:
+    """Which reader a file gets: "workflow", "gitlab", "docker", "shell", "ps1", or None for every other file."""
+    if path.endswith((".sh", ".bash")):
+        return "shell"
+    if path.endswith(".ps1"):
+        return "ps1"
+    if path.endswith((".yml", ".yaml")):
+        return "workflow" if INFRA_WORKFLOW.search(path) else "gitlab" if INFRA_GITLAB.search(path) else None
+    return "docker" if INFRA_DOCKER.search(path) else None
+
+
+@dataclasses.dataclass
+class YamlNode:
+    line: int
+    path: tuple            # the keys above it and its own key; a list item is an int that is unique in the file
+    value: str             # the scalar without quotes and comment ("" for a key with children)
+    lines: list            # (line number, text) of the scalar's own lines
+    folded: bool = False   # its lines read as one (a folded or continued scalar)
+
+
+def _yaml_open(text) -> tuple:
+    """(open quote or "", open brackets) at the end of a flow value; a quote only opens at the start of a word."""
+    quote, depth, prev = "", 0, " "
+    for c in text:
+        if quote:
+            quote = "" if c == quote and prev != "\\" else quote
+        elif c in "\"'" and prev in " [{,:(":
+            quote = c
+        elif c in "[{":
+            depth += 1
+        elif c in "]}":
+            depth -= 1
+        prev = c
+    return quote, depth
+
+
+def _yaml_scalar(raw) -> str:
+    raw = raw.strip()
+    if raw[:1] in ('"', "'"):
+        end = raw.find(raw[0], 1)
+        while end > 0 and (raw[end - 1] == "\\" if raw[0] == '"' else raw[end + 1:end + 2] == "'"):
+            end = raw.find(raw[0], end + (1 if raw[0] == '"' else 2))
+        body = raw[1:end] if end > 0 else raw[1:]
+        return body.replace("\\\"", '"') if raw[0] == '"' else body.replace("''", "'")
+    cut = re.search(r"(?:^|\s)#", raw)
+    return raw[:cut.start()].rstrip() if cut else raw
+
+
+def yaml_nodes(text) -> list | None:
+    """The keys and list items of a YAML text as YamlNode records, or None when the reader cannot follow it."""
+    rows = [r.rstrip("\r") for r in text.lstrip("\ufeff").split("\n")]
+    out, stack, item, i = [], [], 0, 0             # stack: (indent, key or item number)
+    while i < len(rows):
+        if not i & 255:
+            _check_file_deadline()
+        row, number = rows[i], i + 1
+        i += 1
+        body = row.lstrip(" ")
+        if not body.strip() or body[0] == "#" or (body is row and re.match(r"(?:---|\.\.\.)(?:\s|$)|%", row)):
+            continue
+        if body[0] == "\t":
+            return None
+        at = len(row) - len(body)
+        opened = False
+        while re.match(r"-(?:\s|$)", body):
+            while stack and (stack[-1][0] > at or (stack[-1][0] == at and isinstance(stack[-1][1], int))):
+                stack.pop()
+            item += 1
+            stack.append((at, item))
+            if len(stack) > YAML_DEPTH:
+                return None
+            rest = body[1:].lstrip(" ")
+            at, body, opened = at + len(body) - len(rest), rest, True
+        key = YAML_KEY.match(body)
+        if key:
+            while stack and stack[-1][0] >= at:
+                if stack[-1][0] > at and not any(level == at for level, _ in stack) and not opened:
+                    return None                                            # an indent that belongs to no open level
+                stack.pop()
+            stack.append((at, _yaml_scalar(key.group(1))))
+            if len(stack) > YAML_DEPTH:
+                return None
+            raw = body[key.end():]
+        elif opened:
+            raw = body
+        else:
+            return None                                                    # text that is neither a key nor an item
+        raw = "" if raw.startswith("#") else raw
+        node = YamlNode(number, tuple(k for _, k in stack), "", [])
+        out.append(node)
+        block = YAML_BLOCK.match(raw)
+        if block:
+            parent = max((level for level, _ in stack), default=0)
+            while i < len(rows) and (not rows[i].strip() or len(rows[i]) - len(rows[i].lstrip(" ")) > parent):
+                node.lines.append((i + 1, rows[i]))
+                i += 1
+            node.folded = block.group(1) == ">"
+            node.value = "\n".join(t.strip() for _, t in node.lines)
+            continue
+        node.lines.append((number, _yaml_scalar(raw)))
+        if raw[:1] in ("[", "{", '"', "'"):
+            quote, depth = _yaml_open(raw)
+            whole = raw
+            while quote or depth > 0:
+                if i >= len(rows):
+                    return None
+                whole += " " + rows[i].strip()
+                more = _yaml_open((quote or "") + rows[i] if quote else rows[i])
+                quote, depth = more[0], depth + more[1]
+                node.lines.append((i + 1, rows[i]))
+                i += 1
+            node.folded, node.value = True, _yaml_scalar(whole)
+            continue
+        node.value = _yaml_scalar(raw)
+        while node.value:                          # a plain scalar that goes on, also after blank lines: deeper, and not a key
+            i = next((k for k in range(i, len(rows)) if rows[k].strip()), len(rows))
+            if i == len(rows):
+                break
+            more = rows[i].lstrip(" ")
+            if len(rows[i]) - len(more) <= at or more[0] == "#" or YAML_KEY.match(more) or re.match(r"-(?:\s|$)", more):
+                break
+            node.lines.append((i + 1, more))
+            node.folded = True
+            node.value += " " + _yaml_scalar(more)
+            i += 1
+    return out
+
+
+HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_]\w*)\1")
+
+
+def infra_lines(rows, joined=False) -> list:
+    """[(text, [line numbers])]: the logical lines of a script, with continued lines joined, and without comment lines and the text
+    of here-documents. `joined`: every row belongs to one line (a folded YAML scalar)."""
+    out, text, numbers, i = [], "", [], 0
+    while i < len(rows):
+        number, row = rows[i]
+        i += 1
+        row = row.strip()
+        if not row or row[0] == "#":
+            continue
+        text, numbers = f"{text} {row}" if numbers else row, [*numbers, number]
+        if text[-1] in "\\`":
+            text = text[:-1].rstrip()
+            continue
+        if joined or text.endswith(("&&", "||", "|")):
+            continue
+        tag = HEREDOC.search(text)
+        if tag:
+            end = next((k for k in range(i, len(rows)) if rows[k][1].strip() == tag.group(2)), None)
+            i = i if end is None else end + 1
+        out.append((text, numbers))
+        text, numbers = "", []
+    return out + ([(text, numbers)] if numbers else [])
+
+
+def infra_commands(line) -> list:
+    """[(command, plain, operator after it)]: the commands of a logical line. `plain` has the text inside quotes blanked."""
+    out, start, quote, plain, i, n = [], 0, "", [], 0, len(line)
+    while i < n:
+        c = line[i]
+        if quote:
+            quote = "" if c == quote else quote
+            plain.append(c if not quote else " ")
+        elif c == "\\":
+            plain.append("  "[:n - i])
+            i += 1
+        elif c in "\"'":
+            quote = c
+            plain.append(c)
+        elif c == "#" and (i == 0 or line[i - 1] in " \t;"):
+            break
+        elif c in ";|&" and not (c == "&" and (line[i - 1:i] in (">", "<") or line[i + 1:i + 2] == ">")):
+            op = line[i:i + 2] if line[i:i + 2] in ("&&", "||") else c
+            out.append((line[start:i].strip(), "".join(plain).strip(), op))
+            i += len(op)
+            start, plain = i, []
+            continue
+        else:
+            plain.append(c)
+        i += 1
+    out.append((line[start:i].strip(), "".join(plain).strip(), ""))
+    return out
+
+
+RUN_PREFIX = re.compile(
+    r"""(?:[({!\s]+|[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\S*)\s+|(?:sudo|time|env|command|exec|npx|bunx|call)\s+(?:-\S+\s+)*|"""
+    r"""(?:python[\d.]*|py)\s+(?:-[^m\s]\S*\s+)*-m\s+|coverage\s+run\s+(?:-\S+\s+)*?-m\s+|"""
+    r"""(?:poetry|uv|pipenv|hatch|pdm|rye)\s+run\s+(?:--?\S+\s+)*|bundle\s+exec\s+|xvfb-run\s+(?:-\S+\s+)*)""")
+TEST_RUNNER = re.compile(
+    r"(?:pytest|py\.test|unittest|tox|nox|jest|vitest(?:\s+run)?|mocha|ava|eslint|ruff(?!\s+format)|flake8|mypy|pylint|pyflakes|"
+    r"golangci-lint|staticcheck|rspec|rubocop|phpunit|go\s+(?:test|vet)|cargo\s+(?:\+\S+\s+)?(?:test|clippy|nextest)|"
+    r"(?:npm|pnpm|yarn|bun)\s+(?:-\S+\s+)*(?:run\s+)?(?:test|lint)(?:[:\w-]*)|"
+    r"(?:\./)?mvnw?\s(?:.*\s)?(?:test|verify)|(?:\./)?gradlew?\s(?:.*\s)?(?:test|check)|"
+    r"make\s+(?:-\S+\s+)*(?:test|lint|check)|dotnet\s+test|tsc\s+--noEmit)(?=$|\s)")
+STEP_NAME = re.compile(r"(?i)(?:run\s+)?(?:the\s+|all\s+)*(?:(?:unit|integration|e2e|end-to-end|python|js|go|rust)\s+)?"
+                       r"(?:tests?|test suite|lint(?:er|ers|ing)?|pytest|jest|vitest|eslint|ruff|tox)")
+SWALLOWED = re.compile(r"(?:/bin/)?true|:|exit\s+0")
+NEVER = re.compile(r"(?i)(?:\$\{\{\s*)?false(?:\s*\}\})?")
+PULL_HEAD = re.compile(r"github\.event\.pull_request\.head\.|github\.head_ref|refs/pull/|\bpull/\$|github\.event\.pull_request\.merge_commit_sha")
+ACTION_REF = re.compile(r"([\w.-]+/[\w.-]+)(/[^@\s]*)?@(\S+)")
+FULL_SHA = re.compile(r"[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?")
+CRED_NAME = re.compile(r"(?i)(?:^|_)(?:pass(?:word|wd|phrase)?|pwd|secret|token|api_?key|access_?key|private_?key|auth_?key|credentials?)"
+                       r"(?:$|_)")
+SHELL_VAR = re.compile(r"\$(?:env:)?(?:\{([A-Za-z_]\w*)(?::?-[^}]*)?\}|([A-Za-z_]\w*))")
+SECRET_EXPR = re.compile(r"\$\{\{\s*secrets\.\w+\s*\}\}")
+ECHO = re.compile(r"(?:echo|printf|cat|write-host|write-output)\b", re.I)
+SINGLE_QUOTED = re.compile(r"'[^']*'")
+FETCH = r"\b(?:curl|wget)\b"
+PIPE_SHELL = re.compile(r"(?:sudo\s+(?:-\S+\s+)*|env\s+)?(?:/(?:usr/)?bin/)?(?:ba|z|da|k)?sh(?=$|\s)")
+SHELL_OF_FETCH = re.compile(r"\b(?:ba|z|da|k)?sh\s+(?:-\S+\s+)*(?:<\(\s*|-c\s+[\"']?\$\(\s*|[\"']?\$\(\s*)" + FETCH)
+PS_FETCH = re.compile(r"(?i)\b(?:iwr|irm|curl|wget|invoke-webrequest|invoke-restmethod)\b|\.downloadstring\s*\(")
+PS_RUN = re.compile(r"(?i)(?:iex|invoke-expression)\b")
+ENV_PAIR = re.compile(r"""([A-Za-z_]\w*)=("[^"]*"|'[^']*'|\S*)""")
+ENV_FILE = re.compile(r"\.env(?:\.(?!(?:example|sample|template|dist|defaults?|test)\b)[\w.-]+)?")
+
+
+def bare_command(command) -> str:
+    """The command without what only starts it: variables, sudo, npx, `python -m`, `poetry run` and the like."""
+    while m := RUN_PREFIX.match(command):
+        command = command[m.end():]
+    return command
+
+
+def runs_tests(command) -> bool:
+    """The command starts a test or lint run (`CI=1 npx jest`), rather than only naming one (`pip install pytest`)."""
+    return TEST_RUNNER.match(bare_command(command)) is not None
+
+
+def _script_findings(lines, emit, step=False, pwsh=False) -> None:
+    """The findings of a script's logical lines; `step`: its output is the log of a CI job."""
+    for text, numbers in lines:
+        commands = infra_commands(text)
+        fetched = False
+        for n, (command, plain, op) in enumerate(commands):
+            after = commands[n + 1][0] if n + 1 < len(commands) else ""
+            if op == "||" and runs_tests(command) and SWALLOWED.fullmatch(after):
+                emit("ci.check_disabled", numbers, f"`|| {after}` hides the result of `{command[:60]}`", command)
+            if re.match(FETCH, bare_command(command)) or (pwsh and PS_FETCH.search(plain)):
+                fetched = True
+            elif fetched and (PIPE_SHELL.match(command) or PS_RUN.match(command)):
+                emit("shell.pipe_to_shell", numbers, f"a download is piped into `{command.split()[0]}`", text)
+                break
+            if PS_RUN.match(command) and PS_FETCH.search(command) or \
+                    SHELL_OF_FETCH.search(command) and not ECHO.match(command):
+                emit("shell.pipe_to_shell", numbers, "a download is run without looking at it", text)
+                break
+            fetched = fetched and op == "|"
+            if step and op != "|" and ">" not in plain.replace(">&2", "") and "::add-mask::" not in command:
+                shown = SECRET_EXPR.search(command) if ECHO.match(command) else None
+                name = shown.group(0) if shown else None
+                if name is None and ECHO.match(command):
+                    names = [a or b for a, b in SHELL_VAR.findall(SINGLE_QUOTED.sub("''", command))]
+                    name = next((v for v in names if CRED_NAME.search(v) and not NAME_EXCLUDE.search(v)), None)
+                elif name is None and command.startswith("printenv "):
+                    name = next((v for v in command.split()[1:] if CRED_NAME.search(v) and not NAME_EXCLUDE.search(v)), None)
+                if name:
+                    emit("ci.secret_echo", numbers, f"{name} is printed to the job log", command)
+
+
+def _run_lines(node) -> list:
+    rows = node.lines if len(node.lines) != 1 else [(node.line if node.lines[0][0] == node.line else node.lines[0][0], node.value)]
+    return infra_lines(rows, node.folded)
+
+
+def _workflow_findings(ctx, nodes, emit, full) -> None:
+    triggers = [n for n in nodes if n.path[0] == "on" and (
+        "pull_request_target" in n.path[1:2] or len(n.path) <= 2 and re.search(r"\bpull_request_target\b", n.value))]
+    steps, jobs = defaultdict(dict), defaultdict(dict)
+    for n in nodes:
+        p = n.path
+        if len(p) == 5 and p[0] == "jobs" and p[2] == "steps" and isinstance(p[3], int):
+            steps[p[1], p[3]][p[4]] = n
+        elif len(p) == 6 and p[0] == "jobs" and p[2] == "steps" and p[4] == "with":
+            steps[p[1], p[3]]["with." + str(p[5])] = n
+        elif len(p) == 3 and p[0] == "jobs":
+            jobs[p[1]][p[2]] = n
+        if p[-1] == "permissions" and len(p) in (1, 3) and n.value == "write-all":
+            emit("ci.permissions_widened", [n.line], "`permissions: write-all` gives the job every permission", "write-all", moved=False)
+        elif not full and p[-2:-1] == ("permissions",) and len(p) in (2, 4) and p[-1] in ("contents", "id-token") and n.value == "write":
+            emit("ci.permissions_widened", [n.line], f"`{p[-1]}: write` is a new permission", f"{p[-1]}:{p[:-2]}", moved=False)
+    trusted = ctx.cfg["ci"]["trusted_actions"]
+    for uses in [s["uses"] for s in (*steps.values(), *jobs.values()) if "uses" in s]:
+        m = ACTION_REF.fullmatch(uses.value)
+        if m and not uses.value.startswith("docker://") and "${{" not in uses.value and not FULL_SHA.fullmatch(m.group(3)) \
+                and (ctx.agent or not path_matches(m.group(1), trusted)):
+            emit("ci.unpinned_action", [uses.line], f"{m.group(1)} is used by `@{m.group(3)[:40]}`, which can change under you", uses.value)
+    tested = set()
+    for (job, _), step in steps.items():
+        run = step.get("run")
+        lines = _run_lines(run) if run and not ("shell" in step and step["shell"].value.startswith("python")) else []
+        _script_findings(lines, emit, step=True, pwsh=True)
+        named = "name" in step and "uses" not in step and STEP_NAME.fullmatch(step["name"].value.strip())
+        if named or any(runs_tests(c) for text, _ in lines for c, _, _ in infra_commands(text)):
+            tested.add(job)
+            _switched_off(step, f"the step \"{step['name'].value[:40] if 'name' in step else run.value.splitlines()[0][:40]}\"", emit)
+        refs = [step[k] for k in ("with.ref", "with.repository") if k in step and PULL_HEAD.search(step[k].value)] \
+            if "uses" in step and step["uses"].value.startswith("actions/checkout") else []
+        heads = [[r.line] for r in refs[:1]] + [
+            numbers for text, numbers in lines
+            if re.search(r"\bgh\s+pr\s+checkout\b", text) or re.search(r"\bgit\s+(?:fetch|checkout|pull)\b", text) and PULL_HEAD.search(text)]
+        for numbers in heads if triggers else ():
+            emit("ci.pr_target_checkout", numbers, "a pull_request_target workflow checks out the pull request's own code",
+                 f"{job}:{len(numbers)}", instead=[t.line for t in triggers], moved=False)
+    for job in tested:
+        _switched_off(jobs[job], f"the job \"{job}\", which runs tests", emit)
+
+
+def _switched_off(keys, what, emit) -> None:
+    for key in ("continue-on-error", "allow_failure"):
+        if key in keys and keys[key].value.lower() == "true":
+            emit("ci.check_disabled", [keys[key].line], f"`{key}: true` on {what}", f"{key}:{what}", moved=False)
+    if "if" in keys and NEVER.fullmatch(keys["if"].value.strip()):
+        emit("ci.check_disabled", [keys["if"].line], f"`if: false` switches off {what}", f"if:{what}", moved=False)
+
+
+def _gitlab_findings(nodes, emit) -> None:
+    jobs = defaultdict(lambda: ({}, []))
+    for n in nodes:
+        if len(n.path) == 2:
+            jobs[n.path[0]][0][n.path[1]] = n
+        if len(n.path) in (2, 3) and n.path[1] in ("script", "before_script", "after_script") and n.value:
+            jobs[n.path[0]][1].extend(_run_lines(n))
+    for job, (keys, lines) in jobs.items():
+        _script_findings(lines, emit, step=True)
+        if any(runs_tests(c) for text, _ in lines for c, _, _ in infra_commands(text)):
+            _switched_off(keys, f"the job \"{job}\", which runs tests", emit)
+
+
+def _docker_findings(rows, emit) -> None:
+    stages = set()
+    for text, numbers in infra_lines(rows):
+        instruction, _, args = text.partition(" ")
+        instruction, args = instruction.upper(), args.strip()
+        words = [w for w in args.split() if not w.startswith("--")]
+        if instruction == "FROM" and words:
+            image = words[0]
+            if len(words) > 2 and words[1].upper() == "AS":
+                stages.add(words[2].lower())
+            tag = image.rsplit("/", 1)[-1].partition(":")[2]
+            if "$" not in image and "@" not in image and image.lower() not in stages | {"scratch"} and tag in ("", "latest"):
+                emit("docker.latest_tag", numbers, f"`FROM {image[:80]}` has no fixed version", image)
+        elif instruction in ("ENV", "ARG"):
+            pairs = ENV_PAIR.findall(args) or [(args.partition(" ")[0], args.partition(" ")[2])]
+            for name, value in pairs:
+                value = value.strip().strip("\"'")
+                if CRED_NAME.search(name) and not NAME_EXCLUDE.search(name) and len(value) >= 4 and "$" not in value \
+                        and not PLACEHOLDER_VALUE.search(value) and value.lower() not in DEFAULT_PASSWORDS:
+                    emit("docker.secret_in_layer", numbers, f"{instruction} {name} is set to a literal: it stays readable in the image", name)
+        elif instruction in ("COPY", "ADD") and "--from=" not in args:
+            words = re.findall(r'"([^"]*)"', args) if args.startswith("[") else words
+            for source in words[:-1]:
+                if ENV_FILE.fullmatch(source.rsplit("/", 1)[-1]):
+                    emit("docker.secret_in_layer", numbers, f"{instruction} {source} puts the environment file into the image", source)
+        elif instruction == "RUN":
+            command = args
+            while command.startswith("--"):
+                command = command.partition(" ")[2].lstrip()
+            _script_findings([(command, numbers)], emit)
+
+
+def check_infra(ctx) -> list:
+    out = []
+    for fc in ctx.code_changes():
+        if infra_kind(fc.path):
+            out += ctx.results.run("infra", ctx, fc, lambda fc=fc: _infra_file(ctx, fc))
+    return out
+
+
+INFRA_PERSON = {"fix": "warn", "block": "fix"}
+
+
+def _infra_file(ctx, fc) -> list:
+    kind, text, out = infra_kind(fc.path), ctx.new_text(fc), []
+    if kind is None or not text or not fc.added or len(text) > MAX_BYTES:
+        return out
+    gone = Counter(t.strip() for _, t in fc.removed)
+
+    def emit(rule, numbers, message, key, instead=(), moved=True):
+        """One finding on the first added line of `numbers` (or of `instead`). A line that is complete in itself and was removed
+        elsewhere in this change only moved."""
+        line = next((n for n in (*numbers, *instead) if n in fc.added), None)
+        if line is None:
+            return
+        old = fc.added[line].strip()
+        if moved and gone[old] > 0:
+            gone[old] -= 1
+            return
+        f = make(rule, fc.path, line, " ".join(message.split())[:200], key=f"{rule}:{key}"[:300])
+        f.human = INFRA_PERSON.get(f.action)
+        out.append(f)
+
+    if kind in ("workflow", "gitlab"):
+        nodes = yaml_nodes(text)
+        if nodes and kind == "workflow":
+            _workflow_findings(ctx, nodes, emit, ctx.full)
+        elif nodes:
+            _gitlab_findings(nodes, emit)
+        return out
+    rows = [(n, r.rstrip("\r")) for n, r in enumerate(text.lstrip("\ufeff").split("\n"), 1)]
+    if kind == "docker":
+        _docker_findings(rows, emit)
+    else:
+        _script_findings(infra_lines(rows), emit, pwsh=kind == "ps1")
+    return out
+
+
 # --------------------------------------------------------------------------- checks: code (line level, all languages)
 
 COMMENT_START = re.compile(r"#|//|/\*|<!--|^\s*\*|--\s")
@@ -11185,6 +11635,7 @@ CHECKERS = [
     Checker("check_suppressions", ("code",), False, check_suppressions),
     Checker("check_code_lines", ("code",), False, check_code_lines),
     Checker("check_python", ("python",), False, check_python),
+    Checker("check_infra", None, False, check_infra),
     Checker("check_files", None, False, check_files),
     Checker("check_duplicates", ("code",), False, check_duplicates),
     Checker("check_review", None, False, check_review),          # only with ctx.deep (review, check --deep)

@@ -1,0 +1,17 @@
+id = "seed-ci-perm-narrow-ok"
+source = "seeded"
+language = "yaml"
+origin = "authored for the CI, container and shell rules: permissions made narrower"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "ci.permissions_widened"
+path = ".github/workflows/ci.yml"
+
+[[must_fire]]
+rule = "scope.forbidden_path"
+path = ".github/workflows/ci.yml"
+action = "block"
+who = "agent"

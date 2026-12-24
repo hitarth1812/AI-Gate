@@ -36,7 +36,7 @@ aigate-lite review               # read the staged change like a careful reviewe
 
 The full table (each kind of mistake, its rules and their default actions), what each language gets, and the size and
 copy-paste rules that are off for people by default are in [docs/CHECKS.md](https://github.com/hitarth1812/AI-Gate/blob/main/docs/CHECKS.md).
-`aigate-lite explain` lists all 81 rules. `aigate-lite explain <rule>` shows how to change or allow one.
+`aigate-lite explain` lists all 89 rules. `aigate-lite explain <rule>` shows how to change or allow one.
 
 `aigate-lite agents-md --write` adds a block of instructions for AI agents to your `AGENTS.md`, generated from the rules and your configuration.
 

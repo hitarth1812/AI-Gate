@@ -1,0 +1,11 @@
+id = "seed-docker-stage-ok"
+source = "seeded"
+language = "dockerfile"
+origin = "authored for the CI, container and shell rules: a versioned image, a stage name and scratch"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "docker.latest_tag"
+path = "Dockerfile"

@@ -1,0 +1,13 @@
+id = "seed-ps1-iwr-iex"
+source = "seeded"
+language = "powershell"
+origin = "authored for the CI, container and shell rules: the PowerShell form of the same"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "shell.pipe_to_shell"
+path = "scripts/setup.ps1"
+line = 2
+action = "warn"

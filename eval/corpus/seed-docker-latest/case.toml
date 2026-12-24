@@ -1,0 +1,13 @@
+id = "seed-docker-latest"
+source = "seeded"
+language = "dockerfile"
+origin = "authored for the CI, container and shell rules: a base image by the latest tag"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "docker.latest_tag"
+path = "Dockerfile"
+line = 1
+action = "warn"
