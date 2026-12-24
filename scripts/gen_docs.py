@@ -49,10 +49,12 @@ def render(ag) -> str:
            "Only the settings a preset changes are listed; balanced changes nothing.", "",
            *presets_table(ag), "",
            "## Rules", "",
-           "| rule | default | severity | what |", "|---|---|---|---|"]
+           "A rule is `stable` or `experimental`. A person's change gets FIX at most from an experimental rule, never BLOCK, and "
+           "`[gate] experimental = false` hides them all (an AI agent still gets them). See [CONTRACT.md](CONTRACT.md).", "",
+           "| rule | default | severity | maturity | what |", "|---|---|---|---|---|"]
     for rid in sorted(ag.RULES):
         r = ag.RULES[rid]
-        out.append(f"| `{rid}` | {r.action} | {r.severity} | {r.title} |")
+        out.append(f"| `{rid}` | {r.action} | {r.severity} | {r.maturity} | {r.title} |")
     return "\n".join(out) + "\n"
 
 

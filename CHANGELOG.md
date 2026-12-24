@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Rule maturity.** Every rule is `stable` or `experimental`. An experimental rule can never stop a person with a BLOCK: not through
+  `[rules]`, not in a sensitive path and not through the risk score. Its findings are marked `[experimental]`, count half in the risk
+  score, and `[gate] experimental = false` hides them all from a person's change. An AI agent still gets them. All 81 rules of 0.9 are
+  stable, so nothing you know today changes. `explain`, `docs/RULES.md`, SARIF rule properties and the new JSON key `maturity` show it.
+- **The stability promise.** `docs/CONTRACT.md` is now marked stable: what may not change before 2.0 (rule ids, exit codes, JSON
+  schema 1, agent protocol 1, the check trailer, configuration keys) and what is not covered (wording, the risk formula, timing).
+- A removed rule id, and a renamed or removed configuration key, is answered with what replaced it. None is removed today.
+- `scripts/rule_maturity.py`: the evidence behind each rule's maturity, checked in CI.
+
 ## 0.9.0 — 2026-12-22: a CI command and action, a commit trailer, agent hooks, hook integrity, agent protocol 1
 
 ### Upgrading from 0.8

@@ -127,7 +127,7 @@ CHECK_KEYS = {"tool": str, "version": str, "schema": int, "schema_version": int,
               "notes": list, "not_scanned": list, "findings": list}
 FINDING_KEYS = {"rule": str, "action": str, "severity": str, "confidence": float, "path": str, "line": (int, type(None)),
                 "message": str, "hint": str, "fingerprint": str, "legacy_fingerprint": str, "sensitive_path": bool,
-                "allowed": (str, type(None))}
+                "allowed": (str, type(None)), "maturity": str}
 REVIEW_KEYS = {"tool": str, "version": str, "schema": int, "schema_version": int, "kind": str, "label": str, "provenance": dict, "verdict": str,
                "risk": (int, float), "summary": dict, "must_fix": list, "should_check": list, "looks_good": list,
                "allowed": int, "notes": list}

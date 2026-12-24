@@ -40,6 +40,7 @@ jobs:
         run: |
           python scripts/gen_docs.py --check
           python scripts/gen_accuracy.py --check
+          python scripts/rule_maturity.py --check
       - name: Self-scan (the gate on its own repository)
         env:
           AIGATE_PROVENANCE: human

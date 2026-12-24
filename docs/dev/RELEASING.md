@@ -88,6 +88,7 @@ pick a tag as the branch.
 python -m pip install build==1.6.1 twine==7.0.0
 python scripts/release_check.py tag v0.5.0     # prints the version, or exits 1 with the reason
 python scripts/release_check.py scoreboard   # eval/scoreboard.json is for this version and this corpus
+python scripts/rule_maturity.py --check       # every stable rule has evidence or a written reason; lists promotion candidates
 python -m build && python -m twine check dist/*
 python scripts/release_check.py dist dist      # version in the metadata, wheel contents
 ```

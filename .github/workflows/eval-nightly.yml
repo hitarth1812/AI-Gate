@@ -38,6 +38,9 @@ jobs:
         env:
           EVAL_CACHE: ${{ runner.temp }}/eval-cache
         run: python eval/run.py --check --jobs 2 --slowest
+      - name: Rule maturity report (evidence per rule, promotion candidates)
+        if: always()
+        run: python scripts/rule_maturity.py && python scripts/rule_maturity.py --check
       - name: Upload the scoreboard
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

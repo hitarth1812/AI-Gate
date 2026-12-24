@@ -859,3 +859,32 @@ def test_the_six_hook_cases_meet_their_expectations_and_an_agent_is_never_softer
                for c in cases for who in ("person", "agent")}
     summary = ev.summarize(cases, results)
     assert summary["failing"] == [] and summary["overall"]["agent_softer"] == 0, summary["failing"]
+
+
+def test_the_evidence_counts_cases_and_clean_findings_per_rule():
+    good = FakeCase([{"rule": "r", "path": "a.py", "line": 1}])
+    bad = FakeCase([{"rule": "r", "path": "a.py", "line": 1}, {"rule": "q", "path": "a.py", "line": 2}])
+    clean = FakeCase(family="clean")
+    good.id, bad.id, clean.id = "good", "bad", "clean"
+    hit, both = res(("r", "a.py", 1, "fix")), res(("q", "a.py", 2, "fix"))
+    noisy = {**res(("r", "x.py", 1, "warn"), ("q", "x.py", 2, "block")), "data": {"stats": {"added": 4000}}}
+    results = {(c, who): v for c, v in (("good", hit), ("bad", both), ("clean", noisy)) for who in ("person", "agent")}
+    s = ev.summarize([good, bad, clean], results)
+    assert s["clean_lines"] == 4000
+    assert s["evidence"] == {"q": {"cases": 1, "passing": 1, "clean_findings": 1, "clean_blocks": 1},
+                             "r": {"cases": 2, "passing": 1, "clean_findings": 1, "clean_blocks": 0}}
+
+
+def test_a_crash_fails_every_rule_the_case_is_about():
+    c = FakeCase([{"rule": "r", "path": "a.py", "line": 1}], [{"rule": "q", "path": "a.py", "line": 1}])
+    crash = res(crash="Traceback")
+    table, _ = ev.rule_evidence([c], {("c1", "person"): crash, ("c1", "agent"): crash})
+    assert [(table[r]["cases"], table[r]["passing"]) for r in ("q", "r")] == [(1, 0), (1, 0)]
+
+
+def test_the_holdout_evidence_in_the_scoreboard_names_no_case():
+    c = FakeCase([{"rule": "r", "path": "secret_path.py", "line": 1}])
+    c.id, c.holdout = "secret-case-name", True
+    s = ev.summarize([c], {(c.id, who): res() for who in ("person", "agent")})
+    board = ev.build_board("1", 1, 1.0, s, s, True)
+    assert "secret" not in json.dumps(board["holdout"]) and board["holdout"]["evidence"]["r"]["cases"] == 1

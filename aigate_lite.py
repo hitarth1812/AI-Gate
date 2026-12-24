@@ -402,6 +402,7 @@ class Rule:
     title: str
     hint: str
     escalate: bool = False   # one step stricter inside [paths] sensitive
+    maturity: str = "stable"   # "experimental": a person's change gets FIX at most and half the risk (docs/CONTRACT.md)
 
 
 _RULE_ROWS = [
@@ -562,6 +563,9 @@ _RULE_ROWS = [
      "This is a bug or an environment problem, and the gate fails closed. Bypass once with git commit --no-verify and report it."),
 ]
 RULES = {row[0]: Rule(*row) for row in _RULE_ROWS}
+# A removed rule id is never used again. It stays here for at least two minor versions, with one sentence that says what happened
+# to it ("removed in 1.2; use code.todo"), and a config that still names it gets that sentence.
+RULE_TOMBSTONES: dict = {}
 
 
 # --------------------------------------------------------------------------- small helpers
@@ -1160,6 +1164,7 @@ def is_lockfile(path: str) -> bool:
 
 DEFAULT_CONFIG = {
     "gate": {"fail_closed": True, "offline": "warn", "max_seconds": 20, "cache": False, "cache_max_mb": 50,
+             "experimental": True,           # false: a person's change gets no finding of an experimental rule (an AI agent's does)
              "requires": "", "file_time_limit": None,        # None: off (see file_time_limit())
              "trailer": True, "trailer_exempt": ["merge", "squash"]},      # the commit-msg trailer and the commits `ci` does not report
     "rules": {},
@@ -1191,6 +1196,9 @@ DEFAULT_CONFIG = {
     "commands": [],
     "allow": [],
 }
+# "section.key" -> (its new name or None, the version that deprecated it). An old key keeps working, with a gate.config_invalid
+# warning, for at least two minor versions.
+DEPRECATED_KEYS: dict = {}
 BUILTIN_AGENT_ENV = ("CLAUDECODE", "AI_AGENT", "GEMINI_CLI", "AIGATE_AGENT")
 TRAILER_EXEMPT = ("merge", "squash")          # the commits `ci` leaves out of the bypass report
 
@@ -1241,9 +1249,26 @@ def _presets() -> dict:
 PRESETS = _presets()
 
 
+def rename_deprecated(raw: dict, problems: list) -> dict:
+    """The raw config with every deprecated key moved to its new name (a key that is set under both names keeps the new one)."""
+    for old, (new, since) in DEPRECATED_KEYS.items():
+        section, _, key = old.partition(".")
+        if not isinstance(raw.get(section), dict) or key not in raw[section]:
+            continue
+        raw = {**raw, section: dict(raw[section])}
+        value = raw[section].pop(key)
+        problems.append(f"{old} is deprecated since {since}" + (f"; use {new}" if new else " and has no effect"))
+        if new:
+            section, _, key = new.partition(".")
+            if isinstance(raw.get(section, {}), dict):
+                raw[section] = {key: value, **raw.get(section, {})}
+    return raw
+
+
 def apply_preset(raw: dict, problems: list) -> dict:
     """The user's raw config laid over its preset. A user [rules] key (exact or glob) replaces every preset
     rule it matches, so the user's setting always wins; other sections merge key by key."""
+    raw = rename_deprecated(raw, problems)
     name = raw.get("preset", "balanced")
     if name not in PRESETS:
         problems.append(f"preset must be relaxed, balanced or strict (got {name!r}); using balanced")
@@ -1264,6 +1289,7 @@ def apply_preset(raw: dict, problems: list) -> dict:
 
 def merge_config(raw: dict, problems: list) -> dict:
     cfg = json.loads(json.dumps(DEFAULT_CONFIG))
+    raw = rename_deprecated(raw, problems)
     for section, value in raw.items():
         if section == "version":
             continue
@@ -1450,7 +1476,9 @@ def validate_config(cfg: dict, problems: list) -> None:
         if fixed:
             problems.append(f'rules."{key}" does not apply to {", ".join(fixed)} (it cannot be changed)')
         value = str(value).lower()
-        if value not in ("off", "warn", "fix", "block"):
+        if key in RULE_TOMBSTONES:
+            problems.append(f'rules."{key}": {RULE_TOMBSTONES[key]}')
+        elif value not in ("off", "warn", "fix", "block"):
             problems.append(f'rules."{key}" = "{value}": use off, warn, fix or block')
         elif not any(fnmatch.fnmatchcase(r, key) for r in RULES):
             problems.append(f'rules."{key}" matches no rule (see `aigate-lite explain`)')
@@ -1466,6 +1494,9 @@ def validate_config(cfg: dict, problems: list) -> None:
         paths = entry.get("path") or []
         paths = [paths] if isinstance(paths, str) else list(paths)
         matched = [r for r in RULES if fnmatch.fnmatchcase(r, str(entry["rule"]))]
+        if str(entry["rule"]) in RULE_TOMBSTONES:
+            problems.append(f"[[allow]] #{i}: {entry['rule']}: {RULE_TOMBSTONES[str(entry['rule'])]}")
+            continue
         if not matched:
             problems.append(f"[[allow]] #{i}: rule {entry['rule']!r} matches no rule")
             continue
@@ -1512,6 +1543,9 @@ def validate_config(cfg: dict, problems: list) -> None:
     if isinstance(cap, bool) or not isinstance(cap, (int, float)) or not 0 < cap <= 100000:
         problems.append("gate.cache_max_mb must be a number of megabytes above 0 and at most 100000")
         cfg["gate"]["cache_max_mb"] = 50
+    if not isinstance(cfg["gate"].get("experimental", True), bool):
+        problems.append("gate.experimental must be true or false")
+        cfg["gate"]["experimental"] = True
     if not isinstance(cfg["gate"].get("trailer", True), bool):
         problems.append("gate.trailer must be true or false")
         cfg["gate"]["trailer"] = True
@@ -8572,16 +8606,19 @@ def apply_policy(findings, ctx, env) -> list:
     legacy_used: set = set()       # a 0.1 fingerprint allows one finding per file (the first), never its copies
     out = []
     for f in sorted(unique, key=lambda f: (f.path, f.line or 0)):
+        experimental = f.meta.maturity == "experimental"
         if not ctx.agent:
             # softer treatment that only humans get, decided here so the per-file result cache (which knows nothing
             # about who commits) stays valid: a declared-generated file is not judged on size, copy-paste or
             # placeholders, and some findings carry a softer action for people
             if f.rule in GENERATED_SKIPS and is_generated(ctx, f.path):
                 continue
-            if core_off(ctx, f.rule):
+            if core_off(ctx, f.rule) or experimental and not ctx.cfg["gate"].get("experimental", True):
                 continue
             if f.human is not None:
                 f.action = f.human
+        elif experimental and f.human not in (None, "pass"):
+            f.action = f.human                       # the stricter level for an AI agent starts when the rule is stable
         chosen = None
         if f.rule in FIXED_RULES:
             pass
@@ -8605,6 +8642,8 @@ def apply_policy(findings, ctx, env) -> list:
             f.action = f.meta.action                  # the mock-file softening spares a warning, not the sensitive-path floor
         if f.sensitive and f.meta.escalate and not stays_put:
             f.action = {"warn": "fix", "fix": "block"}.get(f.action, f.action)
+        if experimental and not ctx.agent and f.action == "block":
+            f.action = "fix"                          # neither the config nor a sensitive path makes it stop a person with a BLOCK
         legacy_id = (f.rule, f.path, f.legacy_fingerprint)
         if f.action == "pass":
             f.allowed = "info only"                  # reported (JSON, -v) but never active: no verdict, no ranking
@@ -8635,13 +8674,21 @@ def risk_score(findings, agent: bool) -> float:
     for f in findings:
         if f.allowed:
             continue
-        w = WEIGHTS[f.meta.severity] * f.meta.confidence * (1.5 if f.sensitive else 1.0)
+        w = WEIGHTS[f.meta.severity] * f.meta.confidence * (1.5 if f.sensitive else 1.0) * (0.5 if f.meta.maturity == "experimental" else 1.0)
         if f.action in ("fix", "block"):
             fix_sum += w
         elif f.action == "warn":
             warn_sum += w
     m = 1.2 if agent else 1.0
     return round(min(100.0, m * fix_sum + min(25.0, m * warn_sum)), 1)
+
+
+def judge(findings, agent: bool, escalate=True):
+    """(risk, verdict, escalated). For a person, experimental findings add to the score that is shown but not to the one that turns
+    a Fix verdict into a Block."""
+    risk = risk_score(findings, agent)
+    counted = risk if agent else risk_score([f for f in findings if f.meta.maturity != "experimental"], agent)
+    return risk, *decide(findings, counted, escalate)
 
 
 def decide(findings, risk, escalate=True):
@@ -8715,6 +8762,11 @@ def shown_hint(res, f):
     if res.provenance[0] == "agent" and f.rule == "gate.not_scanned":             # it cannot edit .aigate/ either
         return "Split or shrink the file, or stop and ask the human to add it to [paths] ignore or raise [gate] file_time_limit."
     return f.hint
+
+
+def maturity_label(f) -> str:
+    """Put before the message, so that a narrow terminal never cuts it off."""
+    return "[experimental] " if f.meta.maturity == "experimental" else ""
 
 
 def _block_advice(rule: str) -> str:
@@ -8913,7 +8965,7 @@ def render_text(res: Result, *, color=False, verbose=False, quiet=False, stage="
                 break
             out.append(f"  {s(f.action)}{f.action.upper():<5}{s('reset')} {f.rule:<28} {f.path}"
                        f"{f':{f.line}' if f.line else ''}")
-            out.append(f"        {f.message}")
+            out.append(f"        {maturity_label(f)}{f.message}")
             hint = shown_hint(res, f) or (f.meta.hint if (verbose or f.action in ("fix", "block")) else None)
             for i, ln in enumerate((hint or "").splitlines()):
                 out.append(f"        {s('dim')}{sym['arrow'] + ' ' if i == 0 else '  '}{ln}{s('reset')}")
@@ -8967,7 +9019,7 @@ def render_text(res: Result, *, color=False, verbose=False, quiet=False, stage="
             if cap is not None and shown >= cap:
                 break
             prefix = f"  {str(f.line or '-'):>{lw}}  "
-            plain = f"{prefix}{f.action.upper():<5}  {f.rule:<{rw}}  {f.message}"
+            plain = f"{prefix}{f.action.upper():<5}  {f.rule:<{rw}}  {maturity_label(f)}{f.message}"
             plain = _fit(plain, width, sym)
             out.append(plain[:len(prefix)] + s(f.action) + plain[len(prefix):len(prefix) + 5] + s("reset")
                        + plain[len(prefix) + 5:])
@@ -9175,7 +9227,7 @@ def report_json(res: Result, view=None) -> None:
                       "path": f.path, "line": f.line, "message": f.message,
                 "hint": (shown_hint(res, f) if f.rule in ("scope.out_of_scope", "gate.not_scanned") else f.hint) or f.meta.hint,
                       "fingerprint": f.fingerprint, "legacy_fingerprint": f.legacy_fingerprint,
-                      "sensitive_path": f.sensitive, "allowed": f.allowed}
+                      "sensitive_path": f.sensitive, "allowed": f.allowed, "maturity": f.meta.maturity}
                      for f in shown],
     }, indent=2))
 
@@ -9217,7 +9269,8 @@ def report_sarif(res: Result) -> None:
         results.append(r)
     rules = [{"id": rid, "shortDescription": {"text": RULES[rid].title}, "help": {"text": RULES[rid].hint},
               "defaultConfiguration": {"level": level.get(RULES[rid].action, "note")},
-              "properties": {"severity": RULES[rid].severity, "confidence": RULES[rid].confidence}} for rid in used]
+              "properties": {"severity": RULES[rid].severity, "confidence": RULES[rid].confidence,
+                             "maturity": RULES[rid].maturity}} for rid in used]
     print(json.dumps({
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json", "version": "2.1.0",
         "runs": [{"tool": {"driver": {"name": "aigate-lite", "version": __version__, "informationUri": __url__,
@@ -11458,6 +11511,10 @@ def _run_check(args, env, collect, hook):
         for problem in cfg.problems:
             findings.append(make("gate.config_invalid", cfg.path, None, problem, key=problem))
         findings += version_findings(cfg)
+        capped = [] if any_agent or provenance[0] == "agent" else sorted(
+            r for r, action in cfg["rules"].items() if action == "block" and r in RULES and RULES[r].maturity == "experimental")
+        notes += [n for n in (f"{r} is experimental: a person's change gets FIX at most, although [rules] says block" for r in capped)
+                  if n not in notes]
         # an internal error is a block; `fail_closed = false` softens it for a person only: never a silent pass for an AI agent
         fail_action = "block" if cfg["gate"].get("fail_closed", True) or provenance[0] == "agent" else "warn"
         for checker in CHECKERS:
@@ -11543,8 +11600,7 @@ def _run_check(args, env, collect, hook):
                 if note_source else ""
             notes.append(f"{accepted} finding{'s are' if accepted != 1 else ' is'} accepted by {BASELINE_PATH}"
                          f"{f' (committed in {where})' if where else ''}; -v lists them")
-    risk = risk_score(findings, provenance[0] == "agent")
-    verdict, escalated = decide(findings, risk, escalate=not full)
+    risk, verdict, escalated = judge(findings, provenance[0] == "agent", escalate=not full)
     stats["seconds"] = round(time.monotonic() - started, 2)
     res = Result(findings, verdict, escalated, risk, provenance, label,
                  {"files": stats["files"], "added": stats["added"], "removed": stats["removed"],
@@ -11603,8 +11659,7 @@ def _integrity_exit(args, env, repo, cfg, provenance, label, found, notes, hook,
     ctx = Context(repo, cfg, [], mode="staged", base=None, head=None, provenance=provenance, registry=None, label=label,
                   hook=True, env=env)
     findings = apply_policy(found, ctx, env)
-    risk = risk_score(findings, provenance[0] == "agent")
-    verdict, escalated = decide(findings, risk)
+    risk, verdict, escalated = judge(findings, provenance[0] == "agent")
     res = Result(findings, verdict, escalated, risk, provenance, label,
                  {"files": 0, "added": 0, "removed": 0, "seconds": round(time.monotonic() - started, 2)}, cfg.origin, list(notes))
     if hook is not None:
@@ -16098,6 +16153,9 @@ def cmd_explain(args) -> int:
             print(f"{r.id:<30} {r.action:<8} {r.severity:<9} {r.title}")
         return 0
     r = RULES.get(args.rule)
+    if r is None and args.rule in RULE_TOMBSTONES:
+        print(f"{args.rule}: {RULE_TOMBSTONES[args.rule]}")
+        return 0
     if r is None:
         print(f"unknown rule {args.rule!r}; run `aigate-lite explain` for the list")
         return 2
@@ -16109,7 +16167,7 @@ def cmd_explain(args) -> int:
         r = dataclasses.replace(r, hint=r.hint + " [off for a person's change by default (the \"core\" set); AI agents "
                                 "and `audit --strict` always get it; to turn it on for people, name it in [rules] "
                                 "or use preset = \"strict\"]")
-    print(f"{r.id}: {r.title}\n  default action: {r.action}   severity: {r.severity}   confidence: {r.confidence}"
+    print(f"{r.id}: {r.title}\n  default action: {r.action}   severity: {r.severity}   confidence: {r.confidence}   maturity: {r.maturity}"
           f"{'   stricter in sensitive paths' if r.escalate else ''}\n  fix: {r.hint}\n\n"
           f"Change it for the whole repo in .aigate/lite.toml:\n  [rules]\n  \"{r.id}\" = \"warn\"   # or off\n\n"
           f"Allow one known false positive:\n  " + allow.replace("\n", "\n  ") +

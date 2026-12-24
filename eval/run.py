@@ -569,6 +569,30 @@ def pct(values, q):
     return round(values[min(len(values) - 1, int(len(values) * q))], 1) if values else 0.0
 
 
+def rule_evidence(cases, results) -> tuple:
+    """({rule: {"cases", "passing", "clean_findings", "clean_blocks"}}, lines read in the clean repositories). `cases` are the cases
+    with a label for the rule and `passing` those without a failure of that rule for a person or an agent; the clean counts are what
+    a person sees on the clean repositories. Counts only: scripts/rule_maturity.py reads them, and no case is named."""
+    table = collections.defaultdict(lambda: {"cases": 0, "passing": 0, "clean_findings": 0, "clean_blocks": 0})
+    lines = 0
+    for case in cases:
+        person, agent = results[(case.id, "person")], results[(case.id, "agent")]
+        if case.contested or person.get("skipped"):
+            continue
+        fails = [f.split("|", 2)[2] for who, res in (("person", person), ("agent", agent)) for f in score_one(case, who, res)["fail"]]
+        fails += [f.split("|", 2)[2] for f in agent_softer(case, person, agent)]
+        crashed = any(f.startswith("CRASH:") for f in fails)
+        for rule in {s["rule"] for s in (*case.must_fire, *case.must_not_fire)}:
+            table[rule]["cases"] += 1
+            table[rule]["passing"] += not crashed and not any(f.partition(":")[2].startswith(rule + "@") for f in fails)
+        if case.family == "clean":
+            lines += ((person.get("data") or {}).get("stats") or {}).get("added", 0)
+            for f in filter(active, person["findings"]):
+                table[f["rule"]]["clean_findings"] += 1
+                table[f["rule"]]["clean_blocks"] += f["action"] == "block"
+    return {r: dict(v) for r, v in sorted(table.items())}, lines
+
+
 def summarize(cases, results) -> dict:
     """results: {(case id, who): res}. One summary dict (overall + per rule)."""
     rules = collections.defaultdict(collections.Counter)
@@ -600,7 +624,9 @@ def summarize(cases, results) -> dict:
                     "precision": round(tp / (tp + fp + over), 3) if tp + fp + over else None,
                     "recall": round(tp / (tp + fn + under), 3) if tp + fn + under else None}
     kinds = collections.Counter(f.split("|", 2)[2].split(":", 1)[0] for f in fails)
-    return {"cases": dict(per_family), "total_cases": sum(per_family.values()), "skipped": skipped, "contested": contested,
+    evidence, clean_lines = rule_evidence(cases, results)
+    return {"evidence": evidence, "clean_lines": clean_lines,
+            "cases": dict(per_family), "total_cases": sum(per_family.values()), "skipped": skipped, "contested": contested,
             "rules": table, "failures": dict(kinds), "failing": sorted(fails), "failing_cases": len({f.split("|", 1)[0] for f in fails}),
             "overall": {"false_block_clean": kinds.get("FALSE_BLOCK", 0), "unexpected_block": kinds.get("UNEXPECTED_BLOCK", 0),
                         "crashes": kinds.get("CRASH", 0), "gate_errors": kinds.get("GATE_ERROR", 0),
