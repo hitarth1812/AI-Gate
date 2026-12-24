@@ -82,6 +82,7 @@ Measured on a fixed corpus with `py eval/run.py` (aigate-lite 0.9.0, Python 3.12
 - **Holdout (cases the tool was never tuned on): 95 of 105 cases pass; missed 16, too strict 1, false positive 4.** A "missed" is a finding a labelled case expects and the tool did not report; "too strict" is a result harsher than the label.
 - **Holdout failures by rule** (counts only, no case is named; a case that fails for a person and for an AI agent counts twice): secrets.hardcoded missed 10 · security.weak_crypto missed 4 · review.claim_mismatch missed 2 · secrets.generic false positive 2 · security.weak_crypto false positive 2 · tests.skip_added too strict 1.
 - **AI agent softer than a person, holdout and training together:** 0 (must stay 0)
+- **The full report,** with every clean repository and how to reproduce it: [docs/ACCURACY.md](https://github.com/hitarth1812/AI-Gate/blob/main/docs/ACCURACY.md)
 
 ### Training cases (the tool was tuned on these)
 

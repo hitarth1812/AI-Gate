@@ -118,9 +118,69 @@ jobs:
           echo "exit code: $CODE"
           test "$CODE" -eq 1
 
+  test-install:
+    name: ${{ matrix.method }} on ${{ matrix.os }} / py${{ matrix.python }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        method: [pipx, uv, vendored, pre-commit]
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.11", "3.14"]
+    steps:
+      # No checkout: like the wheel, every way to install is tested away from the source tree.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install, commit a clean file, and see a commit with a key stopped
+        shell: bash
+        env:
+          METHOD: ${{ matrix.method }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          set -euo pipefail
+          WHEEL="$(python -c "import glob, os; print(os.path.abspath(glob.glob('dist/*.whl')[0]))")"
+          export PIPX_HOME="$PWD/px" PIPX_BIN_DIR="$PWD/bin" UV_TOOL_DIR="$PWD/uvt" UV_TOOL_BIN_DIR="$PWD/bin"
+          export PATH="$PWD/bin:$PATH"
+          case "$METHOD" in
+            pipx)       python -m pip install -q pipx==1.8.0; python -m pipx install "$WHEEL" ;;
+            uv)         python -m pip install -q uv==0.14.0; python -m uv tool install --python "$(python -c 'import sys; print(sys.executable)')" "$WHEEL" ;;
+            vendored)   python -m pip install -q --no-index --no-deps "$WHEEL" ;;
+            pre-commit) python -m pip install -q pre-commit==4.7.0 ;;
+          esac
+          rm -rf smoke
+          mkdir smoke
+          cd smoke
+          git init -q
+          git config user.name ci
+          git config user.email ci@example.com
+          case "$METHOD" in
+            pre-commit)
+              printf 'repos:\n  - repo: %s\n    rev: %s\n    hooks:\n      - id: aigate-lite\n' "$REPO_URL" "$GITHUB_SHA" > .pre-commit-config.yaml
+              python -m pre_commit install ;;
+            vendored)   aigate-lite install --vendor < /dev/null; test -f .aigate/aigate_lite.py ;;
+            *)          aigate-lite setup < /dev/null ;;
+          esac
+          test -f .git/hooks/pre-commit
+          echo "a clean file" > notes.txt
+          git add -A
+          git commit -q -m "a clean commit"
+          python -c "print('KEY = \"AKIA' + 'QWERTYUIOPASDFGH\"')" > leak.py
+          git add leak.py
+          if git commit -q -m "a leaked key" > out.txt 2>&1; then cat out.txt; echo "the key was not stopped"; exit 1; fi
+          cat out.txt
+          grep -q "hardcoded" out.txt
+          test "$(git rev-list --count HEAD)" -eq 1
+
   publish:
     name: publish to PyPI
-    needs: [build, test-wheel]
+    needs: [build, test-wheel, test-install]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 10

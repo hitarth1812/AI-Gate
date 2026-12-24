@@ -96,6 +96,7 @@ class FakeCase:
     def __init__(self, fire=(), notfire=(), who="both", family="seeded", contested=False):
         self.id, self.family, self.who, self.contested = "c1", family, who, contested
         self.must_fire, self.must_not_fire, self.holdout = list(fire), list(notfire), False
+        self.meta = {"repo": "https://github.com/o/r", "sha": "0" * 40, "language": "python"}       # what a clean case.toml holds
 
 
 def res(*findings, crash=None, verdict="fix"):
@@ -404,6 +405,7 @@ def accuracy_tree(tmp_path, board):
         (root / rel).mkdir(parents=True)
     shutil.copy(ROOT / "scripts" / "gen_accuracy.py", root / "scripts" / "gen_accuracy.py")
     shutil.copy(ROOT / "README.md", root / "README.md")
+    shutil.copy(EVAL / "clean_set.json", root / "eval" / "clean_set.json")
     (root / "eval" / "scoreboard.json").write_text(json.dumps(board, indent=1) + "\n", encoding="utf-8", newline="\n")
     return root
 

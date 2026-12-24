@@ -115,7 +115,7 @@ jobs:
       - name: Evaluation corpus
         run: python eval/run.py --check --no-write --families real,seeded,adversarial
       - name: Two clean repositories from their recorded registry snapshots (the smallest two; clone and replay, no registry lookup)
-        run: python eval/run.py --check --no-write --case clean-go-mux --case clean-go-chi
+        run: python eval/run.py --check --no-write --case clean-go-mux --case clean-rs-log
       - name: The result cache changes nothing (every training case with the cache off, then on twice; person and agent; any difference fails)
         run: python eval/run.py --cache-compare --families real,seeded,adversarial
 

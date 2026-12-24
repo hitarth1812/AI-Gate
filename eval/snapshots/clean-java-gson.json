@@ -1,0 +1,14 @@
+{
+ "_meta": {
+  "case": "clean-java-gson",
+  "date": "2026-12-24",
+  "lookups": 0,
+  "note": "recorded from the tool's own lookup cache; replayed by eval/run.py (no network)",
+  "now": "2026-12-24T03:49:04+00:00",
+  "sha": "fcd416909db2bea96eb916bcfb2d0a83cb9b86c3",
+  "tool_version": "0.9.0"
+ },
+ "go": {},
+ "npm": {},
+ "pypi": {}
+}

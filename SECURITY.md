@@ -18,8 +18,10 @@ We aim to acknowledge a report within 7 days. This project has no bug bounty.
 
 ## Supported versions
 
-Only the latest minor release gets security fixes (today: 0.6.x). Please check that the problem is still present in the latest
+Only the latest minor release gets security fixes. Please check that the problem is still present in the latest
 release before you report it.
+
+What the tool defends against, what it does not, and the test behind each claim: [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md).
 
 ## In scope
 

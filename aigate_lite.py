@@ -3186,6 +3186,19 @@ class LexError(Exception):
 _REQUIRED = object()
 
 
+class _lazy:
+    """A regular expression compiled on first use: a pattern that most commits never need (the reviewer's, Gradle files, CI files)
+    would otherwise cost every commit-hook run its compile time."""
+
+    def __init__(self, pattern, flags=0):
+        self._pattern, self._flags, self._rx = pattern, flags, None
+
+    def __getattr__(self, name):
+        if self._rx is None:
+            self._rx = re.compile(self._pattern, self._flags)
+        return getattr(self._rx, name)
+
+
 def _record(cls_name, /, **fields):
     """A small keyword/positional record class with no per-class code generation. (@dataclass costs about 0.6 ms
     each at import, and these records are only needed once a language file is checked.)"""
@@ -4226,6 +4239,7 @@ DEFAULT_PASSWORDS = {"postgres", "password", "root", "admin", "secret", "example
 
 
 VAR_REF = re.compile(r"\$\$?(?:\{[A-Z_][A-Z0-9_]*[^}]*\}|[A-Z_][A-Z0-9_]*)|%[A-Z_][A-Z0-9_]*%")   # $VAR ${VAR} $$VAR %VAR% (env-style names)
+COMMAND_OUTPUT = _lazy(r"\$\([A-Za-z_][\w./-]*\)")               # "$(get_password)": one command name, no argument
 LABEL_VALUE = re.compile(r"[a-z]{2,}(?:[_-][a-z]{2,})+")        # reset_password, missing-token: a name, not a secret
 DOC_PATH = re.compile(r"(?i)(?:^|/)(?:docs?|documentation)/|\.(?:md|markdown|rst|adoc|txt)$|(?:^|/)readme[^/]*$")
 DOC_DEV_VALUE = re.compile(r"(?i)^(?:dev|local|demo|sample|test)[_-]")
@@ -4236,6 +4250,8 @@ def _looks_like_secret(name: str, val: str) -> bool:
         return False
     if VAR_REF.fullmatch(val):
         return False                                                  # a reference to an environment variable
+    if COMMAND_OUTPUT.fullmatch(val):
+        return False                                                  # the output of a command: no literal in the file
     if re.fullmatch(r"[A-Z][A-Z0-9_]{3,}", val):                    # the name of an env var, not its value
         return False
     if re.fullmatch(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+", val):       # a dotted reference
@@ -4314,6 +4330,16 @@ def _soft_value(val, docs, test=False, rest="", json_key=False) -> str | None:
 _B64_WORD = re.compile(r"[A-Za-z0-9+/]{16,}={0,2}")
 
 
+def _pem_mention(fc, line_no, before, rest) -> bool:
+    """Whether documentation only names the header: the marker is a whole code span (`...`) in the middle of a sentence, and neither
+    its line nor the next added lines hold a key body, or any long base64 word that could be one. A span that ends the line counts
+    as a pasted header."""
+    if not (before.endswith("`") and re.match(r"`,?\s+[a-z]{2,}", rest)) or _pem_body(fc, line_no, rest):
+        return False
+    near = [before, rest] + [fc.added.get(line_no + k) or "" for k in range(1, 12)]
+    return not any(len(w) >= 40 and any(c.isdigit() for c in w) for ln in near for w in _B64_WORD.findall(ln))      # not a URL path
+
+
 def _pem_body(fc, line_no, rest) -> bool:
     """Whether a private-key BEGIN marker is followed (on the same line or in the next added lines) by a base64 body of
     plausible length: a marker inside a string that only talks about keys is not a key."""
@@ -4371,7 +4397,9 @@ def provider_findings(ctx, fc, line_no, text, where, seen) -> list:
             if val in seen:
                 continue
             if label == "Private key":
-                if DOC_PATH.search(fc.path) or _pem_body(fc, line_no, text[m.end():]):   # docs: a pasted header counts
+                before, rest = text[:m.start()], text[m.end():]
+                if (not _pem_mention(fc, line_no, before, rest) if DOC_PATH.search(fc.path)      # docs: a pasted header counts
+                        else _pem_body(fc, line_no, rest)):
                     seen.add(val)
                     out.append(_provider_finding(fc, line_no, "private key block", val, where, hashlib))
             elif not DOC_PLACEHOLDER.search(val):
@@ -6475,6 +6503,8 @@ def js_project(ctx):
                 for s in NPM_DEP_SECTIONS:
                     if isinstance(d.get(s), dict):
                         names |= set(d[s])
+                if isinstance(d.get("peerDependenciesMeta"), dict):         # an optional peer may be named only here
+                    names |= set(d["peerDependenciesMeta"])
                 manifests[p.rsplit("/", 1)[0] if "/" in p else ""] = names
         elif re.fullmatch(r"(?:ts|js)config(?:\.[\w-]+)?\.json", base):
             try:
@@ -6743,7 +6773,7 @@ def go_evaluate(ctx, dep, old, path) -> list:
 
 
 # Rust: Cargo.toml against the crates.io index. Experimental: only with "crates" in [deps] ecosystems.
-CRATE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}")
+CRATE_NAME = _lazy(r"[A-Za-z][A-Za-z0-9_-]{0,63}")
 CARGO_TABLES = ("dependencies", "dev-dependencies", "dev_dependencies", "build-dependencies", "build_dependencies")
 YOUNG_CRATE_DAYS = 365          # the index has no download counts: a near miss of a popular name counts when the crate is this young
 POPULAR_CRATES = frozenset(
@@ -6939,14 +6969,14 @@ def check_crates(ctx) -> list:
 
 
 # Java and Kotlin: pom.xml, Gradle files and version catalogs against Maven Central. Experimental: only with "maven" in [deps] ecosystems.
-MAVEN_PART = re.compile(r"(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9_.+-]{0,199}")
-MAVEN_NAME = re.compile(rf"{MAVEN_PART.pattern}:{MAVEN_PART.pattern}")
+_PART = r"(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9_.+-]{0,199}"
+MAVEN_PART, MAVEN_NAME = _lazy(_PART), _lazy(f"{_PART}:{_PART}")
 MAVEN_HOSTS = ("https://repo1.maven.org/", "https://repo.maven.apache.org/", "https://maven.google.com", "https://dl.google.com/",
                "https://plugins.gradle.org/")
 # published in Google's repository and not on Central, so a missing name says nothing
 GOOGLE_MAVEN = ("androidx.", "android.arch.", "com.android.", "com.google.android.", "com.google.firebase", "com.google.gms", "com.google.mlkit")
 NOT_PUBLISHED = frozenset(("org.eclipse.m2e:lifecycle-mapping",))       # settings for Eclipse in the shape of a plugin; it exists nowhere
-XML_DOCTYPE = re.compile(r"(?i)<!\s*(?:DOCTYPE|ENTITY)")
+XML_DOCTYPE = _lazy(r"(?i)<!\s*(?:DOCTYPE|ENTITY)")
 JVM_FILES = 3000                # at most this many build files of a repository are read for its modules and repositories
 POPULAR_MAVEN = frozenset(
     "com.google.guava:guava com.google.code.gson:gson com.fasterxml.jackson.core:jackson-databind com.fasterxml.jackson.core:jackson-core "
@@ -7060,16 +7090,16 @@ def pom_requirements(read, path, model) -> list:
     return list(out)
 
 
-GRADLE_TOKEN = re.compile(
+GRADLE_TOKEN = _lazy(
     r"""(?P<s>\'{3}[^']*(?:'{1,2}(?!')[^']*)*(?:'{3}|\Z)|"{3}[^"]*(?:"{1,2}(?!")[^"]*)*(?:"{3}|\Z)|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')"""
     r"""|(?P<c>//[^\n]*|/\*[^*]*(?:\*(?!/)[^*]*)*(?:\*/|\Z))|(?P<o>(?:\b(?P<w>dependencies|publishing)\s{0,20})?\{)|(?P<e>\})""")
-GRADLE_COORD = re.compile(r"""(['"])([\w.${}-]+):([\w.${}-]+)(?::([^'":@\s]*))?(?::[^'"@\s]*)?(?:@\w+)?\1""")
-GRADLE_MAP = re.compile(r"""\bgroup\s{0,9}[:=]\s{0,9}(['"])([^'"\s]+)\1\s{0,99},\s{0,99}name\s{0,9}[:=]\s{0,9}(['"])([^'"\s]+)\3"""
+GRADLE_COORD = _lazy(r"""(['"])([\w.${}-]+):([\w.${}-]+)(?::([^'":@\s]*))?(?::[^'"@\s]*)?(?:@\w+)?\1""")
+GRADLE_MAP = _lazy(r"""\bgroup\s{0,9}[:=]\s{0,9}(['"])([^'"\s]+)\1\s{0,99},\s{0,99}name\s{0,9}[:=]\s{0,9}(['"])([^'"\s]+)\3"""
                         r"""(?:\s{0,99},\s{0,99}version\s{0,9}[:=]\s{0,9}(['"])([^'"\s]+)\5)?""")
-GRADLE_VAR = re.compile(r"""(?m)(?:^[ \t]{0,40}|\b(?:def|val|var|String|ext\.)[ \t]{0,9})([A-Za-z_]\w{0,80})[ \t]{0,9}=[ \t]{0,9}(['"])([^'"$\n]{1,80})\2""")
-GRADLE_USE = re.compile(r"\$(?:\{([\w.]+)\}|([A-Za-z_]\w*))")
-GRADLE_REPO = re.compile(r"""\bmaven\s{0,9}(?:\{[^{}'"]{0,200}\burl\b[^'"{}]{0,40}|\(\s{0,9}(?:url\s{0,9}=\s{0,9})?)(['"])([^'"\s]+)\1""")
-GRADLE_OTHER = re.compile(r"\b(?:google|jcenter|gradlePluginPortal|mavenLocal|ivy|flatDir|maven)\s{0,9}[({]|\bincludeBuild\b")
+GRADLE_VAR = _lazy(r"""(?m)(?:^[ \t]{0,40}|\b(?:def|val|var|String|ext\.)[ \t]{0,9})([A-Za-z_]\w{0,80})[ \t]{0,9}=[ \t]{0,9}(['"])([^'"$\n]{1,80})\2""")
+GRADLE_USE = _lazy(r"\$(?:\{([\w.]+)\}|([A-Za-z_]\w*))")
+GRADLE_REPO = _lazy(r"""\bmaven\s{0,9}(?:\{[^{}'"]{0,200}\burl\b[^'"{}]{0,40}|\(\s{0,9}(?:url\s{0,9}=\s{0,9})?)(['"])([^'"\s]+)\1""")
+GRADLE_OTHER = _lazy(r"\b(?:google|jcenter|gradlePluginPortal|mavenLocal|ivy|flatDir|maven)\s{0,9}[({]|\bincludeBuild\b")
 
 
 def gradle_blocks(text) -> tuple:
@@ -8248,11 +8278,11 @@ def _suppressions_file(ctx, fc) -> list:
 # There is no YAML library in the standard library, so workflow files are read by a small line-and-indent reader. It follows block
 # mappings and lists, quoted keys and values, and block, folded and continued scalars. For anything else (tabs, a line that fits no
 # level, a bracket or quote that never closes) it gives up on the whole file and the rules report nothing: never a guess.
-INFRA_WORKFLOW = re.compile(r"(?:^|/)\.github/workflows/[^/]+\.ya?ml$")
-INFRA_GITLAB = re.compile(r"(?:^|/)\.gitlab-ci\.ya?ml$")
-INFRA_DOCKER = re.compile(r"(?i)(?:^|/)(?:Dockerfile(?:[._-](?!(?:md|txt|rst|html?)$)[^/]*)?|[^/]+\.dockerfile)$")
-YAML_KEY = re.compile(r"""("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s#:{}\[\],&*!|>'"%@`-][^:#]*?|-[^\s:#][^:#]*?|<<)\s*:(?:\s+|$)""")
-YAML_BLOCK = re.compile(r"([|>])[+\-0-9]{0,2}\s*(?:#.*)?$")
+INFRA_WORKFLOW = _lazy(r"(?:^|/)\.github/workflows/[^/]+\.ya?ml$")
+INFRA_GITLAB = _lazy(r"(?:^|/)\.gitlab-ci\.ya?ml$")
+INFRA_DOCKER = _lazy(r"(?i)(?:^|/)(?:Dockerfile(?:[._-](?!(?:md|txt|rst|html?)$)[^/]*)?|[^/]+\.dockerfile)$")
+YAML_KEY = _lazy(r"""("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s#:{}\[\],&*!|>'"%@`-][^:#]*?|-[^\s:#][^:#]*?|<<)\s*:(?:\s+|$)""")
+YAML_BLOCK = _lazy(r"([|>])[+\-0-9]{0,2}\s*(?:#.*)?$")
 YAML_DEPTH = 60
 
 
@@ -8384,7 +8414,7 @@ def yaml_nodes(text) -> list | None:
     return out
 
 
-HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_]\w*)\1")
+HEREDOC = _lazy(r"<<-?\s*(['\"]?)([A-Za-z_]\w*)\1")
 
 
 def infra_lines(rows, joined=False) -> list:
@@ -8441,36 +8471,36 @@ def infra_commands(line) -> list:
     return out
 
 
-RUN_PREFIX = re.compile(
+RUN_PREFIX = _lazy(
     r"""(?:[({!\s]+|[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\S*)\s+|(?:sudo|time|env|command|exec|npx|bunx|call)\s+(?:-\S+\s+)*|"""
     r"""(?:python[\d.]*|py)\s+(?:-[^m\s]\S*\s+)*-m\s+|coverage\s+run\s+(?:-\S+\s+)*?-m\s+|"""
     r"""(?:poetry|uv|pipenv|hatch|pdm|rye)\s+run\s+(?:--?\S+\s+)*|bundle\s+exec\s+|xvfb-run\s+(?:-\S+\s+)*)""")
-TEST_RUNNER = re.compile(
+TEST_RUNNER = _lazy(
     r"(?:pytest|py\.test|unittest|tox|nox|jest|vitest(?:\s+run)?|mocha|ava|eslint|ruff(?!\s+format)|flake8|mypy|pylint|pyflakes|"
     r"golangci-lint|staticcheck|rspec|rubocop|phpunit|go\s+(?:test|vet)|cargo\s+(?:\+\S+\s+)?(?:test|clippy|nextest)|"
     r"(?:npm|pnpm|yarn|bun)\s+(?:-\S+\s+)*(?:run\s+)?(?:test|lint)(?:[:\w-]*)|"
     r"(?:\./)?mvnw?\s(?:.*\s)?(?:test|verify)|(?:\./)?gradlew?\s(?:.*\s)?(?:test|check)|"
     r"make\s+(?:-\S+\s+)*(?:test|lint|check)|dotnet\s+test|tsc\s+--noEmit)(?=$|\s)")
-STEP_NAME = re.compile(r"(?i)(?:run\s+)?(?:the\s+|all\s+)*(?:(?:unit|integration|e2e|end-to-end|python|js|go|rust)\s+)?"
+STEP_NAME = _lazy(r"(?i)(?:run\s+)?(?:the\s+|all\s+)*(?:(?:unit|integration|e2e|end-to-end|python|js|go|rust)\s+)?"
                        r"(?:tests?|test suite|lint(?:er|ers|ing)?|pytest|jest|vitest|eslint|ruff|tox)")
-SWALLOWED = re.compile(r"(?:/bin/)?true|:|exit\s+0")
-NEVER = re.compile(r"(?i)(?:\$\{\{\s*)?false(?:\s*\}\})?")
-PULL_HEAD = re.compile(r"github\.event\.pull_request\.head\.|github\.head_ref|refs/pull/|\bpull/\$|github\.event\.pull_request\.merge_commit_sha")
-ACTION_REF = re.compile(r"([\w.-]+/[\w.-]+)(/[^@\s]*)?@(\S+)")
-FULL_SHA = re.compile(r"[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?")
-CRED_NAME = re.compile(r"(?i)(?:^|_)(?:pass(?:word|wd|phrase)?|pwd|secret|token|api_?key|access_?key|private_?key|auth_?key|credentials?)"
+SWALLOWED = _lazy(r"(?:/bin/)?true|:|exit\s+0")
+NEVER = _lazy(r"(?i)(?:\$\{\{\s*)?false(?:\s*\}\})?")
+PULL_HEAD = _lazy(r"github\.event\.pull_request\.head\.|github\.head_ref|refs/pull/|\bpull/\$|github\.event\.pull_request\.merge_commit_sha")
+ACTION_REF = _lazy(r"([\w.-]+/[\w.-]+)(/[^@\s]*)?@(\S+)")
+FULL_SHA = _lazy(r"[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?")
+CRED_NAME = _lazy(r"(?i)(?:^|_)(?:pass(?:word|wd|phrase)?|pwd|secret|token|api_?key|access_?key|private_?key|auth_?key|credentials?)"
                        r"(?:$|_)")
-SHELL_VAR = re.compile(r"\$(?:env:)?(?:\{([A-Za-z_]\w*)(?::?-[^}]*)?\}|([A-Za-z_]\w*))")
-SECRET_EXPR = re.compile(r"\$\{\{\s*secrets\.\w+\s*\}\}")
-ECHO = re.compile(r"(?:echo|printf|cat|write-host|write-output)\b", re.I)
-SINGLE_QUOTED = re.compile(r"'[^']*'")
+SHELL_VAR = _lazy(r"\$(?:env:)?(?:\{([A-Za-z_]\w*)(?::?-[^}]*)?\}|([A-Za-z_]\w*))")
+SECRET_EXPR = _lazy(r"\$\{\{\s*secrets\.\w+\s*\}\}")
+ECHO = _lazy(r"(?:echo|printf|cat|write-host|write-output)\b", re.I)
+SINGLE_QUOTED = _lazy(r"'[^']*'")
 FETCH = r"\b(?:curl|wget)\b"
-PIPE_SHELL = re.compile(r"(?:sudo\s+(?:-\S+\s+)*|env\s+)?(?:/(?:usr/)?bin/)?(?:ba|z|da|k)?sh(?=$|\s)")
-SHELL_OF_FETCH = re.compile(r"\b(?:ba|z|da|k)?sh\s+(?:-\S+\s+)*(?:<\(\s*|-c\s+[\"']?\$\(\s*|[\"']?\$\(\s*)" + FETCH)
-PS_FETCH = re.compile(r"(?i)\b(?:iwr|irm|curl|wget|invoke-webrequest|invoke-restmethod)\b|\.downloadstring\s*\(")
-PS_RUN = re.compile(r"(?i)(?:iex|invoke-expression)\b")
-ENV_PAIR = re.compile(r"""([A-Za-z_]\w*)=("[^"]*"|'[^']*'|\S*)""")
-ENV_FILE = re.compile(r"\.env(?:\.(?!(?:example|sample|template|dist|defaults?|test)\b)[\w.-]+)?")
+PIPE_SHELL = _lazy(r"(?:sudo\s+(?:-\S+\s+)*|env\s+)?(?:/(?:usr/)?bin/)?(?:ba|z|da|k)?sh(?=$|\s)")
+SHELL_OF_FETCH = _lazy(r"\b(?:ba|z|da|k)?sh\s+(?:-\S+\s+)*(?:<\(\s*|-c\s+[\"']?\$\(\s*|[\"']?\$\(\s*)" + FETCH)
+PS_FETCH = _lazy(r"(?i)\b(?:iwr|irm|curl|wget|invoke-webrequest|invoke-restmethod)\b|\.downloadstring\s*\(")
+PS_RUN = _lazy(r"(?i)(?:iex|invoke-expression)\b")
+ENV_PAIR = _lazy(r"""([A-Za-z_]\w*)=("[^"]*"|'[^']*'|\S*)""")
+ENV_FILE = _lazy(r"\.env(?:\.(?!(?:example|sample|template|dist|defaults?|test)\b)[\w.-]+)?")
 
 
 def bare_command(command) -> str:
@@ -8672,11 +8702,13 @@ PLACEHOLDER_RE = re.compile(
     r"\.\.\.\s*existing\s+(?:code|logic|implementation|imports|methods)\b|"
     r"\bexisting\s+(?:code|implementation)\s+(?:here|remains|unchanged|stays)\b|"
     r"\b(?:add|insert|put|write|implement)\s+(?:your|the|actual|real)\s+(?:own\s+)?(?:code|logic|implementation)\s+here\b|"
-    r"\byour\s+(?:code|logic|implementation)\s+(?:goes\s+)?here\b|\bTODO:?\s*implement\b|\bimplement\s+(?:this|me)\b|"
-    r"\bplaceholder\s+(?:for|implementation|logic|code)\b|"
+    r"\byour\s+(?:code|logic|implementation)\s+(?:goes\s+)?here\b|\bTODO:?\s*implement\b|\bimplement\s+me\b|"
+    # not a sentence that documents an interface ("... this interface for", "how to ...", "must ... unsafely")
+    r"(?<!how to )(?<!manually )(?<!must )\bimplement\s+this\b(?!\s+(?:interface|trait|protocol)\b)|"
+    r"(?<![}`'\"] )\bplaceholder\s+for\b|\bplaceholder\s+(?:implementation|logic|code)\b|"
     r"\bin\s+a\s+real\s+(?:implementation|application|app|system|project|scenario|world)\b|"
     r"\bthis\s+is\s+(?:a|just\s+a)\s+(?:simplified|simple|basic|naive|placeholder|mock|dummy|stub)\s+"
-    r"(?:version|implementation|example)\b|\b(?:simplified|mock|dummy|stub)\s+implementation\b|"
+    r"(?:version|implementation|example)\b(?!\s+of\s+[`\[{])|\b(?:simplified|mock|dummy|stub)\s+implementation\b|"
     r"\breplace\s+(?:this\s+)?with\s+(?:actual|real|your)\b")
 JS_PLACEHOLDER = re.compile(r"""throw\s+new\s+Error\(\s*['"`](?:not\s+(?:yet\s+)?implemented|todo|implement)""", re.I)
 TODO_RE = re.compile(r"(?:#|//|/\*|\*)\s*(?:TODO|FIXME|XXX|HACK)\b")
@@ -10337,19 +10369,6 @@ def report_sarif(res: Result) -> None:
 # and `check --deep`, never in the commit hook. Rules for every claim they make:
 #   * source is read with ast (Python) or the lexer (Go, JS/TS) only; nothing is imported or executed;
 #   * a file that does not parse, or a module that is dynamic, produces NO claim about it (never guess).
-
-class _lazy:
-    """A regular expression compiled on first use: the reviewer's patterns would otherwise cost every commit-hook
-    run about 4 ms of import time for checks that hook never runs."""
-
-    def __init__(self, pattern, flags=0):
-        self._pattern, self._flags, self._rx = pattern, flags, None
-
-    def __getattr__(self, name):
-        if self._rx is None:
-            self._rx = re.compile(self._pattern, self._flags)
-        return getattr(self._rx, name)
-
 
 SYMBOL_INDEX_VERSION = 1
 PY_DYNAMIC = _lazy(r"\bglobals\s*\(|\bexec\s*\(|__dict__|sys\.modules\s*\[|\b__path__\b")

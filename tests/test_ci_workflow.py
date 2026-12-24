@@ -198,3 +198,17 @@ def test_the_packaged_action_pins_every_action_it_uses_by_a_forty_character_comm
 def test_no_workflow_runs_the_repositorys_own_action_file(path):
     # `uses: ./` on a pull request would run the action file of the pull request itself
     assert not re.search(r"^\s*-?\s*uses:\s*\./", text_of(path), re.M)
+
+
+# ---- the repository checks itself with its own released action -------------------------------------------------------
+
+def test_the_self_check_uses_the_released_action_pinned_by_commit_and_wheel_hash():
+    text = text_of(ROOT / ".github" / "workflows" / "self-check.yml")
+    job = code(text)
+    used = re.findall(r"uses: (\S+)", job)
+    assert len(used) == 2 and all(re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", u) for u in used), used
+    assert used[1].startswith("hitarth1812/AI-Gate@")
+    assert re.search(r'version: "\d+\.\d+\.\d+"', job) and re.search(r"sha256: [0-9a-f]{64}\b", job)
+    assert "fetch-depth: 0" in job and "persist-credentials: false" in job
+    assert re.search(r"(?m)^on:\n  pull_request:\n", job) and "pull_request_target" not in job and "secrets." not in job
+    assert re.search(r"(?m)^permissions:\n  contents: read\n\n", job)

@@ -1,0 +1,14 @@
+{
+ "_meta": {
+  "case": "clean-rs-quote",
+  "date": "2026-12-24",
+  "lookups": 0,
+  "note": "recorded from the tool's own lookup cache; replayed by eval/run.py (no network)",
+  "now": "2026-12-24T03:49:04+00:00",
+  "sha": "723dcb47d3f0ddc896e17287c8a8d3f2ea2317d5",
+  "tool_version": "0.9.0"
+ },
+ "go": {},
+ "npm": {},
+ "pypi": {}
+}

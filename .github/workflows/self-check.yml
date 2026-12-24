@@ -1,0 +1,28 @@
+name: self-check
+
+# This repository checks its own pull requests with the released GitHub action, the way docs/CI.md tells users to. It uses the last
+# release, pinned by commit and by the hash of the wheel on PyPI, so a pull request cannot change the gate that judges it.
+# After a release, move the commit, the version and the hash together.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: self-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  aigate-lite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0                # the check compares with the base branch, so it needs the history
+          persist-credentials: false
+      - uses: hitarth1812/AI-Gate@75f4d6b23528dac2facf26210988afb5a7a4dc44 # v0.9.0
+        with:
+          version: "0.9.0"
+          sha256: 58e2f7113e3abc2599937acc33ce3cf0bca7f13f5f1a49b053e095133c6860a9

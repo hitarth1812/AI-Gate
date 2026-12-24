@@ -66,14 +66,14 @@ def test_release_workflow_holds_no_secret_token_or_password():
 def test_only_the_publish_job_may_write_the_oidc_token():
     text = RELEASE.read_text(encoding="utf-8")
     by_job = jobs(text)
-    assert set(by_job) == {"build", "test-wheel", "publish"}
+    assert set(by_job) == {"build", "test-wheel", "test-install", "publish"}
     assert text.count("id-token: write") == 1 and "id-token: write" in by_job["publish"]
-    assert "permissions:" not in by_job["build"] + by_job["test-wheel"]       # the top-level contents: read applies
+    assert "permissions:" not in by_job["build"] + by_job["test-wheel"] + by_job["test-install"]       # the top-level contents: read applies
 
 
 def test_publish_job_is_gated_and_runs_nothing_but_download_and_publish():
     publish = code(jobs(RELEASE.read_text(encoding="utf-8"))["publish"])
-    assert "needs: [build, test-wheel]" in publish
+    assert "needs: [build, test-wheel, test-install]" in publish
     assert "github.event_name == 'push'" in publish and "startsWith(github.ref, 'refs/tags/v')" in publish   # dispatch from a tag must not publish
     steps = re.findall(r"uses: ([\w./-]+)@", publish)
     assert steps == ["actions/download-artifact", "pypa/gh-action-pypi-publish"]
@@ -87,6 +87,14 @@ def test_the_wheel_is_tested_without_a_checkout_on_three_oses_and_two_pythons():
     assert 'os: [ubuntu-latest, macos-latest, windows-latest]' in test_job and 'python: ["3.11", "3.14"]' in test_job
     assert "--no-index" in test_job and "check --staged --offline" in test_job
     assert "concurrency:" in text and "cancel-in-progress: false" in text
+
+
+def test_every_way_to_install_is_tested_with_a_passing_and_a_blocked_commit():
+    job = code(jobs(RELEASE.read_text(encoding="utf-8"))["test-install"])
+    assert "method: [pipx, uv, vendored, pre-commit]" in job and "actions/checkout" not in job and "needs: build" in job
+    assert "os: [ubuntu-latest, macos-latest, windows-latest]" in job and 'python: ["3.11", "3.14"]' in job
+    assert 'git commit -q -m "a clean commit"' in job and 'if git commit -q -m "a leaked key"' in job and 'grep -q "hardcoded"' in job
+    assert all(re.search(rf"{tool}==\d", job) for tool in ("pipx", "uv", "pre-commit"))
 
 
 def test_build_job_runs_the_guards_before_and_after_building():

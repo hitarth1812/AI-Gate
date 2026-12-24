@@ -20,6 +20,20 @@
   crates.io index) and `"maven"` (`pom.xml`, Gradle files and version catalogs against Maven Central). They use the `deps.*` rules you
   know; a person gets a FIX at most. These are two new public lookups, made only when you switch them on. Set `[deps] private` first if you
   have internal packages.
+- **[docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md)**: what the gate defends against, what it does not, and the test behind each claim.
+- **[docs/ACCURACY.md](docs/ACCURACY.md)**, generated from the scoreboard: the holdout, every clean repository with its commit, findings per
+  1,000 lines, every rule, and how to reproduce it. The clean set grew from 13 to 25 public repositories, now with Rust and Java, chosen by
+  a written rule that a script applies (`eval/clean_set.json`).
+- A nightly fuzz run of the readers (`scripts/fuzz.py`), release checks that install the wheel with pipx, uv, the pre-commit framework and as
+  a vendored file, and a workflow that checks this repository's own pull requests with the released action.
+
+### Fixed
+
+- Documentation that names a private-key header in a code span in the middle of a sentence (`` `-----BEGIN ...-----` ``) is no longer a BLOCK. A header on its own, or with
+  anything like a key near it, still is.
+- A password variable set from the output of a command (`$(...)` with one command name) is no longer reported as a literal password.
+- A package named only in `peerDependenciesMeta` counts as declared.
+- Comments such as "Implement this interface for ..." or "how to implement this method" are no longer placeholder code.
 
 ## 0.9.0 — 2026-12-22: a CI command and action, a commit trailer, agent hooks, hook integrity, agent protocol 1
 
