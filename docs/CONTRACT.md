@@ -1,5 +1,44 @@
 # The contract: what stays stable
 
+**Status: stable from 1.0.0 on.** What this page describes changes only in a new major version. The next section says it in plain
+words; the rest of the page has the details.
+
+## The promise in short
+
+- **Rule ids** are never reused and never renamed. A removed rule keeps an entry for at least two minor versions: a config or
+  `aigate-lite explain` that names it is told what replaced it.
+- **Exit codes** `0`, `1` and `2` keep their meanings.
+- **`--format json`**, `schema_version` 1: keys are added, never removed or retyped. `--format sarif` and `--format github` follow their
+  own external formats.
+- **Agent protocol 1** (`--format agent`) and the **check trailer** keep their grammar.
+- **Configuration keys:** a key that is removed or renamed is still accepted, with a `gate.config_invalid` warning that names the new key,
+  for at least two minor versions.
+
+### What is not covered
+
+The wording of findings, hints and notes; the formula of the risk score; timing; the text report's layout; and which lines a rule
+matches. Detections get better in every release: a stable rule may find more, or stop reporting a false positive, and the CHANGELOG
+says so. An experimental rule may change in any way, or be removed, in a minor version.
+
+## Rule maturity
+
+Every rule is `stable` or `experimental`; `aigate-lite explain <rule>`, [RULES.md](RULES.md) and the `maturity` key of each JSON finding
+show which.
+
+| | experimental | stable |
+|---|---|---|
+| Highest level for a person | FIX: never BLOCK, whatever `[rules]`, a sensitive path or the risk score says | as configured |
+| Level for an AI agent | at least the person's level (`[rules]` may set BLOCK); a stricter agent level starts when the rule is stable | as configured |
+| Risk score | counts half; for a person it never turns a FIX verdict into a BLOCK | counts fully |
+| Text report | `[experimental]` before the message | no label |
+| Turned off by | `[rules]`, or all at once with `[gate] experimental = false` (a person only: an AI agent still gets them) | `[rules]` |
+
+A rule becomes stable when its evidence says so (`python scripts/rule_maturity.py`): at least 20 true positives and a precision of 1.0 in
+the training cases, no BLOCK and at most 1 finding per 1,000 lines on the clean repositories, one released version as experimental, and at
+least 5 holdout cases of which 80% pass. A rule that was stable before this system existed stays stable, and
+`eval/rule_maturity.json` says so for each. A stable rule with a confirmed false BLOCK in a release goes back to experimental in the next
+patch release.
+
 This page says what you can depend on when you run aigate-lite from a script, a CI job or an agent. Everything here is tested
 (`tests/test_json_contract.py`, `tests/test_output.py`, `tests/test_agent_format.py`, `tests/test_agent_protocol.py`, `tests/test_agents_md.py`, `tests/test_ci.py`,
 `tests/test_ci_command.py`, `tests/test_action.py`).
@@ -114,7 +153,7 @@ or the cap of the secrets checks, was reached). A file that is ignored by `[path
 `timed_out` after the secrets checks hit their cap: a FIX for a person and a BLOCK for an agent). `--format sarif` carries the same
 list as `runs[0].properties.notScanned` (only when it is not empty); the `--format github` last line and the text report print its count.
 Each finding has `rule`, `action`, `severity`, `confidence`, `path`, `line`, `message`, `hint`, `fingerprint`, `legacy_fingerprint`,
-`sensitive_path` and `allowed`.
+`sensitive_path`, `allowed` and `maturity` (`stable` or `experimental`).
 `review --format json` has its own document with `kind: "review"` and the same `schema` / `schema_version` fields.
 `--format sarif` is SARIF 2.1.0. `--format agent` is the line format of the next section; its first line and `END` are the
 contract, the `TOOL` line is informational.
@@ -221,15 +260,18 @@ the hook knows) for the gate; both are only read.
 
 ## Versioning (SemVer statement)
 
-aigate-lite follows [Semantic Versioning](https://semver.org). While the major version is `0`:
+aigate-lite follows [Semantic Versioning](https://semver.org). From `1.0.0` on:
 
-- a patch release (`0.5.x`) fixes bugs and adds detections or documentation; it may make an existing check stricter or quieter when
+- a patch release (`1.0.x`) fixes bugs and adds detections or documentation; it may make an existing check stricter or quieter when
   the CHANGELOG says so (a detection gain or a labelled false positive);
-- a minor release (`0.x.0`) may change defaults and behaviour you can see, always listed in the CHANGELOG;
-- from `1.0.0` on, anything that breaks the contract on this page needs a major release.
+- a minor release (`1.x.0`) may add rules (experimental first), keys and commands, make a rule stable and change a rule's default
+  action, always listed in the CHANGELOG;
+- anything that breaks the contract on this page needs a major release.
+
+Before `1.0.0`, a minor release could change defaults and visible behaviour.
 
 ## Deprecation policy
 
 A rule id, a config key, a JSON key or a command that is going away is first marked "Deprecated" in the CHANGELOG and, where it
 can be done, answered with a one-line notice when it is used. It keeps working for at least two minor releases before it is
-removed, and its removal is listed under "Removed". Security fixes are the exception: they may change behaviour at once.
+removed (two minor versions), and its removal is listed under "Removed". Security fixes are the exception: they may change behaviour at once.

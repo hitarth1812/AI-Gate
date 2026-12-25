@@ -25,6 +25,7 @@ import base64
 import codecs
 import collections
 import concurrent.futures
+import datetime as dt
 import json
 import os
 import re
@@ -569,6 +570,45 @@ def pct(values, q):
     return round(values[min(len(values) - 1, int(len(values) * q))], 1) if values else 0.0
 
 
+def rule_evidence(cases, results) -> tuple:
+    """({rule: {"cases", "passing", "clean_findings", "clean_blocks"}}, lines read in the clean repositories). `cases` are the cases
+    with a label for the rule and `passing` those without a failure of that rule for a person or an agent; the clean counts are what
+    a person sees on the clean repositories. Counts only: scripts/rule_maturity.py reads them, and no case is named."""
+    table = collections.defaultdict(lambda: {"cases": 0, "passing": 0, "clean_findings": 0, "clean_blocks": 0})
+    lines = 0
+    for case in cases:
+        person, agent = results[(case.id, "person")], results[(case.id, "agent")]
+        if case.contested or person.get("skipped"):
+            continue
+        fails = [f.split("|", 2)[2] for who, res in (("person", person), ("agent", agent)) for f in score_one(case, who, res)["fail"]]
+        fails += [f.split("|", 2)[2] for f in agent_softer(case, person, agent)]
+        crashed = any(f.startswith("CRASH:") for f in fails)
+        for rule in {s["rule"] for s in (*case.must_fire, *case.must_not_fire)}:
+            table[rule]["cases"] += 1
+            table[rule]["passing"] += not crashed and not any(f.partition(":")[2].startswith(rule + "@") for f in fails)
+        if case.family == "clean":
+            lines += ((person.get("data") or {}).get("stats") or {}).get("added", 0)
+            for f in filter(active, person["findings"]):
+                table[f["rule"]]["clean_findings"] += 1
+                table[f["rule"]]["clean_blocks"] += f["action"] == "block"
+    return {r: dict(v) for r, v in sorted(table.items())}, lines
+
+
+def clean_repositories(cases, results) -> list:
+    """What a person sees on each clean repository: the pinned commit, the lines read and the findings per rule."""
+    rows = []
+    for case in cases:
+        person = results[(case.id, "person")]
+        if case.family != "clean" or case.contested or person.get("skipped"):
+            continue
+        shown = [f for f in person["findings"] if active(f)]
+        rows.append({"id": case.id, "repo": case.meta["repo"], "sha": case.meta["sha"], "language": case.meta["language"],
+                     "lines": ((person.get("data") or {}).get("stats") or {}).get("added", 0),
+                     "actions": dict(sorted(collections.Counter(f["action"] for f in shown).items())),
+                     "rules": dict(sorted(collections.Counter(f["rule"] for f in shown).items()))})
+    return sorted(rows, key=lambda r: r["id"])
+
+
 def summarize(cases, results) -> dict:
     """results: {(case id, who): res}. One summary dict (overall + per rule)."""
     rules = collections.defaultdict(collections.Counter)
@@ -600,7 +640,9 @@ def summarize(cases, results) -> dict:
                     "precision": round(tp / (tp + fp + over), 3) if tp + fp + over else None,
                     "recall": round(tp / (tp + fn + under), 3) if tp + fn + under else None}
     kinds = collections.Counter(f.split("|", 2)[2].split(":", 1)[0] for f in fails)
-    return {"cases": dict(per_family), "total_cases": sum(per_family.values()), "skipped": skipped, "contested": contested,
+    evidence, clean_lines = rule_evidence(cases, results)
+    return {"evidence": evidence, "clean_lines": clean_lines, "clean_repositories": clean_repositories(cases, results),
+            "cases": dict(per_family), "total_cases": sum(per_family.values()), "skipped": skipped, "contested": contested,
             "rules": table, "failures": dict(kinds), "failing": sorted(fails), "failing_cases": len({f.split("|", 1)[0] for f in fails}),
             "overall": {"false_block_clean": kinds.get("FALSE_BLOCK", 0), "unexpected_block": kinds.get("UNEXPECTED_BLOCK", 0),
                         "crashes": kinds.get("CRASH", 0), "gate_errors": kinds.get("GATE_ERROR", 0),
@@ -784,10 +826,11 @@ def build_board(version, jobs, seconds, s_train, s_hold, held) -> dict:
     """The scoreboard. The holdout part holds counts only (and the per-rule counts), never a case id."""
     holdout = None
     if held:
-        holdout = {k: v for k, v in s_hold.items() if k not in ("failing", "skipped")}
+        holdout = {k: v for k, v in s_hold.items() if k not in ("failing", "skipped", "clean_repositories")}
         holdout["by_rule"] = holdout_by_rule(s_hold["failing"])
     return {"schema": 1, "tool_version": version, "python": sys.version.split()[0], "platform": sys.platform, "jobs": jobs,
-            "seconds": seconds, "train": {k: v for k, v in s_train.items() if k != "failing"}, "holdout": holdout}
+            "seconds": seconds, "date": dt.datetime.now(dt.timezone.utc).date().isoformat(),
+            "train": {k: v for k, v in s_train.items() if k != "failing"}, "holdout": holdout}
 
 
 def print_summary(board, s_train, s_hold, held):

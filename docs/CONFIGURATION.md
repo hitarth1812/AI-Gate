@@ -39,6 +39,18 @@ agent's change is judged by the config at HEAD, so it cannot change the limit. A
 `max_file_kb` key). Setting `AIGATE_PROFILE_CHECKS=1` prints the 10 slowest (check, file) pairs of a run to stderr
 (`eval/run.py --slowest` collects them over the corpus; the nightly run prints them).
 
+Experimental rules: `[gate] experimental = false` hides the findings of every rule marked experimental from a person's change (an AI
+agent still gets them); the default is `true`. An experimental rule never gives a person more than a FIX, also when `[rules]` says
+`block` (a note says so). See [CONTRACT.md](CONTRACT.md#rule-maturity).
+
+Package ecosystems: `[deps] ecosystems = ["pypi", "npm", "go"]` (the default) lists the registries the dependency rules use. Add `"crates"`
+(Rust, crates.io) or `"maven"` (Java and Kotlin, Maven Central) to try those experimental checks; leave one out to switch it off. A name
+that matches `[deps] private` is never looked up, so set that first: `private = ["com.acme.*", "acme-*"]`.
+
+Trusted actions: `[ci] trusted_actions = ["actions/*", "github/*", "slsa-framework/slsa-github-generator"]` (the default) lists the
+`owner/repo` patterns a person may use by a tag without a `ci.unpinned_action` finding. Setting the key replaces the list. An AI agent
+is told about every action that is not pinned by a commit SHA, whatever the list says.
+
 Check trailer: `[gate] trailer = true` (the default) makes the `commit-msg` hook add an `Aigate-Lite:` trailer to each commit that
 passed `check --staged`; `trailer = false` turns it off (no trailer, and `install` leaves out the `commit-msg` hook; `aigate-lite ci`
 also stops reporting commits without one). `[gate] trailer_exempt = ["merge", "squash"]` lists what `ci` does not report as

@@ -1,0 +1,14 @@
+{
+ "_meta": {
+  "case": "clean-rs-bitflags",
+  "date": "2026-12-24",
+  "lookups": 0,
+  "note": "recorded from the tool's own lookup cache; replayed by eval/run.py (no network)",
+  "now": "2026-12-24T03:49:04+00:00",
+  "sha": "80ce9b545acb0bd42150695fc351889cac1d8eb4",
+  "tool_version": "0.9.0"
+ },
+ "go": {},
+ "npm": {},
+ "pypi": {}
+}

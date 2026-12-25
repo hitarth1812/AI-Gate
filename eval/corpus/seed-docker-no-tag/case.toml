@@ -1,0 +1,13 @@
+id = "seed-docker-no-tag"
+source = "seeded"
+language = "dockerfile"
+origin = "authored for the CI, container and shell rules: a second stage without any tag"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "docker.latest_tag"
+path = "Dockerfile"
+line = 4
+action = "warn"

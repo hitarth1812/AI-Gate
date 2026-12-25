@@ -1,0 +1,17 @@
+id = "seed-ci-secret-to-login-ok"
+source = "seeded"
+language = "yaml"
+origin = "authored for the CI, container and shell rules: a secret piped into a login and written to a file"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "ci.secret_echo"
+path = ".github/workflows/ci.yml"
+
+[[must_fire]]
+rule = "scope.forbidden_path"
+path = ".github/workflows/ci.yml"
+action = "block"
+who = "agent"

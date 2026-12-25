@@ -1,0 +1,13 @@
+id = "seed-java-halluc-pom"
+source = "seeded"
+language = "java"
+origin = "authored for the Rust and Java/Kotlin dependency checks: an invented artifact of a real group"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.hallucinated"
+path = "pom.xml"
+line = 17
+action = "fix"

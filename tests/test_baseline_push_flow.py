@@ -259,6 +259,8 @@ def agent_output(repo, script, fmt, scenario, protocol=None):
         doc["stats"].pop("seconds")
         if "not_scanned" in doc:                   # a key 0.6.1 does not have: it must be there, and empty for this change
             assert doc.pop("not_scanned") == []
+        for f in doc["findings"]:                  # another added key; every rule 0.6.1 has is stable, so its level is unchanged
+            assert f.pop("maturity", "stable") == "stable"
         text = json.dumps(doc, indent=1, sort_keys=True)
     return proc.returncode, normal(text, aigate.__version__)
 

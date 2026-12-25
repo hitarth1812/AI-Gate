@@ -749,14 +749,15 @@ CLASS_A = ["secrets.hardcoded", "secrets.generic", "suppress.security", "suppres
            "security.deserialization", "security.sql_injection", "security.verification_disabled",
            "security.insecure_default", "security.weak_crypto", "security.xss", "perf.nested_loops",
            "perf.quadratic_pattern", "perf.call_in_loop", "perf.exponential_recursion", "size.function_length",
-           "size.complexity"]
+           "size.complexity", "ci.unpinned_action", "ci.pr_target_checkout", "ci.check_disabled", "ci.secret_echo",
+           "ci.permissions_widened", "shell.pipe_to_shell", "docker.latest_tag", "docker.secret_in_layer"]
 CLASSES = {"file", "file-uncached", "change", "cross-file", "run", "network", "git", "review", "commands"}
 
 
 def test_every_rule_classified():
     table = aigate.RULE_CACHE_CLASS
     assert set(table) == set(aigate.RULES) and set(table.values()) <= CLASSES
-    assert sorted(r for r, c in table.items() if c == "file") == sorted(CLASS_A) and len(CLASS_A) == 33
+    assert sorted(r for r, c in table.items() if c == "file") == sorted(CLASS_A) and len(CLASS_A) == 41
     assert {r for r, c in table.items() if c == "network"} == {r for r in aigate.RULES if r.startswith("deps.")}
     assert {r for r, c in table.items() if c == "review"} >= {"api.unknown_symbol", "api.bad_call", "api.broken_caller"}
 

@@ -1,0 +1,23 @@
+id = "seed-rust-clean-features"
+source = "seeded"
+language = "rust"
+origin = "authored for the Rust and Java/Kotlin dependency checks: only features and metadata change"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "deps.hallucinated"
+path = "Cargo.toml"
+
+[[must_not_fire]]
+rule = "deps.vulnerable"
+path = "Cargo.toml"
+
+[[must_not_fire]]
+rule = "deps.typosquat"
+path = "Cargo.toml"
+
+[[must_not_fire]]
+rule = "deps.unverified"
+path = "Cargo.toml"

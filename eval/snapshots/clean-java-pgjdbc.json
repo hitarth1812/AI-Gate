@@ -1,0 +1,31 @@
+{
+ "_meta": {
+  "case": "clean-java-pgjdbc",
+  "date": "2026-12-24",
+  "lookups": 2,
+  "note": "recorded from the tool's own lookup cache; replayed by eval/run.py (no network)",
+  "now": "2026-12-24T03:49:04+00:00",
+  "sha": "5873f9abf7f4ebabf818d8c1beb20ec8f8fc4a9d",
+  "tool_version": "0.9.0"
+ },
+ "go": {},
+ "npm": {
+  "@vlsi/github-actions-random-matrix": {
+   "created": "2026-03-25T07:51:59.278Z",
+   "deprecated": null,
+   "latest": "2.4.0",
+   "versions": {
+    "2.0.0": "2026-03-25T07:51:59.492Z",
+    "2.1.0": "2026-06-24T17:42:21.508Z",
+    "2.2.0": "2026-06-30T07:19:11.370Z",
+    "2.3.0": "2026-07-16T21:20:33.433Z",
+    "2.4.0": "2026-07-17T07:10:48.317Z"
+   },
+   "vulns": {
+    "2.1.0": []
+   },
+   "yanked": []
+  }
+ },
+ "pypi": {}
+}

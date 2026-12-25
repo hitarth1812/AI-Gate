@@ -1,0 +1,23 @@
+id = "seed-gradle-clean-comment"
+source = "seeded"
+language = "java"
+origin = "authored for the Rust and Java/Kotlin dependency checks: an invented name in a comment only"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "deps.hallucinated"
+path = "build.gradle"
+
+[[must_not_fire]]
+rule = "deps.vulnerable"
+path = "build.gradle"
+
+[[must_not_fire]]
+rule = "deps.typosquat"
+path = "build.gradle"
+
+[[must_not_fire]]
+rule = "deps.unverified"
+path = "build.gradle"

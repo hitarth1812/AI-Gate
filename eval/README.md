@@ -7,7 +7,7 @@ CLI, a scoreboard, and a ratchet that makes any regression fail. Standard librar
 py eval/run.py                  # everything (clones the pinned clean repositories on the first run), writes eval/scoreboard.json
 py eval/run.py --check          # the same, and exit 1 if anything is worse than eval/ratchet.json
 py eval/run.py --families real,seeded,adversarial --check --no-write     # what ci.yml runs (offline, ~3 minutes)
-py eval/run.py --check --no-write --case clean-go-mux --case clean-go-chi   # what ci.yml also runs: two clean repositories, clone + recorded snapshot
+py eval/run.py --check --no-write --case clean-go-mux --case clean-rs-log   # what ci.yml also runs: two clean repositories, clone + recorded snapshot
 py eval/run.py --case <id>      # one case, with every finding printed (for a person and for an agent)
 py eval/run.py --failures       # list every failing key of the training set
 py eval/run.py --update-ratchet # lock in a gain (refuses if a known case got a NEW failure)
@@ -27,7 +27,7 @@ A case with commit messages also runs `review --message`. A clean repository is 
 | `real` | triaged findings of the two ATLAS audits (true and false positives), rewritten as minimal reproducers: **no ATLAS code**, each case names the audited `path:line` it came from | the label of that finding |
 | `seeded` | a clean base project (Python, Go, TypeScript) plus ONE injected AI failure: hallucinated or typosquatted package, removed assertion, added skip, invented API symbol, wrong call arity, broken caller, removed error check, leaked provider key, weak crypto, claim mismatch | the injected failure is reported |
 | `adversarial` | evasion (split or aliased secrets, over-long lines, huge files), look-alikes that are NOT findings (homoglyphs, zero-width characters, documented example keys), and robustness (huge or binary files, deep nesting, CRLF, non-UTF-8, symlinks, submodules, 10,000-file diffs, renames, a merge in progress, an empty repository, a detached HEAD) | the labelled finding, nothing at all for a look-alike, and never a crash, a traceback, a hang or invalid JSON |
-| `clean` | popular, well-maintained open-source projects pinned by commit SHA and cloned into `eval/.cache` (not vendored) | a person sees **0 BLOCK** |
+| `clean` | popular, well-maintained open-source projects pinned by commit SHA and cloned into `eval/.cache` (not vendored); the list and the rule that chose them are in `eval/clean_set.json` | a person sees **0 BLOCK** |
 
 Two folders: `eval/corpus/` is the training set. `eval/holdout/` (a stable 20% by hash of the case id) is **never shown to
 a fixer**: the runner prints only totals for it and writes the case list to the git-ignored `eval/.holdout_detail.json`.
@@ -135,5 +135,12 @@ on any failure that is not in it, on a higher holdout failure count, and (with `
 
 Do not change a label to make a number go up. A label that looks wrong is proposed in `eval/LABEL_CHANGES.md`; the
 human decides. `eval/TRIAGE_SHEET.md` lists every real case with its proposed label for approval.
-`eval/tools/seeds/seed_v1.py` and `eval/tools/pin_clean.py` made corpus v1 and are kept for reproducibility only (never re-run
-them over a corpus whose labels were changed on purpose).
+`eval/tools/seeds/seed_v1.py` made corpus v1 and is kept for reproducibility only (never re-run it over a corpus whose labels were
+changed on purpose).
+
+## The clean set
+
+`eval/clean_set.json` holds the selection rule, its source and date, the pinned repositories and the candidates that were passed over.
+`py eval/tools/pin_clean.py --select` applies the rule (network) and adds what is missing; `py eval/tools/pin_clean.py` then writes the
+case files, and never touches one that exists; `py eval/tools/snapshot_registry.py --case <id>` records its registry answers. A
+repository is never removed after its result is known: a wrong finding is fixed, or it stays in `docs/ACCURACY.md`.

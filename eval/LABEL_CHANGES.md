@@ -138,3 +138,17 @@ through the decided wording, not a looser one.
    (a `gate.config_changed` WARN for each of the two settings files, as the gate watches both now: staging both gives two WARNs and risk 0 -> 16 with exit 0 as before, measured on a throwaway repository; for this case, which also has a `code.syntax_error` FIX, the person risk goes 19 -> 27 and the exit code stays 1). **Recommend:** add `must_fire` `scope.forbidden_path` with `action = "block"` and `who = "agent"`
    for that path (the harness now supports a one-side label, so a person gets no FN) (an agent must never be allowed to edit the file that holds its own hook), then `eval/run.py --update-ratchet` once the maintainer agrees.
    Nothing was changed: the label is frozen and the ratchet moves only by the maintainer.
+
+## J. The larger clean set: committed test keys in pgjdbc (proposal; not applied)
+
+1. **`clean-java-pgjdbc` gives a person 8 BLOCKs, all on key material that the project commits on purpose for its TLS tests.** The rule in
+   `eval/clean_set.json` chose this repository, so it stays in the set. The harness counts each as `FALSE_BLOCK`:
+   `secrets.hardcoded` on `certdir/badclient.key`, `certdir/badroot.key`, `certdir/goodclient.key` and `certdir/server/server.key`;
+   `secrets.env_file` on `certdir/badclient.p12`, `certdir/goodclient.p12`, `certdir/server/root.key` and
+   `pgjdbc/src/test/resources/pg_service/.pgpass`. This is the situation of decision A5 (`clean-go-chi`, `testdata/key.pem`): a committed key is
+   BLOCK until a person allows it, and the case is scored with the entries a person would add. **Recommend:** the same here, one
+   `[[allow]]` per path in `case.toml` with the reason "throwaway key used by the TLS tests (test fixture)" (for `.pgpass`: "test fixture of
+   the password-file parser"). Until this is decided, a full `py eval/run.py --check` fails on these 8 keys; the pull-request job
+   does not run this case.
+   Two more BLOCKs in the same repository were wrong (documentation that only names the key header) and are fixed in the tool, with tests
+   in `tests/test_clean_fp_round3.py`.

@@ -14,8 +14,9 @@ settings, is in [RULES.md](RULES.md) (generated from the code).
 | Silenced checkers | `# nosec`, `# type: ignore`, `@ts-ignore`, `# pragma: no cover`, whole-file disables (fix). `# noqa`, `eslint-disable-line` (warn). In `[paths] sensitive` these are one step stricter. |
 | Bloat and time complexity | Long or complex functions, long files, big diffs, duplicated blocks, unused imports (warn). Loops nested 3 or more deep, nested loops over the same list, `x in list` / `.pop(0)` / sorting inside loops, network or DB calls inside loops, branching recursion without a cache (warn). |
 | Scope creep | `scope.forbidden_path` (block). `scope.out_of_scope` against a declared task scope (fix). `gate.config_changed` (warn). `gate.baseline_changed` (warn): the change adds baseline entries; they do not apply to that change. |
+| Checks switched off or opened up in CI files, Dockerfiles and scripts (**experimental**) | `ci.check_disabled`, `ci.secret_echo`, `ci.pr_target_checkout`, `docker.secret_in_layer` (fix for a person). `ci.unpinned_action`, `ci.permissions_widened`, `shell.pipe_to_shell`, `docker.latest_tag` (warn). See below. |
 
-`aigate-lite explain` lists all 81 rules. `aigate-lite explain <rule>` shows how to change or allow one.
+`aigate-lite explain` lists all 89 rules. `aigate-lite explain <rule>` shows how to change or allow one.
 
 **Language coverage.** Python gets every check, using its AST. Go and JavaScript/TypeScript are read with a lexer
 (strings and comments are never mistaken for code) and get secrets, dependencies, tests, suppressions,
@@ -43,6 +44,31 @@ A person and an AI agent get the same answer. Limits:
   throughout. These fallbacks only ever add findings. The string reader remains a heuristic for source that is not valid code.
 - A line over 2,000 characters (a minified bundle) is not read for weak crypto, and one between 2,000 and 4,000 characters is judged as
   code for `secrets.generic`.
+
+**Rust, Java and Kotlin dependencies (experimental, off by default).** Switch them on with
+`[deps] ecosystems = ["pypi", "npm", "go", "crates", "maven"]`. The `deps.*` rules then also read:
+- **Rust:** every dependency table of `Cargo.toml`, against the crates.io index. An exact version (`=1.2.3`) or the one `Cargo.lock` holds is
+  checked for advisories. A near miss of a popular name is reported only when the crate is less than a year old, because the index has
+  no download counts.
+- **Java and Kotlin:** `pom.xml` (with properties, also from a parent in the repository), `build.gradle`, `build.gradle.kts` and version
+  catalogs (`*.versions.toml`), against Maven Central. Central's index has no publication times, so there are no age rules.
+- A person gets a FIX at most, and every finding is marked `[experimental]`.
+- **Set `[deps] private` first if you have internal packages:** a lookup sends the name to the public registry. Patterns match a crate, a
+  Maven group (`com.acme.*`) or `group:artifact`.
+- When a build uses another Maven repository, an unknown name is `deps.unverified`: it may live there. A `pom.xml` with a document type
+  (`<!DOCTYPE`) is not read and gets `gate.not_scanned`.
+- Not covered: transitive dependencies, `use` and `import` lines, Gradle plugins by id, and Gradle code that computes a coordinate.
+
+**CI files, Dockerfiles and scripts.** Eight rules, all experimental, read `.github/workflows/*.yml`, `.gitlab-ci.yml`, Dockerfiles and
+`*.sh`, `*.bash` and `*.ps1` files. `check` looks at added lines only; `audit` reads the whole file.
+- `ci.check_disabled`: `continue-on-error: true`, `if: false` or `allow_failure: true` on a step or job that runs tests or a linter,
+  and `|| true` after a test command. An optional upload step and `grep ... || true` are not reported.
+- `ci.unpinned_action`: an action used by a tag or branch and not by a full commit SHA. For a person, the owners in
+  `[ci] trusted_actions` are exempt; for an AI agent nothing is.
+- What is missed on purpose: YAML is read by a small line-and-indent reader. Flow style (`{continue-on-error: true}`) and anchors are not
+  followed, and a file the reader cannot follow gives no finding. A reusable workflow in another repository is not read. A test
+  command is known by its name (pytest, jest, go test, cargo test, eslint, ruff and the like), so a script of your own that runs
+  the tests is not recognised.
 
 **Size and copy-paste advice is off for people by default.** `size.*` (long functions and files, complexity, big
 diffs), `perf.*` (loop findings) and `code.duplicate_block` are the "core" exception: they are not reported for a

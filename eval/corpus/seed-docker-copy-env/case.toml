@@ -1,0 +1,13 @@
+id = "seed-docker-copy-env"
+source = "seeded"
+language = "dockerfile"
+origin = "authored for the CI, container and shell rules: the .env file copied into the image"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "docker.secret_in_layer"
+path = "Dockerfile"
+line = 3
+action = "fix"

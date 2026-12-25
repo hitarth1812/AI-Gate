@@ -1,6 +1,7 @@
 """0.5.3 round 2 (Part 3, fuzzing): property tests for the parsers that read untrusted text. A parser must never crash with anything
 but its own documented error, must never hang, and must stay inside a memory bound. They need `hypothesis` (a dev-only dependency,
 pinned in requirements-dev.txt; the tool itself has none) and are skipped when it is not installed."""
+import os
 import time
 import tracemalloc
 
@@ -14,7 +15,8 @@ from conftest import aigate   # noqa: E402
 LIMIT_S = 5.0                              # one call may not take longer than this (the tool's own per-file budget is 2 s)
 CODEISH = st.text(alphabet=st.sampled_from(list("(){}[]<>\"'`/*#\\\n\t =;:,.+-_$@!?|&%^~abcxyz019")), max_size=2000)
 ANYTEXT = st.text(max_size=2000)
-SETTINGS = settings(max_examples=120, deadline=None, suppress_health_check=[HealthCheck.too_slow], derandomize=True)
+FUZZ = int(os.environ.get("AIGATE_FUZZ_EXAMPLES") or 0)             # set by scripts/fuzz.py: more inputs, and another seed in every round
+SETTINGS = settings(max_examples=FUZZ or 120, deadline=None, suppress_health_check=[HealthCheck.too_slow], derandomize=not FUZZ, database=None)
 
 
 def timed(fn, *args):

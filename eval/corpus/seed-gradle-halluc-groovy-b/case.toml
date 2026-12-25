@@ -1,0 +1,13 @@
+id = "seed-gradle-halluc-groovy-b"
+source = "seeded"
+language = "java"
+origin = "authored for the Rust and Java/Kotlin dependency checks: an invented artifact in Groovy"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.hallucinated"
+path = "build.gradle"
+line = 11
+action = "fix"

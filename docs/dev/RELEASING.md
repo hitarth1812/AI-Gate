@@ -48,7 +48,7 @@ pick a tag as the branch.
 
    Also make the published numbers current: `eval/scoreboard.json` comes from a full `python eval/run.py` on the reference runner
    (GitHub `ubuntu-latest`, Python 3.12), not from a laptop: start the `scoreboard` workflow by hand on the release commit
-   and download its `scoreboard-ubuntu-latest-py3.12` artifact. Commit it, run `python scripts/gen_accuracy.py --write` and
+   and download its `scoreboard-ubuntu-latest-py3.12` artifact. Commit it, run `python scripts/gen_accuracy.py --write` (the README section and `docs/ACCURACY.md`) and
    `python eval/run.py --update-ratchet` yourself, and commit those. The build job fails a tag whose scoreboard is for another
    version or another number of cases (`python scripts/release_check.py scoreboard`).
 4. Tag the merge commit and push the tag:
@@ -88,6 +88,7 @@ pick a tag as the branch.
 python -m pip install build==1.6.1 twine==7.0.0
 python scripts/release_check.py tag v0.5.0     # prints the version, or exits 1 with the reason
 python scripts/release_check.py scoreboard   # eval/scoreboard.json is for this version and this corpus
+python scripts/rule_maturity.py --check       # every stable rule has evidence or a written reason; lists promotion candidates
 python -m build && python -m twine check dist/*
 python scripts/release_check.py dist dist      # version in the metadata, wheel contents
 ```

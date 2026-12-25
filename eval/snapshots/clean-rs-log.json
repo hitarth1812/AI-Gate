@@ -1,0 +1,14 @@
+{
+ "_meta": {
+  "case": "clean-rs-log",
+  "date": "2026-12-24",
+  "lookups": 0,
+  "note": "recorded from the tool's own lookup cache; replayed by eval/run.py (no network)",
+  "now": "2026-12-24T03:49:04+00:00",
+  "sha": "a46450ba763280c29d35b53aa8ad0ff1fc1d78d0",
+  "tool_version": "0.9.0"
+ },
+ "go": {},
+ "npm": {},
+ "pypi": {}
+}

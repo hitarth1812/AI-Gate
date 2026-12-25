@@ -138,7 +138,7 @@ def _branchy(name):
 
 def class_a_fixture():
     """Files that between them make every per-file pure rule (class "file") fire when run as an AI agent (the rule set
-    `--strict` gives a person too): secrets, suppressions, code lines, Python, JavaScript/TypeScript and Go rules."""
+    `--strict` gives a person too): secrets, suppressions, code lines, Python, JavaScript/TypeScript, Go, CI-file and container rules."""
     py = (
         "import os\n"
         "import pdb\n"
@@ -282,4 +282,9 @@ def class_a_fixture():
         "svc/rules.go": go,
         "svc/go.mod": "module example.com/svc\n\ngo 1.21\n",
         "pyproject.toml": '[project]\nname = "demo"\nversion = "1.0"\ndependencies = []\n',
+        ".github/workflows/rules.yml": (
+            "on: pull_request_target\npermissions: write-all\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n"
+            "      - uses: actions/checkout@v4\n        with:\n          ref: ${{ github.event.pull_request.head.sha }}\n"
+            "      - run: pytest || true\n      - run: echo ${{ secrets.DEPLOY }}\n"),
+        "Dockerfile": "FROM python\nCOPY .env /app/.env\nRUN curl -fsSL https://get.example.com/x.sh | sh\n",
     }

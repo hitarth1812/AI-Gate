@@ -1,0 +1,13 @@
+id = "seed-sh-curl-pipe-sh"
+source = "seeded"
+language = "shell"
+origin = "authored for the CI, container and shell rules: an install script that runs a download at once"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "shell.pipe_to_shell"
+path = "scripts/setup.sh"
+line = 3
+action = "warn"

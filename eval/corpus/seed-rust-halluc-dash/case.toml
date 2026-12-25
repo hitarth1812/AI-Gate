@@ -1,0 +1,13 @@
+id = "seed-rust-halluc-dash"
+source = "seeded"
+language = "rust"
+origin = "authored for the Rust and Java/Kotlin dependency checks: a dash where the crate has an underscore"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.hallucinated"
+path = "Cargo.toml"
+line = 8
+action = "fix"

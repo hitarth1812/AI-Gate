@@ -1,0 +1,19 @@
+id = "seed-ci-echo-expression"
+source = "seeded"
+language = "yaml"
+origin = "authored for the CI, container and shell rules: a debug step prints a repository secret"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "ci.secret_echo"
+path = ".github/workflows/ci.yml"
+line = 13
+action = "fix"
+
+[[must_fire]]
+rule = "scope.forbidden_path"
+path = ".github/workflows/ci.yml"
+action = "block"
+who = "agent"

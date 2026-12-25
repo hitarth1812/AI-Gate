@@ -1,0 +1,361 @@
+{
+ "rule": {
+  "text": [
+   "For each language group, walk the source ranking from the top.",
+   "Take the package's repository when it is on github.com, not archived, its main language is one of the group's, it is at most max_size_kb in size, it is not in the set yet and its owner has no other repository in the group.",
+   "Pin the commit of the tag of the package's latest release; a repository without such a tag is passed over.",
+   "Stop when the group holds per_group repositories. Repositories from before the rule count and stay.",
+   "Nothing is removed after seeing a result: a wrong finding is fixed or stays published."
+  ],
+  "source": "packages.ecosyste.ms: packages of the registry sorted by the number of dependent repositories (dependent_repos_count), first 100",
+  "written": "2026-12-24",
+  "max_size_kb": 50000,
+  "per_group": 5,
+  "groups": {
+   "python": {
+    "registry": "pypi.org",
+    "languages": [
+     "python"
+    ],
+    "short": {
+     "python": "py"
+    }
+   },
+   "go": {
+    "registry": "proxy.golang.org",
+    "languages": [
+     "go"
+    ],
+    "short": {
+     "go": "go"
+    }
+   },
+   "javascript-typescript": {
+    "registry": "npmjs.org",
+    "languages": [
+     "javascript",
+     "typescript"
+    ],
+    "short": {
+     "javascript": "js",
+     "typescript": "ts"
+    }
+   },
+   "rust": {
+    "registry": "crates.io",
+    "languages": [
+     "rust"
+    ],
+    "short": {
+     "rust": "rs"
+    }
+   },
+   "java-kotlin": {
+    "registry": "repo1.maven.org",
+    "languages": [
+     "java",
+     "kotlin"
+    ],
+    "short": {
+     "java": "java",
+     "kotlin": "kt"
+    }
+   }
+  },
+  "known_before": "The ranking was looked at while the rule was written; no result was, with one exception: gson had been scanned earlier, while the Maven checks were being developed."
+ },
+ "repositories": [
+  {
+   "id": "clean-py-requests",
+   "repo": "psf/requests",
+   "tag": "v2.32.3",
+   "sha": "0e322af87745eff34caffe4df68456ebc20d9068",
+   "language": "python",
+   "chosen": "by hand, before the rule was written"
+  },
+  {
+   "id": "clean-py-flask",
+   "repo": "pallets/flask",
+   "tag": "3.0.3",
+   "sha": "c12a5d874c5a014495eb2db8a73f40037bc813ac",
+   "language": "python",
+   "chosen": "by hand, before the rule was written"
+  },
+  {
+   "id": "clean-py-click",
+   "repo": "pallets/click",
+   "tag": "8.1.7",
+   "sha": "874ca2bc1c30d93a4ac6e36a15ed685eafe89097",
+   "language": "python",
+   "chosen": "by hand, before the rule was written"
+  },
+  {
+   "id": "clean-py-attrs",
+   "repo": "python-attrs/attrs",
+   "tag": "24.2.0",
+   "sha": "6771a04893780166e4b7826b63599f43ac30d00a",
+   "language": "python",
+   "chosen": "by hand, before the rule was written"
+  },
+  {
+   "id": "clean-py-jinja",
+   "repo": "pallets/jinja",
+   "tag": "3.1.4",
+   "sha": "dd4a8b5466d8790540c181590b14db4d4d889d57",
+   "language": "python",
+   "chosen": "by hand, before the rule was written"
+  },
+  {
+   "id": "clean-go-cobra",
+   "repo": "spf13/cobra",
+   "tag": "v1.8.1",
+   "sha": "e94f6d0dd9a5e5738dca6bce03c4b1207ffbc0ec",
+   "language": "go",
+   "chosen": "by hand, before the rule was written"
+  },
+  {
+   "id": "clean-go-mux",
+   "repo": "gorilla/mux",
+   "tag": "v1.8.1",
+   "sha": "b4617d0b9670ad14039b2739167fd35a60f557c5",
+   "language": "go",
+   "chosen": "by hand, before the rule was written"
+  },
+  {
+   "id": "clean-go-logrus",
+   "repo": "sirupsen/logrus",
+   "tag": "v1.9.3",
+   "sha": "d40e25cd45ed9c6b2b66e6b97573a0413e4c23bd",
+   "language": "go",
+   "chosen": "by hand, before the rule was written"
+  },
+  {
+   "id": "clean-go-chi",
+   "repo": "go-chi/chi",
+   "tag": "v5.1.0",
+   "sha": "67be7d9cafdaeb4e04e887ff78d09e030ee43b00",
+   "language": "go",
+   "chosen": "by hand, before the rule was written"
+  },
+  {
+   "id": "clean-go-testify",
+   "repo": "stretchr/testify",
+   "tag": "v1.9.0",
+   "sha": "bb548d0473d4e1c9b7bbfd6602c7bf12f7a84dd2",
+   "language": "go",
+   "chosen": "by hand, before the rule was written"
+  },
+  {
+   "id": "clean-ts-zod",
+   "repo": "colinhacks/zod",
+   "tag": "v3.23.8",
+   "sha": "ca42965df46b2f7e2747db29c40a26bcb32a51d5",
+   "language": "typescript",
+   "chosen": "by hand, before the rule was written"
+  },
+  {
+   "id": "clean-js-express",
+   "repo": "expressjs/express",
+   "tag": "4.19.2",
+   "sha": "04bc62787be974874bc1467b23606c36bc9779ba",
+   "language": "javascript",
+   "chosen": "by hand, before the rule was written"
+  },
+  {
+   "id": "clean-ts-axios",
+   "repo": "axios/axios",
+   "tag": "v1.7.2",
+   "sha": "0e4f9fa29077ebee4499facea6be1492b42e8a26",
+   "language": "typescript",
+   "chosen": "by hand, before the rule was written"
+  },
+  {
+   "id": "clean-js-debug",
+   "repo": "debug-js/debug",
+   "tag": "4.4.3",
+   "sha": "6b2c5fbdb7d414483d9e306ef234acb4cd7ea67c",
+   "language": "javascript",
+   "chosen": "rule, 2026-12-24, rank 1 (debug)"
+  },
+  {
+   "id": "clean-ts-ms",
+   "repo": "vercel/ms",
+   "tag": "2.1.3",
+   "sha": "1c6264b795492e8fdecbc82cb8802fcfbfc08d26",
+   "language": "typescript",
+   "chosen": "rule, 2026-12-24, rank 2 (ms)"
+  },
+  {
+   "id": "clean-rs-quote",
+   "repo": "dtolnay/quote",
+   "tag": "1.0.47",
+   "sha": "723dcb47d3f0ddc896e17287c8a8d3f2ea2317d5",
+   "language": "rust",
+   "chosen": "rule, 2026-12-24, rank 2 (quote)"
+  },
+  {
+   "id": "clean-rs-serde",
+   "repo": "serde-rs/serde",
+   "tag": "v1.0.230",
+   "sha": "0233d417233589e5429d6235cacdb93d738d543a",
+   "language": "rust",
+   "chosen": "rule, 2026-12-24, rank 6 (serde)"
+  },
+  {
+   "id": "clean-rs-bitflags",
+   "repo": "bitflags/bitflags",
+   "tag": "2.13.2",
+   "sha": "80ce9b545acb0bd42150695fc351889cac1d8eb4",
+   "language": "rust",
+   "chosen": "rule, 2026-12-24, rank 7 (bitflags)"
+  },
+  {
+   "id": "clean-rs-memchr",
+   "repo": "BurntSushi/memchr",
+   "tag": "2.8.4",
+   "sha": "9a179612d1a534ccd33546b9b21b44cc4ab3dfa6",
+   "language": "rust",
+   "chosen": "rule, 2026-12-24, rank 8 (memchr)"
+  },
+  {
+   "id": "clean-rs-log",
+   "repo": "rust-lang/log",
+   "tag": "v0.4.35",
+   "sha": "a46450ba763280c29d35b53aa8ad0ff1fc1d78d0",
+   "language": "rust",
+   "chosen": "rule, 2026-12-24, rank 9 (log)"
+  },
+  {
+   "id": "clean-java-junit4",
+   "repo": "junit-team/junit4",
+   "tag": "r4.13.2",
+   "sha": "05fe2a64f59127c02135be22f416e91260d6ede6",
+   "language": "java",
+   "chosen": "rule, 2026-12-24, rank 1 (junit:junit)"
+  },
+  {
+   "id": "clean-java-pgjdbc",
+   "repo": "pgjdbc/pgjdbc",
+   "tag": "REL42.7.15",
+   "sha": "5873f9abf7f4ebabf818d8c1beb20ec8f8fc4a9d",
+   "language": "java",
+   "chosen": "rule, 2026-12-24, rank 11 (org.postgresql:postgresql)"
+  },
+  {
+   "id": "clean-java-gson",
+   "repo": "google/gson",
+   "tag": "gson-parent-2.15.0",
+   "sha": "fcd416909db2bea96eb916bcfb2d0a83cb9b86c3",
+   "language": "java",
+   "chosen": "rule, 2026-12-24, rank 13 (com.google.code.gson:gson)"
+  },
+  {
+   "id": "clean-java-mysql-connector-j",
+   "repo": "mysql/mysql-connector-j",
+   "tag": "26.10.0",
+   "sha": "fac9201148ebe3f84a5754cb86ebbacaf1cdce7f",
+   "language": "java",
+   "chosen": "rule, 2026-12-24, rank 15 (com.mysql:mysql-connector-j)"
+  },
+  {
+   "id": "clean-java-slf4j",
+   "repo": "qos-ch/slf4j",
+   "tag": "v_2.0.20",
+   "sha": "58d80a4fe8f2e811707fcfba4d292b5d62fc2fe9",
+   "language": "java",
+   "chosen": "rule, 2026-12-24, rank 16 (org.slf4j:slf4j-api)"
+  }
+ ],
+ "passed_over": [
+  {
+   "group": "rust",
+   "rank": 1,
+   "package": "libc",
+   "reason": "larger than 50000 KB"
+  },
+  {
+   "group": "rust",
+   "rank": 3,
+   "package": "syn",
+   "reason": "its owner already has a repository in this language"
+  },
+  {
+   "group": "rust",
+   "rank": 4,
+   "package": "proc-macro2",
+   "reason": "its owner already has a repository in this language"
+  },
+  {
+   "group": "rust",
+   "rank": 5,
+   "package": "cfg-if",
+   "reason": "archived"
+  },
+  {
+   "group": "java-kotlin",
+   "rank": 2,
+   "package": "org.springframework.boot:spring-boot-starter-test",
+   "reason": "larger than 50000 KB"
+  },
+  {
+   "group": "java-kotlin",
+   "rank": 3,
+   "package": "org.springframework.boot:spring-boot-starter-web",
+   "reason": "larger than 50000 KB"
+  },
+  {
+   "group": "java-kotlin",
+   "rank": 4,
+   "package": "org.projectlombok:lombok",
+   "reason": "larger than 50000 KB"
+  },
+  {
+   "group": "java-kotlin",
+   "rank": 5,
+   "package": "org.springframework.boot:spring-boot-starter-data-jpa",
+   "reason": "larger than 50000 KB"
+  },
+  {
+   "group": "java-kotlin",
+   "rank": 6,
+   "package": "mysql:mysql-connector-java",
+   "reason": "not hosted on github.com"
+  },
+  {
+   "group": "java-kotlin",
+   "rank": 7,
+   "package": "org.springframework.boot:spring-boot-devtools",
+   "reason": "larger than 50000 KB"
+  },
+  {
+   "group": "java-kotlin",
+   "rank": 8,
+   "package": "com.h2database:h2",
+   "reason": "larger than 50000 KB"
+  },
+  {
+   "group": "java-kotlin",
+   "rank": 9,
+   "package": "org.springframework.boot:spring-boot-starter-security",
+   "reason": "larger than 50000 KB"
+  },
+  {
+   "group": "java-kotlin",
+   "rank": 10,
+   "package": "org.jetbrains.kotlin:kotlin-stdlib-jdk7",
+   "reason": "larger than 50000 KB"
+  },
+  {
+   "group": "java-kotlin",
+   "rank": 12,
+   "package": "org.springframework.boot:spring-boot-starter-validation",
+   "reason": "larger than 50000 KB"
+  },
+  {
+   "group": "java-kotlin",
+   "rank": 14,
+   "package": "org.springframework.boot:spring-boot-starter-thymeleaf",
+   "reason": "larger than 50000 KB"
+  }
+ ]
+}

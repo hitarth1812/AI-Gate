@@ -7,6 +7,7 @@ fail_closed = true        # if a check crashes, stop the commit instead of passi
 offline = "warn"          # registry unreachable: warn | block | skip
 max_seconds = 20          # time budget for registry lookups
 # file_time_limit = 20    # off by default; seconds the per-file rules may take for one file (0 = no limit; a timed-out file is listed, not scanned further; an AI agent cannot change it)
+# experimental = true     # false hides the findings of experimental rules from a person's change (an AI agent still gets them)
 # trailer = true          # the commit-msg hook adds an `Aigate-Lite:` line to a commit that passed; false turns it off
 # trailer_exempt = ["merge", "squash"]   # what `aigate-lite ci` does not report as a commit without a trailer
 cache = false             # remember files the per-file checks found clean (same as --cache); off by default
@@ -36,8 +37,12 @@ cache = false             # remember files the per-file checks found clean (same
 # new_package_days = 30
 # cooldown_days = 5
 # private = ["acme-*", "@acme/*"]                     # served by your private index: skip public lookups
+# ecosystems = ["pypi", "npm", "go"]                  # add "crates" (Rust) or "maven" (Java, Kotlin) to try them: experimental
 # trusted_sources = ["https://pypi.acme.internal/simple"]
 # import_map = { mylib = "my-lib-dist" }              # import name -> package name when they differ
+
+[ci]
+# trusted_actions = ["actions/*", "github/*", "slsa-framework/slsa-github-generator"]   # a person may use these by a tag; an AI agent may not
 
 [provenance]
 # agent_env = ["MY_AGENT_ENV_VAR"]   # extra env vars that mean "an AI agent is committing"

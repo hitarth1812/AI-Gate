@@ -38,6 +38,9 @@ jobs:
         env:
           EVAL_CACHE: ${{ runner.temp }}/eval-cache
         run: python eval/run.py --check --jobs 2 --slowest
+      - name: Rule maturity report (evidence per rule, promotion candidates)
+        if: always()
+        run: python scripts/rule_maturity.py && python scripts/rule_maturity.py --check
       - name: Upload the scoreboard
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -46,10 +49,27 @@ jobs:
           path: eval/scoreboard.json
           if-no-files-found: ignore
 
+  fuzz:
+    name: fuzz the parsers for 30 minutes
+    if: github.repository == 'hitarth1812/AI-Gate'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Install the development tools
+        run: python -m pip install -r requirements-dev.txt
+      - name: Property tests, each round with another seed (the log names the seed and the smallest failing input)
+        run: python scripts/fuzz.py --minutes 30
+
   report:
     name: open an issue on regression
-    needs: eval
-    if: ${{ always() && needs.eval.result == 'failure' && github.repository == 'hitarth1812/AI-Gate' }}
+    needs: [eval, fuzz]
+    if: ${{ always() && (needs.eval.result == 'failure' || needs.fuzz.result == 'failure') && github.repository == 'hitarth1812/AI-Gate' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -61,7 +81,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           TITLE="Nightly evaluation regression"
-          BODY="The nightly evaluation failed (see the failing matrix legs and their logs): $RUN_URL"
+          BODY="The nightly evaluation or the fuzz job failed (see the failing jobs and their logs): $RUN_URL"
           N="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$TITLE\" in:title" --json number --jq '.[0].number // empty')"
           if [ -n "$N" ]; then
             gh issue comment "$N" --repo "$GITHUB_REPOSITORY" --body "$BODY"

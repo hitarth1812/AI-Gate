@@ -1,0 +1,14 @@
+{
+ "_meta": {
+  "case": "clean-java-junit4",
+  "date": "2026-12-24",
+  "lookups": 0,
+  "note": "recorded from the tool's own lookup cache; replayed by eval/run.py (no network)",
+  "now": "2026-12-24T03:49:04+00:00",
+  "sha": "05fe2a64f59127c02135be22f416e91260d6ede6",
+  "tool_version": "0.9.0"
+ },
+ "go": {},
+ "npm": {},
+ "pypi": {}
+}
