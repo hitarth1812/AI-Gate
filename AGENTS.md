@@ -9,8 +9,8 @@ This file is for an AI agent (Claude Code, Codex, Cursor, Copilot, ...) that cha
   must stay vendorable as a single file. Do not split it into a package and do not add a second module.
 - **No runtime dependencies.** `dependencies = []` in `pyproject.toml` stays empty. Development tools are pinned in
   `requirements-dev.txt` and mirrored as the `dev` extra (`pip install -e .[dev]`).
-- **No telemetry.** The only network use is the documented public lookups (PyPI, npm, the Go module proxy, OSV and the
-  download counters). Do not add another endpoint, an analytics call or anything that sends data from the user's machine.
+- **No telemetry.** The only network use is the documented public lookups (PyPI, npm, the Go module proxy, OSV, the
+  download counters, and the crates.io index and Maven Central when `[deps] ecosystems` switches them on). Do not add another endpoint, an analytics call or anything that sends data from the user's machine.
 
 ## How to run the checks
 

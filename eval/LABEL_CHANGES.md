@@ -151,3 +151,4 @@ through the decided wording, not a looser one.
    the password-file parser"). With the 8 entries the case gives a person no BLOCK. The tool itself is unchanged.
    Two more BLOCKs in the same repository were wrong (documentation that only names the key header) and are fixed in the tool, with tests
    in `tests/test_clean_fp_round3.py`.
+2. **The held-out clean project of the same set: the same decision (maintainer), 7 committed test keys allowed by path in its `case.toml`.** 1 more BLOCK is not a test key and stays counted as a failure.
