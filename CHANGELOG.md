@@ -31,6 +31,8 @@
 
 - Documentation that names a private-key header in a code span in the middle of a sentence (`` `-----BEGIN ...-----` ``) is no longer a BLOCK. A header on its own, or with
   anything like a key near it, still is.
+- Code that only names the BEGIN and END markers of a private key, for example to strip them from a key it reads, no longer blocks a
+  person. With anything like a key between or near the markers it still does. Nothing changes for an AI agent.
 - A password variable set from the output of a command (`$(...)` with one command name) is no longer reported as a literal password.
 - A package named only in `peerDependenciesMeta` counts as declared.
 - Comments such as "Implement this interface for ..." or "how to implement this method" are no longer placeholder code.
