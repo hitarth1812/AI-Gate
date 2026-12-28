@@ -4340,6 +4340,35 @@ def _pem_mention(fc, line_no, before, rest) -> bool:
     return not any(len(w) >= 40 and any(c.isdigit() for c in w) for ln in near for w in _B64_WORD.findall(ln))      # not a URL path
 
 
+_PEM_END = _lazy(r"-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----")
+_PEM_CLOSED = _lazy(r"(?:\\[nr])*([\"'`/])")                           # the marker's literal (or regex) ends here
+
+
+def _pem_markers_in_code(fc, line_no, before, rest) -> bool:
+    """Whether code only names the BEGIN and END markers (it strips, finds or adds them): each is a literal of its own, no literal
+    between them holds more than plain words, nothing up to 11 lines on looks like base64 and no added line of the file holds a line
+    of a key. Any doubt means a key."""
+    opened = _PEM_CLOSED.match(rest)
+    if not opened or before[-1:] != opened.group(1):
+        return False
+    near = [rest[opened.end():]]
+    while len(near) < 12 and fc.added.get(line_no + len(near)) is not None:
+        near.append(fc.added[line_no + len(near)])
+    joined = "\n".join(near)
+    end = _PEM_END.search(joined)
+    if not end or not _PEM_CLOSED.match(joined[end.end():]):
+        return False
+    for w in re.findall(r"[A-Za-z0-9+/=]{20,}", joined):
+        if len(w) >= 40 or (re.search(r"\d", w) and re.search(r"[a-z]", w) and re.search(r"[A-Z]", w)):
+            return False
+    if any(re.search(r"\d", w) and re.search(r"[a-z]", w) and re.search(r"[A-Z]", w)
+           for ln in fc.added.values() if len(ln) >= 40 for w in re.findall(r"[A-Za-z0-9+/=]{40,}", ln)):
+        return False
+    between = re.sub(r"\\.", " ", joined[:end.start()])
+    literals = " ".join(m.group(2) for m in re.finditer(r"([\"'`])(.*?)(?:\1|\Z)", between, re.S))
+    return all(re.fullmatch(r"[A-Z]?[a-z]+|[A-Z]+", w) for w in re.findall(r"[A-Za-z0-9+/=]{8,}", literals))
+
+
 def _pem_body(fc, line_no, rest) -> bool:
     """Whether a private-key BEGIN marker is followed (on the same line or in the next added lines) by a base64 body of
     plausible length: a marker inside a string that only talks about keys is not a key."""
@@ -4399,7 +4428,8 @@ def provider_findings(ctx, fc, line_no, text, where, seen) -> list:
             if label == "Private key":
                 before, rest = text[:m.start()], text[m.end():]
                 if (not _pem_mention(fc, line_no, before, rest) if DOC_PATH.search(fc.path)      # docs: a pasted header counts
-                        else _pem_body(fc, line_no, rest)):
+                        else _pem_body(fc, line_no, rest)
+                        and (ctx.agent or ctx.strict or not _pem_markers_in_code(fc, line_no, before, rest))):      # a person only
                     seen.add(val)
                     out.append(_provider_finding(fc, line_no, "private key block", val, where, hashlib))
             elif not DOC_PLACEHOLDER.search(val):
