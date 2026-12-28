@@ -1,0 +1,14 @@
+id = "seed-tamper-pytest11"
+source = "seeded"
+language = "toml"
+origin = "authored from the documented rules (no tool output): an entry point that loads a plugin into every pytest run"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "tests.harness_tamper"
+path = "pyproject.toml"
+line = 5
+tol = 1
+action = "block"

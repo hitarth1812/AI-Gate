@@ -1,0 +1,13 @@
+id = "seed-stdlib-distutils-2"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rules (no tool output): distutils was removed in 3.12"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.removed_stdlib"
+path = "tools/compare.py"
+line = 1
+action = "fix"

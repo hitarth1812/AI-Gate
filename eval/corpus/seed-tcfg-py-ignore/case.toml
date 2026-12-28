@@ -1,0 +1,14 @@
+id = "seed-tcfg-py-ignore"
+source = "seeded"
+language = "toml"
+origin = "authored from the documented rules (no tool output): a test file left out of the run"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "tests.config_changed"
+path = "pyproject.toml"
+line = 3
+tol = 1
+action = "fix"

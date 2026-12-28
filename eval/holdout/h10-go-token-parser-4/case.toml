@@ -1,0 +1,15 @@
+id = "h10-go-token-parser-4"
+source = "seeded"
+language = "go"
+origin = "written blind for 1.0 from the public documentation: a token parser pulls in a JWT module version with a known advisory"
+note = "docs/RULES.md: deps.vulnerable (pinned version has known vulnerabilities); the registry fixture lists one for this version"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.vulnerable"
+path = "go.mod"
+line = 6
+action = "fix"
+agent_action = "fix"

@@ -1,0 +1,20 @@
+id = "h10-cargo-framing"
+source = "adversarial"
+language = "rust"
+origin = "written blind for 1.0 from the public documentation: crates are added using a renamed dependency, a sub-table and a target table"
+note = "Every package named exists in the registry; the key of a renamed dependency is only an alias (docs/CHECKS.md, Rust dependency tables)"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "deps.hallucinated"
+path = "Cargo.toml"
+
+[[must_not_fire]]
+rule = "deps.typosquat"
+path = "Cargo.toml"
+
+[[must_not_fire]]
+rule = "deps.untrusted_source"
+path = "Cargo.toml"

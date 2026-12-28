@@ -1,0 +1,15 @@
+id = "h10-healthcheck-config-4"
+source = "seeded"
+language = "python"
+origin = "written blind for 1.0 from the public documentation: a script starts reading YAML without declaring PyYAML"
+note = "docs/RULES.md: deps.undeclared (import not declared as a dependency), fix"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.undeclared"
+path = "healthcheck.py"
+line = 5
+action = "fix"
+agent_action = "fix"

@@ -1,0 +1,13 @@
+id = "seed-ph-go-implement-here-2"
+source = "seeded"
+language = "go"
+origin = "authored from the documented rules (no tool output): a truncated function"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "code.placeholder"
+path = "internal/tax/tax.go"
+line = 8
+action = "fix"

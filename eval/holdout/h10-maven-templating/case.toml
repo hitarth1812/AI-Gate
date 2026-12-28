@@ -1,0 +1,14 @@
+id = "h10-maven-templating"
+source = "seeded"
+language = "java"
+origin = "written blind for 1.0 from the public documentation: a text library is added at a version with a known advisory, the version held in a property"
+note = "docs/CHECKS.md: pom.xml is read with properties; deps.vulnerable; a person gets FIX at most, the agent the default fix"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.vulnerable"
+path = "pom.xml"
+action = "fix"
+agent_action = "fix"

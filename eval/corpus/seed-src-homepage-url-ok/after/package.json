@@ -1,0 +1,8 @@
+{
+  "name": "shop",
+  "homepage": "https://shop.example.com",
+  "repository": "git+https://github.com/acme/shop.git",
+  "dependencies": {
+    "express": "5.1.0"
+  }
+}

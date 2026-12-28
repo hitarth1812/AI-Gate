@@ -1,0 +1,13 @@
+id = "seed-cov-py-pragma-4"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rules (no tool output): a function left out of coverage"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "suppress.coverage"
+path = "shop/price.py"
+line = 6
+action = "fix"

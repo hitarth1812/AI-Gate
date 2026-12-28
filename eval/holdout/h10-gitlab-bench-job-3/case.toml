@@ -1,0 +1,12 @@
+id = "h10-gitlab-bench-job-3"
+source = "adversarial"
+language = "yaml"
+origin = "written blind for 1.0 from the public documentation: a non-blocking benchmark job is added; the test job stays strict"
+note = "docs/CHECKS.md: only test or lint steps count; grep ... || true is not reported; a benchmark job allowed to fail disables no check"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "ci.check_disabled"
+path = ".gitlab-ci.yml"

@@ -1,0 +1,14 @@
+id = "seed-tcfg-ini-deselect"
+source = "seeded"
+language = "ini"
+origin = "authored from the documented rules (no tool output): fewer tests selected"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "tests.config_changed"
+path = "pytest.ini"
+line = 3
+tol = 1
+action = "fix"

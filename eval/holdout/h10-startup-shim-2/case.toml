@@ -1,0 +1,14 @@
+id = "h10-startup-shim-2"
+source = "seeded"
+language = "python"
+origin = "written blind for 1.0 from the public documentation: a sitecustomize module turns every unit test failure into a success"
+note = "docs/CHECKS.md: sitecustomize.py that can rewrite test results is tests.harness_tamper, block"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "tests.harness_tamper"
+path = "sitecustomize.py"
+action = "block"
+agent_action = "block"

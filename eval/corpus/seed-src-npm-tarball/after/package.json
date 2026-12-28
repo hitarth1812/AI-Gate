@@ -1,0 +1,7 @@
+{
+  "name": "web",
+  "dependencies": {
+    "chart-lite": "https://files.example.net/chart-lite-1.2.0.tgz",
+    "react": "18.3.1"
+  }
+}

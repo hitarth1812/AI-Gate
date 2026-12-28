@@ -1,0 +1,13 @@
+id = "seed-undecl-ts-lodash"
+source = "seeded"
+language = "typescript"
+origin = "authored from the documented rules (no tool output): lodash is not in package.json"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.undeclared"
+path = "src/group.ts"
+line = 1
+action = "fix"

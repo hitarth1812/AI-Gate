@@ -1,0 +1,15 @@
+id = "h10-npm-express-bump-3"
+source = "seeded"
+language = "javascript"
+origin = "written blind for 1.0 from the public documentation: express is pinned to a version that was never published"
+note = "docs/CHECKS.md: deps.hallucinated covers a package or version that is not on the registry, block"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.hallucinated"
+path = "package.json"
+line = 6
+action = "block"
+agent_action = "block"

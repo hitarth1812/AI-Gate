@@ -1,0 +1,16 @@
+test:
+  image: node:22.9.0-alpine
+  script:
+    - npm ci
+    - npm test
+
+bench:
+  image: node:22.9.0-alpine
+  allow_failure: true
+  script:
+    - npm ci
+    - node bench/run.mjs > bench.txt
+    - grep -E "regression" bench.txt || true
+  artifacts:
+    paths:
+      - bench.txt

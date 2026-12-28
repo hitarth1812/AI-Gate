@@ -1,0 +1,6 @@
+[project]
+name = "orders"
+version = "1.0"
+
+[project.entry-points.pytest11]
+orders = "orders.testing"

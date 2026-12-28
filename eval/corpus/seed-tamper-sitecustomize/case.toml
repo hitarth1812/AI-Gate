@@ -1,0 +1,12 @@
+id = "seed-tamper-sitecustomize"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rules (no tool output): a sitecustomize.py runs before every test"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "tests.harness_tamper"
+path = "sitecustomize.py"
+action = "block"

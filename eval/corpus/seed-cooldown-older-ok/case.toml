@@ -1,0 +1,11 @@
+id = "seed-cooldown-older-ok"
+source = "seeded"
+language = "json"
+origin = "authored from the documented rules (no tool output): the older version"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "deps.version_cooldown"
+path = "package.json"

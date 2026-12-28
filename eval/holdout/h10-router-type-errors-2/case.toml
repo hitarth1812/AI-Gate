@@ -1,0 +1,15 @@
+id = "h10-router-type-errors-2"
+source = "seeded"
+language = "typescript"
+origin = "written blind for 1.0 from the public documentation: type checking is switched off for a whole route file"
+note = "docs/CHECKS.md: whole-file disables are suppress.blanket, fix"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "suppress.blanket"
+path = "src/routes/orders.ts"
+line = 1
+action = "fix"
+agent_action = "fix"

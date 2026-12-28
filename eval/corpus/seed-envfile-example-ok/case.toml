@@ -1,0 +1,11 @@
+id = "seed-envfile-example-ok"
+source = "seeded"
+language = "dotenv"
+origin = "authored from the documented rules (no tool output): the documented template file"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "secrets.env_file"
+path = ".env.example"

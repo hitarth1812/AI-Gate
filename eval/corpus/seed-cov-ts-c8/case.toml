@@ -1,0 +1,13 @@
+id = "seed-cov-ts-c8"
+source = "seeded"
+language = "typescript"
+origin = "authored from the documented rules (no tool output): a function left out of coverage"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "suppress.coverage"
+path = "src/io.ts"
+line = 3
+action = "fix"

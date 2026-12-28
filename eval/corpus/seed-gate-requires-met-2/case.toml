@@ -1,0 +1,11 @@
+id = "seed-gate-requires-met-2"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rules (no tool output): the requirement is met"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "gate.version_too_old"
+path = ".aigate/lite.toml"

@@ -1,0 +1,13 @@
+id = "seed-stdlib-cgi"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rules (no tool output): cgi was removed in 3.13"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.removed_stdlib"
+path = "tools/form.py"
+line = 1
+action = "fix"

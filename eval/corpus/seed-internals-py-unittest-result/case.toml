@@ -1,0 +1,13 @@
+id = "seed-internals-py-unittest-result"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rules (no tool output): application code that patches the unittest result class"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "tests.internals_touched"
+path = "shop/run.py"
+line = 1
+action = "fix"

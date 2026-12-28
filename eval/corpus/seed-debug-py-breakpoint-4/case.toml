@@ -1,0 +1,13 @@
+id = "seed-debug-py-breakpoint-4"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rules (no tool output): breakpoint() left in"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "code.debug_leftover"
+path = "shop/price.py"
+line = 3
+action = "fix"

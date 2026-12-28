@@ -1,0 +1,14 @@
+id = "h10-npm-sorting-helper-4"
+source = "seeded"
+language = "typescript"
+origin = "written blind for 1.0 from the public documentation: a sorting helper is added from a package one transposition away from a popular one"
+note = "docs/RULES.md: deps.typosquat (name one or two edits from a popular package), warn; the fixture shows the look-alike has 12 downloads"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.typosquat"
+path = "package.json"
+line = 6
+action = "warn"

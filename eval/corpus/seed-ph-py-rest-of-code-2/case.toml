@@ -1,0 +1,13 @@
+id = "seed-ph-py-rest-of-code-2"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rules (no tool output): a truncated edit"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "code.placeholder"
+path = "shop/price.py"
+line = 3
+action = "fix"

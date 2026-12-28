@@ -1,0 +1,11 @@
+id = "seed-debug-js-word-ok"
+source = "seeded"
+language = "javascript"
+origin = "authored from the documented rules (no tool output): the word inside a string"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "code.debug_leftover"
+path = "src/rows.js"

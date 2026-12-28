@@ -1,0 +1,3 @@
+[deps]
+ecosystems = ["pypi", "npm", "go", "crates", "maven"]
+private = ["com.acme.*"]

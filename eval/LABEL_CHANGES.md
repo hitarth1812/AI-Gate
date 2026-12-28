@@ -151,4 +151,11 @@ through the decided wording, not a looser one.
    the password-file parser"). With the 8 entries the case gives a person no BLOCK. The tool itself is unchanged.
    Two more BLOCKs in the same repository were wrong (documentation that only names the key header) and are fixed in the tool, with tests
    in `tests/test_clean_fp_round3.py`.
-2. **The held-out clean project of the same set: the same decision (maintainer), 7 committed test keys allowed by path in its `case.toml`.** 1 more BLOCK is not a test key and stays counted as a failure.
+2. **The held-out clean project of the same set: the same decision (maintainer), 7 committed test keys allowed by path in its `case.toml`.** The eighth BLOCK was not a test key but a false finding on code that only names the key markers; it is fixed in the tool (`tests/test_key_marker_in_code.py`).
+
+## K. Gap found while writing evidence cases (proposal; not applied)
+
+1. **Application code that asks whether it runs under pytest is not reported** (`if "pytest" in sys.modules:`, `os.environ.get("PYTEST_CURRENT_TEST")`).
+   `tests.internals_touched` covers imports of `_pytest`, `coverage` and `unittest.case`/`unittest.result` only. Code that behaves differently under
+   test can make a failing change look green, but honest projects do it too (to silence logging, for example). **Recommend:** a WARN for a
+   person and a FIX for an AI agent, measured on the clean set first. No case was added for it and no label depends on it.

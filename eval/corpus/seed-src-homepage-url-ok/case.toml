@@ -1,0 +1,11 @@
+id = "seed-src-homepage-url-ok"
+source = "seeded"
+language = "json"
+origin = "authored from the documented rules (no tool output): the project's own repository and homepage are no dependency"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "deps.untrusted_source"
+path = "package.json"

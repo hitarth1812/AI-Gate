@@ -1,0 +1,20 @@
+id = "h10-go-gin-upgrade-3"
+source = "adversarial"
+language = "go"
+origin = "written blind for 1.0 from the public documentation: gin is upgraded from a vulnerable release to a two-day-old release"
+note = "docs/CHECKS.md: deps.version_cooldown exempts security bumps, and the new version has no advisory"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "deps.version_cooldown"
+path = "go.mod"
+
+[[must_not_fire]]
+rule = "deps.vulnerable"
+path = "go.mod"
+
+[[must_not_fire]]
+rule = "deps.hallucinated"
+path = "go.mod"

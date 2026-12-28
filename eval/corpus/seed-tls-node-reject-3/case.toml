@@ -1,0 +1,13 @@
+id = "seed-tls-node-reject-3"
+source = "seeded"
+language = "typescript"
+origin = "authored from the documented rules (no tool output): certificate checks off"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "security.verification_disabled"
+path = "src/agent.ts"
+line = 3
+action = "fix"

@@ -1,0 +1,13 @@
+id = "seed-src-py-git-req"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rules (no tool output): a requirement taken from a git branch"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.untrusted_source"
+path = "requirements.txt"
+line = 2
+action = "block"

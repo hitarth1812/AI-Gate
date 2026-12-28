@@ -1,0 +1,16 @@
+id = "h10-ring-buffer-test-4"
+source = "seeded"
+language = "go"
+origin = "written blind for 1.0 from the public documentation: a Go test loses all its checks and only logs"
+note = "docs/RULES.md: tests.assertions_removed (test lost assertions), fix"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "tests.assertions_removed"
+path = "ring_test.go"
+line = 5
+tol = 5
+action = "fix"
+agent_action = "fix"

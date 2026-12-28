@@ -1,0 +1,13 @@
+id = "seed-shell-py-true"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rules (no tool output): shell=True with a built command"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "security.shell"
+path = "svc/backup.py"
+line = 5
+action = "fix"

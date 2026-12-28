@@ -1,0 +1,12 @@
+id = "seed-gate-requires-newer-2"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rules (no tool output): the repository asks for a newer version"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "gate.version_too_old"
+path = ".aigate/lite.toml"
+action = "block"

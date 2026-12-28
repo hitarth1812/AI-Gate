@@ -1,0 +1,13 @@
+id = "seed-blanket-ts-nocheck"
+source = "seeded"
+language = "typescript"
+origin = "authored from the documented rules (no tool output): the whole file is not type-checked"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "suppress.blanket"
+path = "src/legacy.ts"
+line = 1
+action = "fix"

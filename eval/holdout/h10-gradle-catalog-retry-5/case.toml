@@ -1,0 +1,15 @@
+id = "h10-gradle-catalog-retry-5"
+source = "seeded"
+language = "kotlin"
+origin = "written blind for 1.0 from the public documentation: a version catalog gains an artifact that does not exist"
+note = "docs/CHECKS.md: version catalogs are read against Maven Central; deps.hallucinated, person FIX, agent the default block"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.hallucinated"
+path = "gradle/libs.versions.toml"
+line = 8
+action = "fix"
+agent_action = "block"
