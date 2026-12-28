@@ -1,0 +1,11 @@
+id = "seed-sqlvar-js-bound-ok"
+source = "seeded"
+language = "javascript"
+origin = "authored for a shape the rule did not see: a bound query run by name"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "security.sql_injection"
+path = "src/users.js"

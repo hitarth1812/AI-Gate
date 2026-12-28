@@ -35,6 +35,16 @@
   person. With anything like a key between or near the markers it still does. Nothing changes for an AI agent.
 - A password variable set from the output of a command (`$(...)` with one command name) is no longer reported as a literal password.
 - A package named only in `peerDependenciesMeta` counts as declared.
+- **SQL built in a variable and then run** (`q = "SELECT ..." + name`, `cur.execute(q)`) is reported in Python, JavaScript, TypeScript and Go.
+  Until now only SQL built inside the call was.
+- **More literal credentials are reported by `secrets.generic`**: typed constants (`DB_PASSWORD: str = "..."`, `const apiKey: string = "..."`,
+  `const API_KEY: &str = "..."`), default values (`os.getenv("API_KEY", "...")`, `process.env.API_KEY || "..."`), signing and encryption keys,
+  `Bearer` headers, `curl -u user:...` and notebook cells. The ARN of an AWS secret is information only for a person.
+- `security.weak_crypto` reports a weak random call in a function named for making a secret (`make_otp`, `newSessionToken`).
+- `ci.secret_echo` follows secrets through `env:` and through `base64`; `docker.secret_in_layer` reports copied key files, literals in `RUN` and build
+  arguments with a secret name that the last stage keeps.
+- `docs/RULES.md` now gives the level the experimental rules have today (it showed only the level they get once stable) and lists the
+  default `[paths]`.
 - Comments such as "Implement this interface for ..." or "how to implement this method" are no longer placeholder code.
 
 ## 0.9.0 — 2026-12-22: a CI command and action, a commit trailer, agent hooks, hook integrity, agent protocol 1

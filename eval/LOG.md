@@ -308,3 +308,18 @@ reports it did not use. The cases were copied by a script and run once, unread. 
 
 The writer reported that the documentation is unclear in places: the rule tables of docs/RULES.md and docs/CHECKS.md give different default actions
 for some experimental rules, and the default sensitive paths are not listed. Some of the `too lax` results may come from that.
+
+## Missed shapes, round 1 for 1.0 (2026-12-28)
+
+The holdout summary (counts per rule only) said which rules were weak. No holdout case was read: 100 examples were written from the documented
+behaviour of those rules and run, and the shapes they missed were fixed with a failing test first (`tests/test_missed_shapes.py`): SQL put together in
+a variable, weak random calls in a function named for making a secret, secrets printed through `env:` or an encoder, build arguments and key files in
+image layers, and literal credentials as typed constants, defaults, headers and `curl -u` arguments.
+
+Training: 22 new cases (`seed-sqlvar-*`, `seed-maker-*`, `seed-echoenv-*`, `seed-layer*`), 14 with a finding and 8 look-alikes. Before the fixes the 14 were
+missed and the look-alikes passed. After them: 522 cases, failures none. On the 21 clean training repositories the five changed rules report exactly what
+they did before.
+
+Holdout, 151 cases: 41 failing keys `{'UNDER': 7, 'FN': 26, 'FP': 7, 'OVER': 1}` before, 37 `{'UNDER': 9, 'FN': 20, 'FP': 7, 'OVER': 1}` after,
+agent-softer 0. docs/RULES.md used to show the later level of the experimental rules (block) as if it were today's (fix); it now shows both.
+Not fixed: `secrets.hardcoded missed 10` is as old as the encoded-key cases of 0.7.0.

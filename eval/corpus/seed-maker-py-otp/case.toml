@@ -1,0 +1,13 @@
+id = "seed-maker-py-otp"
+source = "seeded"
+language = "python"
+origin = "authored for a shape the rule did not see: a one-time code from random"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "security.weak_crypto"
+path = "accounts/codes.py"
+line = 9
+action = "warn"

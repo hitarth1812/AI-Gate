@@ -1,0 +1,13 @@
+id = "seed-layerarg-run-2"
+source = "seeded"
+language = "dockerfile"
+origin = "authored for a shape the rule did not see: a build argument used in the last stage"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "docker.secret_in_layer"
+path = "Dockerfile"
+line = 4
+action = "fix"

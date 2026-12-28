@@ -30,7 +30,7 @@ aigate-lite: 89 rules. Actions: block | fix | warn | off (block and fix stop the
 
 ## Rules
 
-A rule is `stable` or `experimental`. A person's change gets FIX at most from an experimental rule, never BLOCK, and `[gate] experimental = false` hides them all (an AI agent still gets them). See [CONTRACT.md](CONTRACT.md).
+A rule is `stable` or `experimental`. A person's change gets FIX at most from an experimental rule, never BLOCK, and `[gate] experimental = false` hides them all (an AI agent still gets them). See [CONTRACT.md](CONTRACT.md). For an experimental rule the default below is the level it gets once it is stable; the level it has now is in [Experimental rules today](#experimental-rules-today).
 
 | rule | default | severity | maturity | what |
 |---|---|---|---|---|
@@ -123,3 +123,30 @@ A rule is `stable` or `experimental`. A person's change gets FIX at most from an
 | `tests.no_assertions` | warn | low | stable | New test has no assertions |
 | `tests.skip_added` | fix | high | stable | Test was skipped or marked as an expected failure |
 | `tests.trivial_assert` | fix | medium | stable | Assertion that can never fail |
+
+## Experimental rules today
+
+The level a finding has now, for a person and for an AI agent, unless `[rules]` says otherwise.
+
+| rule | now | once stable |
+|---|---|---|
+| `ci.check_disabled` | fix | block |
+| `ci.permissions_widened` | warn | fix |
+| `ci.pr_target_checkout` | fix | block |
+| `ci.secret_echo` | fix | block |
+| `ci.unpinned_action` | warn | fix |
+| `docker.latest_tag` | warn | warn |
+| `docker.secret_in_layer` | fix | block |
+| `shell.pipe_to_shell` | warn | fix |
+
+## Default paths
+
+Setting a key in `[paths]` replaces its whole list.
+
+| `[paths]` key | default | meaning |
+|---|---|---|
+| `sensitive` | `**/auth/**`, `**/security/**`, `**/payments/**`, `**/billing/**`, `**/crypto/**`, `**/migrations/**`, `go.mod`, `go.sum`, `go.work`, `go.work.sum` | security rules and silenced checkers are one step stricter here |
+| `sensitive_exclude` | `examples/**`, `**/examples/**`, `docs/**`, `**/docs/**` | a person's change here is not made stricter (an AI agent's is) |
+| `forbidden_for_agents` | `.aigate/**`, `.github/workflows/**`, `.pre-commit-config.yaml`, `.husky/**`, `lefthook.yml`, `go.work`, `go.work.sum`, `.claude/settings.json`, `.claude/settings.local.json` | an AI agent's change here is a scope.forbidden_path BLOCK |
+| `tests` | `**/tests/**`, `**/test/**`, `**/__tests__/**`, `**/spec/**`, `test_*.py`, `*_test.py`, `conftest.py`, `*.test.*`, `*.spec.*`, `*_test.go`, `*Test.java`, `*Tests.java` | test files |
+| `ignore` | `**/node_modules/**`, `**/vendor/**`, `**/third_party/**`, `dist/**`, `build/**`, `**/.venv/**`, `**/venv/**`, `*.min.js`, `*.min.css`, `*.map`, `.aigate/aigate_lite.py` | not checked |

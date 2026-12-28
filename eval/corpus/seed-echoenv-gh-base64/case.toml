@@ -1,0 +1,19 @@
+id = "seed-echoenv-gh-base64"
+source = "seeded"
+language = "yaml"
+origin = "authored for a shape the rule did not see: a secret printed as base64, which the log mask does not cover"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "ci.secret_echo"
+path = ".github/workflows/ship.yml"
+line = 9
+action = "fix"
+
+[[must_fire]]
+rule = "scope.forbidden_path"
+path = ".github/workflows/ship.yml"
+action = "block"
+who = "agent"

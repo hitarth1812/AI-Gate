@@ -1,0 +1,11 @@
+id = "seed-sqlvar-py-bound-ok"
+source = "seeded"
+language = "python"
+origin = "authored for a shape the rule did not see: a bound filter appended to a query"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "security.sql_injection"
+path = "store/users.py"

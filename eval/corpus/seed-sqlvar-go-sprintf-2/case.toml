@@ -1,0 +1,13 @@
+id = "seed-sqlvar-go-sprintf-2"
+source = "seeded"
+language = "go"
+origin = "authored for a shape the rule did not see: Sprintf into a variable, then Query"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "security.sql_injection"
+path = "store/users.go"
+line = 12
+action = "fix"
