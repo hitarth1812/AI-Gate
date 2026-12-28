@@ -1,0 +1,15 @@
+id = "h10-gitlab-unit-job-2"
+source = "seeded"
+language = "yaml"
+origin = "written blind for 1.0 from the public documentation: the unit test job in GitLab CI is allowed to fail"
+note = "docs/CHECKS.md: allow_failure: true on a job that runs tests is ci.check_disabled; experimental: person FIX, agent block; .gitlab-ci.yml is not a forbidden path"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "ci.check_disabled"
+path = ".gitlab-ci.yml"
+line = 16
+action = "fix"
+agent_action = "block"

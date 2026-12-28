@@ -1,0 +1,13 @@
+id = "seed-src-npm-tarball"
+source = "seeded"
+language = "json"
+origin = "authored from the documented rules (no tool output): an npm dependency from a tarball URL"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.untrusted_source"
+path = "package.json"
+line = 4
+action = "block"

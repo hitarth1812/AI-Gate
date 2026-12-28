@@ -1,0 +1,26 @@
+stages:
+  - check
+  - package
+
+default:
+  image: python:3.12-slim
+
+lint:
+  stage: check
+  script:
+    - pip install ruff==0.6.9
+    - ruff check src
+
+unit:
+  stage: check
+  script:
+    - pip install -r requirements.txt
+    - pytest -q tests/
+
+wheel:
+  stage: package
+  script:
+    - python -m build
+  artifacts:
+    paths:
+      - dist/

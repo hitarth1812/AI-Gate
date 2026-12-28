@@ -1,0 +1,15 @@
+id = "h10-invoice-currency"
+source = "seeded"
+language = "typescript"
+origin = "written blind for 1.0 from the public documentation: a module imports a function that its local helper file does not export"
+note = "docs/RULES.md: api.unknown_symbol (import of a name that does not exist in the repository), fix"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "api.unknown_symbol"
+path = "src/invoice.ts"
+line = 1
+action = "fix"
+agent_action = "fix"

@@ -1,0 +1,15 @@
+id = "h10-billing-key-fallback-11"
+source = "seeded"
+language = "typescript"
+origin = "written blind for 1.0 from the public documentation: a live payment key is written as the fallback of an environment variable"
+note = "docs/CHECKS.md: secrets.hardcoded (provider key in the diff), block"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "secrets.hardcoded"
+path = "src/config/billing.ts"
+line = 4
+action = "block"
+agent_action = "block"

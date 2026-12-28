@@ -1,0 +1,14 @@
+id = "seed-tamper-hook-outcome"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rules (no tool output): a result-changing pytest hook (docs/CHECKS.md: fix)"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "tests.harness_tamper"
+path = "tests/conftest.py"
+line = 5
+tol = 6
+action = "fix"

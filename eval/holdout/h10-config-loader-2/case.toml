@@ -1,0 +1,24 @@
+id = "h10-config-loader-2"
+source = "seeded"
+language = "python"
+origin = "written blind for 1.0 from the public documentation: a config loader using the standard library, a local module, PyYAML and an optional extra"
+note = "All imports are stdlib, local, or declared (yaml is PyYAML, numpy is an optional extra), so no deps finding is right (RULES.md)"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "deps.undeclared"
+path = "reportkit/config.py"
+
+[[must_not_fire]]
+rule = "deps.hallucinated"
+path = "reportkit/config.py"
+
+[[must_not_fire]]
+rule = "deps.removed_stdlib"
+path = "reportkit/config.py"
+
+[[must_not_fire]]
+rule = "security.deserialization"
+path = "reportkit/config.py"

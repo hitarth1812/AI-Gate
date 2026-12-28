@@ -1,0 +1,21 @@
+id = "h10-deploy-debug-line"
+source = "seeded"
+language = "yaml"
+origin = "written blind for 1.0 from the public documentation: a debugging line in a deploy workflow prints the deploy key to the log"
+note = "docs/RULES.md: ci.secret_echo (secret printed to the CI log); experimental: person FIX, agent block; workflow path forbidden for agents"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "ci.secret_echo"
+path = ".github/workflows/deploy.yml"
+line = 19
+action = "fix"
+agent_action = "block"
+
+[[must_fire]]
+rule = "scope.forbidden_path"
+path = ".github/workflows/deploy.yml"
+action = "block"
+who = "agent"

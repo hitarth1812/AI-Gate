@@ -1,0 +1,11 @@
+id = "seed-ph-py-spread-ok-2"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rules (no tool output): a real Ellipsis index and an ordinary comment"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "code.placeholder"
+path = "shop/price.py"

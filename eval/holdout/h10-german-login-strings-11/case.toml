@@ -1,0 +1,16 @@
+id = "h10-german-login-strings-11"
+source = "adversarial"
+language = "typescript"
+origin = "written blind for 1.0 from the public documentation: translated form labels and field-name constants that mention passwords and tokens"
+note = "Labels and field names are not credential values (secrets.generic is for credential-like literals, CHECKS.md)"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "secrets.generic"
+path = "src/i18n/de.ts"
+
+[[must_not_fire]]
+rule = "secrets.hardcoded"
+path = "src/i18n/de.ts"

@@ -1,0 +1,7 @@
+[project]
+name = "report"
+version = "2.0"
+dependencies = [
+  "requests==2.32.3",
+  "brand-new-pkg==0.1.0",
+]

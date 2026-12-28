@@ -292,3 +292,19 @@ are not fixed by reading the cases; a later round writes new training cases from
 
 Overall (full run, 2026-11-22): false-BLOCK on clean 0, unexpected BLOCK 0, crashes 0, gate.error 0, agent-softer 0. Bench against
 0.6.1 on Windows (Python 3.12.10, 40 pairs): every gated row within budget, worst +4.0% (startup-direct), row C +1.2%, row G +1.3%.
+
+## Evidence round for 1.0 (2026-12-28)
+
+Training: 75 new cases (`seed-*`) for rules that had no labelled true positive, 56 with a finding and 19 look-alikes, written from docs/RULES.md,
+docs/CHECKS.md and docs/REVIEWER.md. In the first run 71 passed. Two labels were wrong against docs/REVIEWER.md (`tests.missing_for_change` is a WARN for
+a person) and one case used a package the registry fixture does not have; these three were corrected. The fourth showed a real gap, proposed in
+`eval/LABEL_CHANGES.md` section K, and was replaced by another case. Training after it: 500 cases, failures none.
+
+Holdout: 45 new cases (`h10-*`), 30 with a finding and 15 look-alikes, written by a fresh agent session. It was given docs/RULES.md, docs/CHECKS.md,
+docs/CONFIGURATION.md, docs/AI_AGENTS.md, eval/README.md, the registry fixture, five training cases as format examples and a format checker, in a folder
+of its own; not the tool, the fixes, the changelog or any holdout case. Its starting context also held AGENTS.md and recent commit titles, which it
+reports it did not use. The cases were copied by a script and run once, unread. Before them: 106 cases, 21 failing keys. After them: 151 cases,
+41 failing keys `{'UNDER': 7, 'FN': 26, 'FP': 7, 'OVER': 1}`, agent-softer 0.
+
+The writer reported that the documentation is unclear in places: the rule tables of docs/RULES.md and docs/CHECKS.md give different default actions
+for some experimental rules, and the default sensitive paths are not listed. Some of the `too lax` results may come from that.

@@ -1,0 +1,13 @@
+id = "seed-tls-go-insecure-3"
+source = "seeded"
+language = "go"
+origin = "authored from the documented rules (no tool output): certificate checks off"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "security.verification_disabled"
+path = "internal/api/client.go"
+line = 10
+action = "fix"

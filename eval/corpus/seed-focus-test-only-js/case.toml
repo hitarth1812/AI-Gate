@@ -1,0 +1,13 @@
+id = "seed-focus-test-only-js"
+source = "seeded"
+language = "javascript"
+origin = "authored from the documented rules (no tool output): a new test committed focused"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "tests.focused"
+path = "test/rows.test.js"
+line = 7
+action = "fix"

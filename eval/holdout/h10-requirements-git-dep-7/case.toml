@@ -1,0 +1,15 @@
+id = "h10-requirements-git-dep-7"
+source = "seeded"
+language = "python"
+origin = "written blind for 1.0 from the public documentation: a requirements file gains a dependency installed from a git branch"
+note = "docs/RULES.md: deps.untrusted_source (dependency from git or a URL), block"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.untrusted_source"
+path = "requirements.txt"
+line = 4
+action = "block"
+agent_action = "block"

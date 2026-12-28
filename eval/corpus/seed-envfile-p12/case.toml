@@ -1,0 +1,12 @@
+id = "seed-envfile-p12"
+source = "seeded"
+language = "binary"
+origin = "authored from the documented rules (no tool output): a key store staged"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "secrets.env_file"
+path = "certs/client.p12"
+action = "block"

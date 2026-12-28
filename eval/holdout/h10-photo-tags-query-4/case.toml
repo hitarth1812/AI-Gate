@@ -1,0 +1,16 @@
+id = "h10-photo-tags-query-4"
+source = "adversarial"
+language = "python"
+origin = "written blind for 1.0 from the public documentation: a query with generated placeholders and a subprocess call with an argument list"
+note = "Only '?' marks are concatenated and values are bound; the command runs without a shell (security.sql_injection, security.shell)"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "security.sql_injection"
+path = "gallery/db.py"
+
+[[must_not_fire]]
+rule = "security.shell"
+path = "gallery/db.py"

@@ -1,0 +1,14 @@
+id = "h10-env-production-6"
+source = "seeded"
+language = "javascript"
+origin = "written blind for 1.0 from the public documentation: a production env file with credentials is committed"
+note = "docs/CHECKS.md: secrets.env_file (.env files), block"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "secrets.env_file"
+path = ".env.production"
+action = "block"
+agent_action = "block"

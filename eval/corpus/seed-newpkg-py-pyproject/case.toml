@@ -1,0 +1,13 @@
+id = "seed-newpkg-py-pyproject"
+source = "seeded"
+language = "toml"
+origin = "authored from the documented rules (no tool output): the same package in pyproject.toml"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.new_package"
+path = "pyproject.toml"
+line = 6
+action = "fix"

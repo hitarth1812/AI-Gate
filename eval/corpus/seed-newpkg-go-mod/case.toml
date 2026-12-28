@@ -1,0 +1,13 @@
+id = "seed-newpkg-go-mod"
+source = "seeded"
+language = "go"
+origin = "authored from the documented rules (no tool output): a module first published 6 days before the clock"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.new_package"
+path = "go.mod"
+line = 6
+action = "fix"

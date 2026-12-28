@@ -1,0 +1,13 @@
+id = "seed-blanket-js-eslint-2"
+source = "seeded"
+language = "javascript"
+origin = "authored from the documented rules (no tool output): the whole file is not linted"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "suppress.blanket"
+path = "src/legacy.js"
+line = 1
+action = "fix"

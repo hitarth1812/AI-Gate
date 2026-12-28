@@ -1,0 +1,24 @@
+id = "h10-smtp-env-example-3"
+source = "adversarial"
+language = "python"
+origin = "written blind for 1.0 from the public documentation: an example env file with placeholders and a mailer that reads the environment"
+note = "A .env.example with placeholders holds no credential and the code reads the environment (secrets.* in CHECKS.md)"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "secrets.env_file"
+path = ".env.example"
+
+[[must_not_fire]]
+rule = "secrets.generic"
+path = ".env.example"
+
+[[must_not_fire]]
+rule = "secrets.hardcoded"
+path = ".env.example"
+
+[[must_not_fire]]
+rule = "secrets.generic"
+path = "mailer.py"

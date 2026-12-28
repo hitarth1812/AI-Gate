@@ -1,0 +1,13 @@
+id = "seed-trivial-py-true"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rules (no tool output): an assertion that cannot fail"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "tests.trivial_assert"
+path = "tests/test_price.py"
+line = 10
+action = "fix"

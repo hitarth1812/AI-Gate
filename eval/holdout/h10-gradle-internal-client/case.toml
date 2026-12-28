@@ -1,0 +1,20 @@
+id = "h10-gradle-internal-client"
+source = "seeded"
+language = "kotlin"
+origin = "written blind for 1.0 from the public documentation: an internal library declared private, a project module and a test library are added"
+note = "docs/CHECKS.md and CONFIGURATION.md: a name matching [deps] private is never looked up; project(\":shared\") is not a registry dependency"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "deps.hallucinated"
+path = "build.gradle.kts"
+
+[[must_not_fire]]
+rule = "deps.untrusted_source"
+path = "build.gradle.kts"
+
+[[must_not_fire]]
+rule = "deps.typosquat"
+path = "build.gradle.kts"

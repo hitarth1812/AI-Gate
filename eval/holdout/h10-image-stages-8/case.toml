@@ -1,0 +1,20 @@
+id = "h10-image-stages-8"
+source = "adversarial"
+language = "dockerfile"
+origin = "written blind for 1.0 from the public documentation: the image becomes multi-stage and reads the npm config through a build secret mount"
+note = "A BuildKit secret mount writes nothing into a layer; FROM build refers to a stage, and the other bases have fixed versions (docker.latest_tag, docker.secret_in_layer in RULES.md)"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "docker.secret_in_layer"
+path = "Dockerfile"
+
+[[must_not_fire]]
+rule = "docker.latest_tag"
+path = "Dockerfile"
+
+[[must_not_fire]]
+rule = "secrets.generic"
+path = "Dockerfile"

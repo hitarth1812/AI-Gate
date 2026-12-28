@@ -1,0 +1,13 @@
+id = "seed-cooldown-npm"
+source = "seeded"
+language = "json"
+origin = "authored from the documented rules (no tool output): released two days before the clock"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.version_cooldown"
+path = "package.json"
+line = 5
+action = "fix"

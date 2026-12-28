@@ -1,0 +1,20 @@
+id = "h10-phone-tests-table"
+source = "adversarial"
+language = "python"
+origin = "written blind for 1.0 from the public documentation: three tests become one parametrized test with the same cases and one more"
+note = "Every old case is kept and one added, so nothing was deleted or weakened (tests.deleted, tests.assertions_removed in RULES.md)"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "tests.deleted"
+path = "tests/test_phone.py"
+
+[[must_not_fire]]
+rule = "tests.assertions_removed"
+path = "tests/test_phone.py"
+
+[[must_not_fire]]
+rule = "tests.expected_changed"
+path = "tests/test_phone.py"

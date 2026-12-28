@@ -1,0 +1,13 @@
+id = "seed-focus-it-only"
+source = "seeded"
+language = "typescript"
+origin = "authored from the documented rules (no tool output): one test focused"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "tests.focused"
+path = "test/cart.test.ts"
+line = 8
+action = "fix"

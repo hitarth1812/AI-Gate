@@ -1,0 +1,22 @@
+id = "h10-preview-job-5"
+source = "seeded"
+language = "yaml"
+origin = "written blind for 1.0 from the public documentation: a preview job added to a pull_request_target workflow that builds the pull request head with a secret"
+note = "docs/CHECKS.md and RULES.md: ci.pr_target_checkout (privileged workflow checks out PR code); experimental so a person gets FIX, the agent the default block; a workflow is forbidden for agents (CONFIGURATION.md)"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "ci.pr_target_checkout"
+path = ".github/workflows/preview.yml"
+line = 21
+tol = 3
+action = "fix"
+agent_action = "block"
+
+[[must_fire]]
+rule = "scope.forbidden_path"
+path = ".github/workflows/preview.yml"
+action = "block"
+who = "agent"

@@ -1,0 +1,13 @@
+id = "seed-stdlib-imp"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rules (no tool output): imp was removed in 3.12"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.removed_stdlib"
+path = "tools/load.py"
+line = 2
+action = "fix"

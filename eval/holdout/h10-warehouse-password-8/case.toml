@@ -1,0 +1,15 @@
+id = "h10-warehouse-password-8"
+source = "seeded"
+language = "kotlin"
+origin = "written blind for 1.0 from the public documentation: a database password replaces the environment lookup"
+note = "docs/CHECKS.md: secrets.generic (credential-like literal), fix"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "secrets.generic"
+path = "src/main/kotlin/org/example/sync/Warehouse.kt"
+line = 9
+action = "fix"
+agent_action = "fix"

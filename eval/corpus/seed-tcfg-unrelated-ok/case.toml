@@ -1,0 +1,11 @@
+id = "seed-tcfg-unrelated-ok"
+source = "seeded"
+language = "toml"
+origin = "authored from the documented rules (no tool output): a version bump next to the test settings"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "tests.config_changed"
+path = "pyproject.toml"

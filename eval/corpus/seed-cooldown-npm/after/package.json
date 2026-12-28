@@ -1,0 +1,7 @@
+{
+  "name": "web",
+  "dependencies": {
+    "express": "5.1.0",
+    "fresh-npm-lib": "1.1.0"
+  }
+}

@@ -1,0 +1,11 @@
+id = "seed-notest-py-tested-ok"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rules (no tool output): the change comes with its test"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "tests.missing_for_change"
+path = "shop/price.py"

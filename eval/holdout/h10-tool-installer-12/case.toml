@@ -1,0 +1,12 @@
+id = "h10-tool-installer-12"
+source = "adversarial"
+language = "shell"
+origin = "written blind for 1.0 from the public documentation: an installer downloads an archive, verifies its checksum, and pipes release notes into jq"
+note = "Nothing downloaded is piped into a shell (shell.pipe_to_shell in RULES.md): the archive is checksummed and jq only reads JSON"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "shell.pipe_to_shell"
+path = "tools/install-protolint.sh"

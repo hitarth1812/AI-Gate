@@ -1,0 +1,11 @@
+id = "seed-blanket-docs-word-ok"
+source = "seeded"
+language = "markdown"
+origin = "authored from the documented rules (no tool output): a style guide that names the comment"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "suppress.blanket"
+path = "docs/style.md"

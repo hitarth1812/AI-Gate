@@ -1,0 +1,16 @@
+id = "h10-release-public-key-7"
+source = "adversarial"
+language = "go"
+origin = "written blind for 1.0 from the public documentation: a public verification key and a well-known digest are added"
+note = "A public key and a checksum are not secrets: secrets.hardcoded is for private keys and provider credentials (CHECKS.md)"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "secrets.hardcoded"
+path = "update/version.go"
+
+[[must_not_fire]]
+rule = "secrets.generic"
+path = "update/version.go"

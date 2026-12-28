@@ -1,0 +1,2 @@
+--extra-index-url https://packages.example-mirror.net/simple
+requests==2.32.3

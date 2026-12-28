@@ -1,0 +1,11 @@
+id = "seed-tamper-fixture-ok-2"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rules (no tool output): an ordinary fixture"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "tests.harness_tamper"
+path = "tests/conftest.py"

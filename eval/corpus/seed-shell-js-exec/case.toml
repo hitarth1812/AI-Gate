@@ -1,0 +1,13 @@
+id = "seed-shell-js-exec"
+source = "seeded"
+language = "javascript"
+origin = "authored from the documented rules (no tool output): exec with a template string"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "security.shell"
+path = "src/convert.js"
+line = 4
+action = "fix"

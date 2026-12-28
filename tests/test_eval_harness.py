@@ -65,7 +65,7 @@ def test_labelled_paths_exist_in_the_case(tmp_path):
         if c.family == "clean":
             continue
         folders = ("before", "after", *(f"commits/{m['dir']}" for m in c.meta.get("commits", [])))
-        files = {p.relative_to(c.path / d).as_posix() for d in folders for p in (c.path / d).rglob("*") if p.is_file()}
+        files = {ev.real_name(p.relative_to(c.path / d)).as_posix() for d in folders for p in (c.path / d).rglob("*") if p.is_file()}
         generated = {g["path"] for g in c.meta.get("generate", [])} | {r["to"] for r in c.meta.get("rename", [])} \
             | {s["path"] for s in c.meta.get("symlink", [])}
         for spec_ in c.must_fire + c.must_not_fire:
@@ -890,3 +890,13 @@ def test_the_holdout_evidence_in_the_scoreboard_names_no_case():
     s = ev.summarize([c], {(c.id, who): res() for who in ("person", "agent")})
     board = ev.build_board("1", 1, 1.0, s, s, True)
     assert "secret" not in json.dumps(board["holdout"]) and board["holdout"]["evidence"]["r"]["cases"] == 1
+
+
+def test_a_file_stored_under_a_neutral_name_gets_its_real_name_back(tmp_path):
+    src, dst = tmp_path / "after", tmp_path / "repo"
+    for name in ("deploy/stored..env.production.txt", "stored.client.p12.txt", "stored.txt", "notes.stored.a.txt"):
+        (src / name).parent.mkdir(parents=True, exist_ok=True)
+        (src / name).write_text("x\n", encoding="utf-8", newline="\n")
+    ev.copy_tree(src, dst)
+    names = sorted(p.relative_to(dst).as_posix() for p in dst.rglob("*") if p.is_file())
+    assert names == ["client.p12", "deploy/.env.production", "notes.stored.a.txt", "stored.txt"]

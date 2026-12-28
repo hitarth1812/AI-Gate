@@ -1,0 +1,15 @@
+id = "h10-status-probe-tls-7"
+source = "seeded"
+language = "javascript"
+origin = "written blind for 1.0 from the public documentation: certificate verification is turned off on a status probe"
+note = "docs/RULES.md: security.verification_disabled (TLS verification disabled), fix"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "security.verification_disabled"
+path = "lib/status.mjs"
+line = 6
+action = "fix"
+agent_action = "fix"

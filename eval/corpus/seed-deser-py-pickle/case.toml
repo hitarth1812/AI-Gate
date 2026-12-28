@@ -1,0 +1,13 @@
+id = "seed-deser-py-pickle"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rules (no tool output): pickle on received bytes"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "security.deserialization"
+path = "svc/store.py"
+line = 5
+action = "fix"

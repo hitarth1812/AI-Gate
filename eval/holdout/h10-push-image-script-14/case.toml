@@ -1,0 +1,20 @@
+id = "h10-push-image-script-14"
+source = "adversarial"
+language = "shell"
+origin = "written blind for 1.0 from the public documentation: a push script logs in to a registry with the password on standard input"
+note = "The password goes to stdin of docker login, never to the log; naming the variable in a message prints no value (ci.secret_echo, secrets.* in RULES.md)"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "ci.secret_echo"
+path = "ci/push-image.sh"
+
+[[must_not_fire]]
+rule = "secrets.generic"
+path = "ci/push-image.sh"
+
+[[must_not_fire]]
+rule = "secrets.hardcoded"
+path = "ci/push-image.sh"

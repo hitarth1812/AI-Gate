@@ -1,0 +1,13 @@
+id = "seed-undecl-py-yaml"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rules (no tool output): PyYAML is not in requirements.txt"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.undeclared"
+path = "svc/conf.py"
+line = 3
+action = "fix"

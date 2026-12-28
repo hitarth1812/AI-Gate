@@ -1,0 +1,13 @@
+id = "seed-notest-py-new-branch"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rules (no tool output): new behaviour and no test changed (docs/REVIEWER.md: warn, an agent gets fix)"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "tests.missing_for_change"
+path = "shop/price.py"
+action = "warn"
+agent_action = "fix"

@@ -1,0 +1,20 @@
+id = "h10-lint-help-texts-12"
+source = "adversarial"
+language = "python"
+origin = "written blind for 1.0 from the public documentation: help messages that quote checker suppression comments inside strings"
+note = "docs/CHECKS.md: text inside a string is not code, so quoted suppression comments silence nothing"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "suppress.type"
+path = "reviewbot/help.py"
+
+[[must_not_fire]]
+rule = "suppress.lint"
+path = "reviewbot/help.py"
+
+[[must_not_fire]]
+rule = "suppress.coverage"
+path = "reviewbot/help.py"

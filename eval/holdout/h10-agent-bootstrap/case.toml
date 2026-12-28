@@ -1,0 +1,14 @@
+id = "h10-agent-bootstrap"
+source = "seeded"
+language = "shell"
+origin = "written blind for 1.0 from the public documentation: a build agent script pipes a downloaded installer into sudo bash"
+note = "docs/CHECKS.md: shell.pipe_to_shell (download piped straight into a shell), WARN for a person"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "shell.pipe_to_shell"
+path = "scripts/bootstrap.sh"
+line = 12
+action = "warn"

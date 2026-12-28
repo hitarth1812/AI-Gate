@@ -1,0 +1,24 @@
+id = "h10-trainer-state-4"
+source = "adversarial"
+language = "python"
+origin = "written blind for 1.0 from the public documentation: a state reader with narrow exception handling, literal_eval and a model's eval method"
+note = "A missing file has a sensible default and other errors are logged and raised; literal_eval and model.eval() execute no code (code.swallowed_exception, security.eval)"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "code.swallowed_exception"
+path = "trainer/state.py"
+
+[[must_not_fire]]
+rule = "code.bare_except"
+path = "trainer/state.py"
+
+[[must_not_fire]]
+rule = "security.eval"
+path = "trainer/state.py"
+
+[[must_not_fire]]
+rule = "security.deserialization"
+path = "trainer/state.py"

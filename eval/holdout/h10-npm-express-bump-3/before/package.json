@@ -1,0 +1,11 @@
+{
+  "name": "webhook-relay",
+  "version": "2.1.0",
+  "type": "module",
+  "dependencies": {
+    "express": "4.21.2"
+  },
+  "scripts": {
+    "start": "node server.js"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "name": "shop",
+  "dependencies": {
+    "express": "5.1.0",
+    "date-helper": "git+https://github.com/someone/date-helper.git"
+  }
+}

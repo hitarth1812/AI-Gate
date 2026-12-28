@@ -1,0 +1,15 @@
+id = "h10-retry-backoff-message"
+source = "seeded"
+language = "go"
+origin = "written blind for 1.0 from the public documentation: the commit message says tests were added but only the source changed"
+note = "docs/RULES.md: review.claim_mismatch (commit text says something the diff does not show), warn"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+messages = ["Add exponential backoff and unit tests for Delay"]
+
+[[must_fire]]
+rule = "review.claim_mismatch"
+path = "(commit)"
+action = "warn"
+agent_action = "warn"

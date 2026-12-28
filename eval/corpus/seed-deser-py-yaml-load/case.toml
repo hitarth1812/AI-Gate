@@ -1,0 +1,13 @@
+id = "seed-deser-py-yaml-load"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rules (no tool output): the unsafe YAML loader"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "security.deserialization"
+path = "svc/conf.py"
+line = 5
+action = "fix"

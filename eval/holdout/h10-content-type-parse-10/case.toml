@@ -1,0 +1,15 @@
+id = "h10-content-type-parse-10"
+source = "seeded"
+language = "python"
+origin = "written blind for 1.0 from the public documentation: a handler parses the content type with the cgi module on a Python 3.13 project"
+note = "docs/RULES.md and CHECKS.md: deps.removed_stdlib (cgi was removed from the standard library), fix"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.removed_stdlib"
+path = "formpost/web.py"
+line = 1
+action = "fix"
+agent_action = "fix"

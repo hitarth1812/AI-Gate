@@ -1,0 +1,16 @@
+id = "h10-image-netrc"
+source = "seeded"
+language = "dockerfile"
+origin = "written blind for 1.0 from the public documentation: a build argument password written into a netrc file in an image layer"
+note = "docs/RULES.md: docker.secret_in_layer (secret written into an image layer); experimental: person FIX, agent block"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "docker.secret_in_layer"
+path = "Dockerfile"
+line = 6
+tol = 1
+action = "fix"
+agent_action = "block"

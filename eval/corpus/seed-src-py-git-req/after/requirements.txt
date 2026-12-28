@@ -1,0 +1,2 @@
+requests==2.32.3
+invoice-kit @ git+https://github.com/someone/invoice-kit@main

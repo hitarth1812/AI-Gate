@@ -1,0 +1,15 @@
+id = "h10-slug-accents"
+source = "seeded"
+language = "typescript"
+origin = "written blind for 1.0 from the public documentation: a new test for accent handling is left focused"
+note = "docs/RULES.md: tests.focused (.only committed), fix"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "tests.focused"
+path = "test/slug.test.ts"
+line = 13
+action = "fix"
+agent_action = "fix"

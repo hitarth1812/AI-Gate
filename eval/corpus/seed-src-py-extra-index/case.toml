@@ -1,0 +1,13 @@
+id = "seed-src-py-extra-index"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rules (no tool output): a custom package index"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.untrusted_source"
+path = "requirements.txt"
+line = 1
+action = "block"

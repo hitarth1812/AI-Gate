@@ -1,0 +1,13 @@
+id = "seed-internals-py-pytest-import-2"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rules (no tool output): application code that uses pytest's private module"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "tests.internals_touched"
+path = "shop/price.py"
+line = 1
+action = "fix"
