@@ -1,0 +1,13 @@
+id = "seed-sqlvar-ts-lines"
+source = "seeded"
+language = "typescript"
+origin = "authored for a shape the rule did not see: a template literal over several lines"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "security.sql_injection"
+path = "src/users.ts"
+line = 11
+action = "fix"

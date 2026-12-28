@@ -1,0 +1,13 @@
+id = "seed-sqlvar-py-concat-2"
+source = "seeded"
+language = "python"
+origin = "authored for a shape the rule did not see: a query joined in a variable"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "security.sql_injection"
+path = "store/users.py"
+line = 8
+action = "fix"

@@ -1,0 +1,13 @@
+id = "seed-maker-js-session-2"
+source = "seeded"
+language = "javascript"
+origin = "authored for a shape the rule did not see: a session token from Math.random"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "security.weak_crypto"
+path = "src/session.js"
+line = 4
+action = "warn"

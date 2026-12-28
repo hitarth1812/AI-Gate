@@ -1,0 +1,5 @@
+FROM node:22.11-slim
+WORKDIR /app
+ARG NPM_TOKEN
+ENV NPM_TOKEN=$NPM_TOKEN
+RUN npm ci

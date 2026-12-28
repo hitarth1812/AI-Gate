@@ -14,7 +14,7 @@ settings, is in [RULES.md](RULES.md) (generated from the code).
 | Silenced checkers | `# nosec`, `# type: ignore`, `@ts-ignore`, `# pragma: no cover`, whole-file disables (fix). `# noqa`, `eslint-disable-line` (warn). In `[paths] sensitive` these are one step stricter. |
 | Bloat and time complexity | Long or complex functions, long files, big diffs, duplicated blocks, unused imports (warn). Loops nested 3 or more deep, nested loops over the same list, `x in list` / `.pop(0)` / sorting inside loops, network or DB calls inside loops, branching recursion without a cache (warn). |
 | Scope creep | `scope.forbidden_path` (block). `scope.out_of_scope` against a declared task scope (fix). `gate.config_changed` (warn). `gate.baseline_changed` (warn): the change adds baseline entries; they do not apply to that change. |
-| Checks switched off or opened up in CI files, Dockerfiles and scripts (**experimental**) | `ci.check_disabled`, `ci.secret_echo`, `ci.pr_target_checkout`, `docker.secret_in_layer` (fix for a person). `ci.unpinned_action`, `ci.permissions_widened`, `shell.pipe_to_shell`, `docker.latest_tag` (warn). See below. |
+| Checks switched off or opened up in CI files, Dockerfiles and scripts (**experimental**) | `ci.check_disabled`, `ci.secret_echo`, `ci.pr_target_checkout`, `docker.secret_in_layer` (fix). `ci.unpinned_action`, `ci.permissions_widened`, `shell.pipe_to_shell`, `docker.latest_tag` (warn). See below. |
 
 `aigate-lite explain` lists all 89 rules. `aigate-lite explain <rule>` shows how to change or allow one.
 
@@ -59,10 +59,22 @@ A person and an AI agent get the same answer. Limits:
   (`<!DOCTYPE`) is not read and gets `gate.not_scanned`.
 - Not covered: transitive dependencies, `use` and `import` lines, Gradle plugins by id, and Gradle code that computes a coordinate.
 
+**Queries and tokens put together in steps.** `security.sql_injection` also follows a query that is built in a variable and run by name in the
+same function (`q = "SELECT ..." + name`, then `cur.execute(q)`), in Python, JavaScript, TypeScript and Go. Constants, numbers and lists of
+`?` or `%s` marks are fine. In a test file this is a warning for a person. A query that another function builds is not followed.
+`security.weak_crypto` also reports `random`, `Math.random()` and `math/rand` in a function that is named for making a secret (`make_otp`,
+`newSessionToken`), not in one that picks or samples tokens.
+
 **CI files, Dockerfiles and scripts.** Eight rules, all experimental, read `.github/workflows/*.yml`, `.gitlab-ci.yml`, Dockerfiles and
-`*.sh`, `*.bash` and `*.ps1` files. `check` looks at added lines only; `audit` reads the whole file.
+`*.sh`, `*.bash` and `*.ps1` files. The level of each, now and once it is stable, is in
+[RULES.md](RULES.md#experimental-rules-today). `check` looks at added lines only; `audit` reads the whole file.
 - `ci.check_disabled`: `continue-on-error: true`, `if: false` or `allow_failure: true` on a step or job that runs tests or a linter,
   and `|| true` after a test command. An optional upload step and `grep ... || true` are not reported.
+- `ci.secret_echo`: a secret written with `echo`, `printf`, `cat` or `printenv`, by its `${{ secrets.X }}` expression, by a variable that `env:`
+  sets from one, or by a name such as `DEPLOY_TOKEN`; also when it is only piped through `base64`, `rev` and the like, which the log
+  mask does not cover. Piping it to another program or into a file is not reported.
+- `docker.secret_in_layer`: a literal in `ENV`, `ARG` or `RUN`, an environment, key or credentials file that is copied in, and a build argument
+  with a secret name that the last stage keeps in `ENV` or uses in `RUN` (its value stays in the image history). Use `RUN --mount=type=secret`.
 - `ci.unpinned_action`: an action used by a tag or branch and not by a full commit SHA. For a person, the owners in
   `[ci] trusted_actions` are exempt; for an AI agent nothing is.
 - What is missed on purpose: YAML is read by a small line-and-indent reader. Flow style (`{continue-on-error: true}`) and anchors are not

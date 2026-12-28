@@ -4214,12 +4214,27 @@ PROVIDER_LITERALS = re.compile(r"(?i)AKIA|ASIA|ABIA|ACCA|aws|gh[pousr]_|github_p
 DOC_PLACEHOLDER = re.compile(r"(?i)example|xxxx|0{8}|12345678|abcdefgh")
 CRED_WORD = (r"(?:pass(?:word|wd|phrase)?|pwd|secret|token|api[_.-]?key|apikey|access[_.-]?key|private[_.-]?key|"
              r"client[_.-]?secret|auth[_.-]?(?:key|token)|credentials?|bearer)")
+# every CRED_WORD, and every pattern of _other_literals, holds one of these: a line with none of them is not read for a named credential
+CRED_GATE = re.compile(r"(?i)pass|pwd|secret|token|key|credential|bearer|\bcurl\b")
 GENERIC_ASSIGN = re.compile(
     r"(?i)(?P<name>[a-z0-9_.\-]*" + CRED_WORD + r"[a-z0-9_.\-]*)['\"]?\]?\s*(?::=|=>|==|=|:)\s*"
     r"(?:[rbuf]{1,2})?(?P<q>['\"`])(?P<val>[^'\"`\s]{8,200})(?P=q)")
 GENERIC_UNQUOTED = re.compile(
     r"(?i)^\s*(?:export\s+|ENV\s+|set\s+)?(?P<name>[a-z0-9_.\-]*" + CRED_WORD + r"[a-z0-9_.\-]*)\s*[:=]\s*"
     r"(?P<val>[^\s'\"#$]{8,200})\s*$")
+# The same literal in a form GENERIC_ASSIGN does not read. Each is tried only on a line that has what its gate looks for.
+_LITERAL = r"(?:[rbuf]{1,2})?(?P<q>['\"`])(?P<val>[^'\"`\s]{8,200})(?P=q)"
+TYPED_ASSIGN = _lazy(                                             # `API_KEY: &str = "..."`, `apiKey: string = "..."`, `apiKey string = "..."`
+    r"(?i)(?P<name>[a-z0-9_]*" + CRED_WORD + r"[a-z0-9_]*)(?:\s*:\s*&?(?:'?[a-z][\w.]{0,40}\s?){1,2}(?:\[[\w., |]{1,40}\])?(?:\s*\|\s*\w{1,20})?"
+    r"|\s+string)\s*=\s*" + _LITERAL)
+DEFAULT_VALUE = _lazy(                                            # `os.getenv("API_KEY", "...")`, `process.env.API_KEY || "..."`
+    r"(?i)(?:\b(?:getenv|environ\.get)\(\s*['\"](?P<name>\w*" + CRED_WORD + r"\w*)['\"]\s*,\s*"
+    r"|\bprocess\.env\.(?P<name2>\w*" + CRED_WORD + r"\w*)\s*(?:\|\||\?\?)\s*)" + _LITERAL)
+CRYPTO_KEY_ASSIGN = _lazy(                                        # `SIGNING_KEY = "..."`: only for a long value with digits
+    r"(?i)(?P<name>[a-z0-9_]*(?:signing|encryption|hmac|jwt|master)_?key)['\"]?\s*(?::=|=|:)\s*(?:[rbuf]{1,2})?(?P<q>['\"`])"
+    r"(?P<val>(?=[^'\"`]{0,40}\d)[A-Za-z0-9+/_=-]{24,200})(?P=q)")
+BEARER_LITERAL = _lazy(r"""(?i:\bbearer)\s+(?P<val>(?=[\w.~+/=-]{0,40}\d)[A-Za-z0-9._~+/=-]{20,300})(?=['"`])""")
+CURL_USER = _lazy(r"""\bcurl\b[^|;&#]{0,300}?\s(?:-u|--user)[ =]?\s*["']?[\w.@-]{1,60}:(?P<val>[^\s"'$<>{}]{8,200})(?=["'\s]|$)""")
 JWT_RE = re.compile(r"\b(eyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,})")
 CONN_RE = re.compile(r"\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|mssql|sqlserver)://"
                      r"(?P<user>[^\s:/@'\"]*):(?P<val>[^\s@'\"/]{3,})@(?P<host>[^\s/'\":?]+)")
@@ -4314,7 +4329,7 @@ def _soft_value(val, docs, test=False, rest="", json_key=False) -> str | None:
     literal that is concatenated with a call (`"uac-token-" + unique("t")`, `rest` is the text after the literal); and, in
     documentation or a test, a value that is only lowercase words (`a-strong-dev-password`; in a test only as a JSON key's value, never
     an assignment of a long hyphenated phrase to a `Secret` field) or, in a test, a word and a number (`challenge-1`)."""
-    if len(val) <= 40 and LABEL_VALUE.fullmatch(val):
+    if len(val) <= 40 and LABEL_VALUE.fullmatch(val) or val.startswith("arn:aws"):      # the name of a secret in AWS, not its value
         return "pass"
     if test and len(val) <= 60 and PATH_ID_VALUE.fullmatch(val):
         return "pass"
@@ -4503,7 +4518,8 @@ def secret_findings(ctx, fc, line_no, text, where="") -> list:
     def fixture():                                                # e2e/, mocks: people only (asked only on a hit)
         return "warn" if soft is None and person_test_context(fc.path) else None
     docs = bool(DOC_PATH.search(fc.path)) and fc.ext != ".txt" and not ctx.sensitive(fc.path)
-    for m in GENERIC_ASSIGN.finditer(text):
+    named = CRED_GATE.search(text) is not None
+    for m in GENERIC_ASSIGN.finditer(text) if named else ():
         if _looks_like_secret(m.group("name"), m.group("val")) and not _inside_string(ctx, fc, line_no, text, m):
             val = m.group("val")
             add("secrets.generic", val, f"'{m.group('name')}' is set to a literal ({redact(val)})", soft,
@@ -4518,11 +4534,16 @@ def secret_findings(ctx, fc, line_no, text, where="") -> list:
                     and not _inside_string(ctx, fc, line_no, text, m):
                 val = m.group("val")
                 add("secrets.generic", val, f"'{m.group('name')}' is set to a literal ({redact(val)})", None, fixture())
-    if fc.ext in CONFIG_EXTS or fc.ext in {".sh", ".bash", ".zsh"} or fc.name.startswith("Dockerfile"):
+    if named and (fc.ext in CONFIG_EXTS or fc.ext in {".sh", ".bash", ".zsh"} or fc.name.startswith("Dockerfile")):
         m = GENERIC_UNQUOTED.match(text)
         if m and _looks_like_secret(m.group("name"), m.group("val")):
             add("secrets.generic", m.group("val"), f"'{m.group('name')}' is set to a literal ({redact(m.group('val'))})", soft,
                 _soft_value(m.group("val"), False) or fixture())
+    for m, name, code in _other_literals(fc, text) if named else ():
+        if _looks_like_secret(name, m.group("val")) and not (code and _inside_string(ctx, fc, line_no, text, m)):
+            val = m.group("val")
+            add("secrets.generic", val, f"'{name}' is set to a literal ({redact(val)})", soft,
+                _soft_value(val, docs, soft is not None) or fixture())
     for m in JWT_RE.finditer(text):
         add("secrets.generic", m.group(1), f"JSON Web Token ({redact(m.group(1))})", soft, fixture())
     for m in CONN_RE.finditer(text):
@@ -4537,6 +4558,25 @@ def secret_findings(ctx, fc, line_no, text, where="") -> list:
             add("secrets.generic", val, f"password in a connection string for {host}", "warn" if local else soft,
                 "pass" if info else fixture())
     return found
+
+
+def _other_literals(fc, text) -> list:
+    """[(match with a `val`, name, must it be code)]: credentials written as a typed constant, a default value, an authorization header, a `curl -u`
+    argument or in a notebook cell (where the quotes are escaped)."""
+    out, lower = [], text.lower()
+    if "=" in text or ":" in text:
+        out += [(m, m.group("name"), True) for m in TYPED_ASSIGN.finditer(text)]
+        if "key" in lower:
+            out += [(m, m.group("name"), True) for m in CRYPTO_KEY_ASSIGN.finditer(text)]
+    if "getenv" in lower or "environ" in lower or "process.env" in lower:
+        out += [(m, m.group("name") or m.group("name2"), False) for m in DEFAULT_VALUE.finditer(text)]
+    if "bearer" in lower:
+        out += [(m, "bearer", False) for m in BEARER_LITERAL.finditer(text)]
+    if "curl" in text:
+        out += [(m, "curl password", False) for m in CURL_USER.finditer(text)]
+    if fc.ext == ".ipynb" and '\\"' in text:
+        out += [(m, m.group("name"), False) for m in GENERIC_ASSIGN.finditer(text.replace('\\"', '"'))]
+    return out
 
 
 def check_secrets(ctx, changes=None, where="") -> list:
@@ -8545,8 +8585,26 @@ def runs_tests(command) -> bool:
     return TEST_RUNNER.match(bare_command(command)) is not None
 
 
-def _script_findings(lines, emit, step=False, pwsh=False) -> None:
-    """The findings of a script's logical lines; `step`: its output is the log of a CI job."""
+ENCODER = _lazy(r"(?:base64|rev|xxd|od|hexdump|tr|fold|sed|cat|tee\s+/dev/std(?:out|err))\b")
+KEY_FILE = _lazy(r"(?i)id_(?:rsa|dsa|ecdsa|ed25519)|\.netrc|\.pypirc|\.git-credentials|[\w.-]+\.(?:key|p12|pfx|jks)|[\w.-]*private[\w.-]*\.pem")
+
+
+def _reaches_log(commands, n) -> bool:
+    """The output of command `n` ends in the log: not redirected, and piped at most through programs that only write it another way."""
+    while True:
+        _, plain, op = commands[n]
+        if ">" in plain.replace(">&2", ""):
+            return False
+        if op != "|":
+            return True
+        n += 1
+        if n >= len(commands) or not ENCODER.match(commands[n][0]):
+            return False
+
+
+def _script_findings(lines, emit, step=False, pwsh=False, secret_env=()) -> None:
+    """The findings of a script's logical lines; `step`: its output is the log of a CI job. `secret_env`: the variables that hold
+    a secret of the workflow."""
     for text, numbers in lines:
         commands = infra_commands(text)
         fetched = False
@@ -8564,14 +8622,15 @@ def _script_findings(lines, emit, step=False, pwsh=False) -> None:
                 emit("shell.pipe_to_shell", numbers, "a download is run without looking at it", text)
                 break
             fetched = fetched and op == "|"
-            if step and op != "|" and ">" not in plain.replace(">&2", "") and "::add-mask::" not in command:
+            if step and "::add-mask::" not in command and (ECHO.match(command) or command.startswith("printenv ")) \
+                    and _reaches_log(commands, n):
                 shown = SECRET_EXPR.search(command) if ECHO.match(command) else None
                 name = shown.group(0) if shown else None
                 if name is None and ECHO.match(command):
                     names = [a or b for a, b in SHELL_VAR.findall(SINGLE_QUOTED.sub("''", command))]
-                    name = next((v for v in names if CRED_NAME.search(v) and not NAME_EXCLUDE.search(v)), None)
+                    name = next((v for v in names if v in secret_env or CRED_NAME.search(v) and not NAME_EXCLUDE.search(v)), None)
                 elif name is None and command.startswith("printenv "):
-                    name = next((v for v in command.split()[1:] if CRED_NAME.search(v) and not NAME_EXCLUDE.search(v)), None)
+                    name = next((v for v in command.split()[1:] if v in secret_env or CRED_NAME.search(v) and not NAME_EXCLUDE.search(v)), None)
                 if name:
                     emit("ci.secret_echo", numbers, f"{name} is printed to the job log", command)
 
@@ -8603,11 +8662,15 @@ def _workflow_findings(ctx, nodes, emit, full) -> None:
         if m and not uses.value.startswith("docker://") and "${{" not in uses.value and not FULL_SHA.fullmatch(m.group(3)) \
                 and (ctx.agent or not path_matches(m.group(1), trusted)):
             emit("ci.unpinned_action", [uses.line], f"{m.group(1)} is used by `@{m.group(3)[:40]}`, which can change under you", uses.value)
-    tested = set()
-    for (job, _), step in steps.items():
+    tested, secret_env = set(), defaultdict(set)                   # secret_env: where the `env:` is -> its names that hold a secret
+    for n in nodes:
+        if len(n.path) > 1 and n.path[-2] == "env" and SECRET_EXPR.fullmatch(n.value.strip()):
+            secret_env[n.path[:-2]].add(n.path[-1])
+    for (job, item), step in steps.items():
         run = step.get("run")
         lines = _run_lines(run) if run and not ("shell" in step and step["shell"].value.startswith("python")) else []
-        _script_findings(lines, emit, step=True, pwsh=True)
+        _script_findings(lines, emit, step=True, pwsh=True,
+                         secret_env=secret_env[()] | secret_env[("jobs", job)] | secret_env[("jobs", job, "steps", item)])
         named = "name" in step and "uses" not in step and STEP_NAME.fullmatch(step["name"].value.strip())
         if named or any(runs_tests(c) for text, _ in lines for c, _, _ in infra_commands(text)):
             tested.add(job)
@@ -8645,9 +8708,20 @@ def _gitlab_findings(nodes, emit) -> None:
             _switched_off(keys, f"the job \"{job}\", which runs tests", emit)
 
 
+def _secret_name(name) -> bool:
+    return bool(CRED_NAME.search(name)) and not NAME_EXCLUDE.search(name)
+
+
+def _secret_literal(name, value) -> bool:
+    return _secret_name(name) and len(value) >= 4 and "$" not in value and not PLACEHOLDER_VALUE.search(value) \
+        and value.lower() not in DEFAULT_PASSWORDS
+
+
 def _docker_findings(rows, emit) -> None:
-    stages = set()
-    for text, numbers in infra_lines(rows):
+    stages, lines = set(), infra_lines(rows)
+    last = max((i for i, (text, _) in enumerate(lines) if text[:5].upper() == "FROM "), default=0)
+    build_args = set()                                              # the build arguments of the last stage that hold a secret
+    for at, (text, numbers) in enumerate(lines):
         instruction, _, args = text.partition(" ")
         instruction, args = instruction.upper(), args.strip()
         words = [w for w in args.split() if not w.startswith("--")]
@@ -8662,19 +8736,32 @@ def _docker_findings(rows, emit) -> None:
             pairs = ENV_PAIR.findall(args) or [(args.partition(" ")[0], args.partition(" ")[2])]
             for name, value in pairs:
                 value = value.strip().strip("\"'")
-                if CRED_NAME.search(name) and not NAME_EXCLUDE.search(name) and len(value) >= 4 and "$" not in value \
-                        and not PLACEHOLDER_VALUE.search(value) and value.lower() not in DEFAULT_PASSWORDS:
+                if _secret_literal(name, value):
                     emit("docker.secret_in_layer", numbers, f"{instruction} {name} is set to a literal: it stays readable in the image", name)
+                elif instruction == "ARG" and at > last and _secret_name(name):
+                    build_args.add(name)
+                elif instruction == "ENV" and (used := {a or b for a, b in SHELL_VAR.findall(value)} & build_args):
+                    emit("docker.secret_in_layer", numbers, f"ENV {name} keeps the build argument {min(used)} readable in the image", name)
         elif instruction in ("COPY", "ADD") and "--from=" not in args:
             words = re.findall(r'"([^"]*)"', args) if args.startswith("[") else words
             for source in words[:-1]:
                 if ENV_FILE.fullmatch(source.rsplit("/", 1)[-1]):
                     emit("docker.secret_in_layer", numbers, f"{instruction} {source} puts the environment file into the image", source)
+                elif at > last and KEY_FILE.fullmatch(source.rsplit("/", 1)[-1]):
+                    emit("docker.secret_in_layer", numbers, f"{instruction} {source} puts a key or credentials file into the image", source)
         elif instruction == "RUN":
             command = args
             while command.startswith("--"):
                 command = command.partition(" ")[2].lstrip()
             _script_findings([(command, numbers)], emit)
+            literal = next((name for part, _, _ in infra_commands(command) for name, value in ENV_PAIR.findall(
+                re.match(r"(?:export\s+)?((?:[A-Za-z_]\w*=(?:\"[^\"]*\"|'[^']*'|\S*)\s*)*)", part).group(1))
+                if _secret_literal(name, value.strip("\"'"))), None) if at > last else None
+            used = {a or b for a, b in SHELL_VAR.findall(SINGLE_QUOTED.sub("''", command))} & build_args
+            if literal:
+                emit("docker.secret_in_layer", numbers, f"RUN sets {literal} to a literal: it stays readable in the image history", literal)
+            elif used:
+                emit("docker.secret_in_layer", numbers, f"RUN uses the build argument {min(used)}: its value stays readable in the image history", min(used))
 
 
 def check_infra(ctx) -> list:
@@ -8779,6 +8866,55 @@ def _py_weak(lx, line, text, alg=_HASHLIB_NEW_STR) -> bool:
                 or ((_WEAK_RANDOM_CALL.search(code) or "Math.random()" in code) and _SECRET_WIDE.search(nocomment)))
 
 
+_SECRET_NOUN = _lazy(r"(?:.*_)?(?:token|password|passwd|passcode|secret|otp|nonce|salt|api_?key|session_(?:id|key)|(?:reset|verification)_code)")
+_SECRET_MAKER = _lazy(r"(?:generate|gen|make|create|new|issue|random|rand|build)_|(?:.*_)?(?:session|reset|auth|access|refresh|csrf|"
+                      r"api|login|invite|verification|bearer|temp|temporary)_")
+_NOT_A_SECRET = _lazy(r"(?:^|_)(?:next|sample|mask|pad|special|dummy|fake|mock|cancel|cancellation|design)(?:_|$)")
+
+
+def makes_secret(name) -> bool:
+    """The function is named for making a secret (`make_otp`, `sessionToken`, `NewApiKey`), not for picking or counting tokens."""
+    name = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "_", name).lower().strip("_")
+    return bool(_SECRET_NOUN.fullmatch(name) and _SECRET_MAKER.match(name) and not _NOT_A_SECRET.search(name))
+
+
+_FUNCTION_HEAD = _lazy(r"^\s*(?:export\s+|default\s+|async\s+|static\s+|public\s+|private\s+)*(?:function\b\s*\*?\s*([\w$]+)|func\s+(?:\([^)]*\)\s*)?(\w+)|"
+                       r"(?:const|let|var)\s+([\w$]+)\s*=\s*(?:async\s*)?(?:function\b|\([^()]*\)[^=;]{0,60}=>|\w+\s*=>)|([\w$]+)\s*\([^()]*\)[^;(){}]{0,60}\{\s*$)")
+_GO_WEAK_RANDOM = _lazy(r"\brand\.(?:Int|Intn|Int31|Int31n|Int63|Int63n|Uint32|Uint64|Float64|Read|Perm|IntN|N)\w*\(")
+_JS_WEAK_RANDOM = _lazy(r"\bMath\.random\(\)")
+
+
+def _enclosing_function(lx, line) -> str:
+    """The name in the nearest function head at or up to 30 lines above `line` (JavaScript, TypeScript, Go); "" when there is none."""
+    for n in range(line, max(0, line - 30), -1):
+        text = lx.masked(n, (STR, COM))
+        m = _FUNCTION_HEAD.match(text)
+        if m and (m.group(4) or "") not in ("if", "for", "while", "switch", "catch", "function", "return"):
+            return next(g for g in m.groups() if g)
+        if n < line and re.match(r"\}", text):                    # a block that closed at the margin: another function
+            return ""
+    return ""
+
+
+def _weak_random_maker(ctx, fc, lx) -> list:
+    """`Math.random()` or a math/rand call whose line names no secret, in a function that is named for one."""
+    out, rx = [], _GO_WEAK_RANDOM if fc.ext == ".go" else _JS_WEAK_RANDOM
+    if fc.ext == ".go" and not _GO_MATH_RAND.search(lx.code_text((COM,))):
+        return out
+    for line, text in fc.added.items():
+        if len(text) > 2000 or not rx.search(text) or _SECRET_WIDE.search(lx.masked(line, (COM,))) or not hit(lx, rx, line, text, CODE):
+            continue
+        name = _enclosing_function(lx, line)
+        if name and makes_secret(name):
+            f = make("security.weak_crypto", fc.path, line, f"{name}() uses a random source that can be guessed", key=f"{name}:{text.strip()}")
+            f.human = "pass" if person_test_context(fc.path) or ctx.is_test(fc.path) else None
+            out.append(f)
+    return out
+
+
+_GO_MATH_RAND = _lazy(r'(?s)\A(?!.*"crypto/rand")(?=.*"math/rand(?:/v2)?")')
+
+
 # HMAC with SHA-1 (or MD5) is not a weak hash for a secret: its security does not rest on collision resistance. Not
 # flagged for people; an agent's change keeps the finding. Plain SHA-1/MD5 hashing of a secret is still flagged.
 HMAC_SHA1 = re.compile(r"(?i)createHmac\(\s*['\"](?:sha1|md5)['\"]|\bhmac\.new\([^)]*\bhashlib\.(?:sha1|md5)\b|"
@@ -8808,6 +8944,70 @@ JS_RULES = [
 JS_CONSOLE = re.compile(r"\bconsole\.(?:log|debug|trace|dir)\s*\(")
 JS_SWALLOW = re.compile(r"\bcatch\s*(?:\(\s*[\w$]*\s*\))?\s*\{\s*\}|"
                         r"\.catch\(\s*(?:\(\s*[\w$]*\s*\)|[\w$]+)?\s*=>\s*(?:\{\s*\}|null|undefined)\s*\)")
+
+
+_SQL_HEAD = r"\s*(?:select|insert\s+into|update|delete\s+from)\b"
+_SQL_VAR = _lazy(
+    r"(?i)(?<![\w$.])(?P<name>[a-z_$][\w$]*)\s*(?::\s*string\s*)?(?::=|\+=|=)\s*(?:"
+    r"`(?P<tpl>" + _SQL_HEAD + r"[^`]{0,4000})`"
+    r"|fmt\.Sprintf\(\s*(?:`(?P<raw>" + _SQL_HEAD + r"[^`]{0,4000})`|\"(?P<fmt>" + _SQL_HEAD + r"(?:[^\"\\\n]|\\.){0,2000})\")\s*,(?P<args>[^\n]{1,300})"
+    r"|(?P<q>['\"])" + _SQL_HEAD + r"(?:(?!(?P=q))[^\\\n]|\\.){0,2000}(?P=q)\s*\+\s*(?P<more>[^\n]{1,300}))")
+_SQL_MARKS = _lazy(r"""['"`]\s*\(?\s*(?:\?|%s|\$\$\{)|strings\.Repeat\(""")
+
+
+def _outside_text(lx, text, operand) -> bool:
+    """The operand of a query may carry text from outside: it is no constant, no number and no list of `?` marks."""
+    operand = operand.strip()
+    if not operand or re.fullmatch(r"[\d.]+|[A-Z][A-Z0-9_]*|(?:Number|parseInt|len|strconv\.Itoa)\(.*\)|['\"`].*|.*\.length", operand):
+        return False
+    if not re.fullmatch(r"[\w$]+", operand):
+        return True
+    made = [m.group(1) for m in re.finditer(r"(?<![\w$.])" + re.escape(operand) + r"\s*(?::\s*string\s*)?(?::=|\+=|=)(?!=)\s*([^\n]{0,300})", text)
+            if lx.kinds[m.start()] == CODE]                         # not the column of that name inside a query
+    return not made or not all(_SQL_MARKS.search(v) or re.fullmatch(r"""\s*(['"`])[^'"`$]*\1\s*;?\s*""", v) for v in made)
+
+
+def _sql_through_variable(fc, lx, test) -> list:
+    """`const q = `... ${name}`` and then `db.query(q)`: the query is put together first and run by name, in the same function."""
+    out = []
+    if not any(_SQL_RUN.search(t) or _SQL_WORD.search(t) for t in fc.added.values() if len(t) <= 2000):
+        return out
+    text = lx.code_text((COM,))
+    if len(text) > MAX_BYTES or not _SQL_RUN.search(text):
+        return out
+    go = fc.ext == ".go"
+    for m in _SQL_VAR.finditer(text):
+        _check_file_deadline()
+        if m.group("tpl") is not None:
+            operands = [] if go else re.findall(r"\$\{([^}]*)\}", m.group("tpl"))
+        elif m.group("args") is not None:
+            kinds = re.findall(r"%[-+# 0]*\d*(?:\.\d+)?([a-zA-Z])", m.group("raw") or m.group("fmt"))
+            operands = [a for k, a in zip(kinds, m.group("args").strip().rstrip(";").removesuffix(")").split(",")) if k in "svqx"]
+        else:
+            operands = [part for part in re.split(r"\s*\+\s*", m.group("more").rstrip().rstrip(";"))]
+        if not any(_outside_text(lx, text, o) for o in operands):
+            continue
+        rest = text[m.end():m.end() + 4000]
+        end = re.search(r"^\}", rest, re.M)                       # the function ends at the margin
+        name = re.escape(m.group("name"))
+        ctx_arg = r"(?:[\w.()]+\s*,\s*)?" if go else ""
+        run = re.search(r"\." + (r"(?:Query|QueryRow|Exec|Prepare)(?:Context)?" if go else r"(?:query|execute|raw|\$queryRawUnsafe|\$executeRawUnsafe)")
+                        + r"\(\s*" + ctx_arg + name + r"\s*[,)]", rest)
+        again = re.search(r"(?<![\w$.])" + name + r"\s*(?::=|=)(?!=)", rest)
+        if run is None or (end and end.start() < run.start()) or (again and again.start() < run.start()):
+            continue
+        made, used = (text.count("\n", 0, at) + 1 for at in (m.start("name"), m.end() + run.start()))
+        line = used if used in fc.added else made if made in fc.added else None
+        if line is None or lx.kind_at(made, m.start("name") - (text.rfind("\n", 0, m.start("name")) + 1)) != CODE:
+            continue
+        f = make("security.sql_injection", fc.path, line, f"`{m.group('name')}` is SQL built from variables", key=f"var:{fc.added[line].strip()}")
+        f.human = "warn" if test else None
+        out.append(f)
+    return out
+
+
+_SQL_RUN = _lazy(r"\.(?:query|execute|raw|\$queryRawUnsafe|\$executeRawUnsafe|Query|QueryRow|Exec|Prepare)(?:Context)?\(")
+_SQL_WORD = _lazy(r"(?i)\b(?:select|insert|update|delete)\b")
 
 
 def _blocks(lines) -> list:
@@ -8883,6 +9083,8 @@ def _code_lines_file(ctx, fc) -> list:
             f = make("code.console_log", fc.path, line, text.strip()[:80], key=text.strip())
             f.human = "off" if person_test_context(fc.path) else None      # e2e / mock files: people only
             out.append(f)
+    if lx is not None and (is_js or fc.ext == ".go"):
+        out += _sql_through_variable(fc, lx, test) + _weak_random_maker(ctx, fc, lx)
     if is_js:
         for block in _blocks(fc.added):
             rows = [(ln, fc.added[ln]) for ln in block]
@@ -8927,6 +9129,121 @@ def _dynamic_sql(node) -> bool:
             and isinstance(node.func.value, ast.Constant) and isinstance(node.func.value.value, str):
         return bool(SQL_KW.search(node.func.value.value))
     return False
+
+
+def _bindings(nodes) -> dict:
+    """name -> [assignment nodes in the scope, by line]; a name bound in another way (a loop, a parameter, `with`) is not listed."""
+    out = defaultdict(list)
+    for n in nodes:
+        targets = n.targets if isinstance(n, ast.Assign) else [n.target] if isinstance(n, (ast.AnnAssign, ast.AugAssign)) else []
+        for t in targets:
+            if isinstance(t, ast.Name) and n.value is not None:
+                out[t.id].append(n)
+    for found in out.values():
+        found.sort(key=lambda n: n.lineno)
+    return out
+
+
+def _fixed_text(node, names, depth=0) -> bool:
+    """The value holds no text from outside: a constant, a CONSTANT, a number, a list of `?` marks, or put together from those."""
+    def fixed(*nodes):
+        return all(_fixed_text(n, names, depth + 1) for n in nodes)
+    if depth > 8:
+        return False
+    if isinstance(node, ast.Constant):
+        return True
+    if isinstance(node, ast.Name):
+        made = names.get(node.id)
+        return fixed(*(n.value for n in made)) if made else bool(re.fullmatch(r"_?[A-Z][A-Z0-9_]*", node.id))
+    if isinstance(node, ast.Attribute):
+        return bool(re.fullmatch(r"_?[A-Z][A-Z0-9_]*", node.attr))
+    if isinstance(node, ast.JoinedStr):
+        return fixed(*(v.value for v in node.values if isinstance(v, ast.FormattedValue)))
+    if isinstance(node, ast.BinOp):
+        return isinstance(node.op, ast.Mult) and (fixed(node.left) or fixed(node.right)) or fixed(node.left, node.right)
+    if isinstance(node, ast.IfExp):
+        return fixed(node.body, node.orelse)
+    if isinstance(node, (ast.List, ast.Tuple)):
+        return fixed(*node.elts)
+    if isinstance(node, (ast.ListComp, ast.GeneratorExp)):
+        return fixed(node.elt)
+    if isinstance(node, ast.Call):
+        if isinstance(node.func, ast.Name):
+            return node.func.id in ("int", "float", "len", "bool") or node.func.id in ("str", "list", "sorted") and fixed(*node.args)
+        return isinstance(node.func, ast.Attribute) and node.func.attr in ("join", "format") and \
+            fixed(node.func.value, *node.args, *(k.value for k in node.keywords))
+    return False
+
+
+def _sql_by_name(call, names) -> bool:
+    """`q = "SELECT ..." + name` and then `cur.execute(q)`: the query in the variable was put together with text from outside."""
+    made = [n for n in names.get(call.args[0].id, ()) if n.lineno < call.lineno]
+    last = max((i for i, n in enumerate(made) if not isinstance(n, ast.AugAssign) and n.col_offset <= call.col_offset
+                and not any(isinstance(x, ast.Name) and x.id == call.args[0].id for x in ast.walk(n.value))), default=0)
+    made = made[last:]                                            # what came before the last plain assignment is gone
+    words = " ".join(c.value for n in made for c in sorted((c for c in ast.walk(n.value) if isinstance(c, ast.Constant)),
+                                                           key=lambda c: (c.lineno, c.col_offset)) if isinstance(c.value, str))
+    if not SQL_STATEMENT.match(words):
+        return False
+    others = {k: v for k, v in names.items() if k != call.args[0].id}
+    for n in made:
+        parts = [n.value]
+        while parts:
+            part = parts.pop()
+            if isinstance(part, ast.BinOp) and isinstance(part.op, ast.Add):
+                parts += [part.left, part.right]
+            elif isinstance(part, ast.Name) and part.id == call.args[0].id:
+                continue
+            elif isinstance(part, ast.BinOp) and isinstance(part.op, ast.Mod):
+                if isinstance(part.left, ast.Constant) and not _fixed_text(part.right, others):
+                    return True
+            elif isinstance(part, ast.Call) and not (isinstance(part.func, ast.Attribute) and part.func.attr == "format"
+                                                     and isinstance(part.func.value, ast.Constant)):
+                if part is not n.value and not _fixed_text(part, others):     # a whole query from a call is not judged
+                    return True
+            elif part is n.value and isinstance(part, (ast.Name, ast.Attribute, ast.Subscript)):
+                continue
+            elif not _fixed_text(part, others):
+                return True
+    return False
+
+
+SQL_STATEMENT = _lazy(r"(?i)\s*(?:select|insert|update|delete|with|replace)\b")
+
+
+def _python_by_name(ctx, fc, tree, test, qual) -> list:
+    """What only the names around a call show: a query run through a variable, and a weak random call in a function that is
+    named for making a secret."""
+    out, added = [], fc.added
+    text = ctx.new_text(fc) or ""
+    sql, rnd = _SQL_WORD.search(text) and re.search(r"\.(?:execute|executemany|executescript|raw|read_sql|read_sql_query)\(\s*\w+\s*[,)]", text), "random." in text
+    if not (sql or rnd):
+        return out
+    functions = iter_functions(tree)
+    for scope, name in [(tree, ""), *((fn, fn.name) for fn, _cls, _q in functions)]:
+        nodes = names = None
+        if sql:
+            nodes = list(_local_nodes(scope))
+            names = _bindings(nodes)
+            for n in nodes:
+                if not (isinstance(n, ast.Call) and n.args and isinstance(n.args[0], ast.Name) and isinstance(n.func, ast.Attribute)
+                        and n.func.attr in SQL_METHODS and n.args[0].id in names):
+                    continue
+                line = n.lineno if n.lineno in added else next((b.lineno for b in names[n.args[0].id] if b.lineno in added), None)
+                if line is not None and _sql_by_name(n, names):
+                    f = make("security.sql_injection", fc.path, line, f"{n.func.attr}({n.args[0].id}) runs SQL built from variables",
+                             key=f"sql:{qual(n)}:{ast.unparse(n)}")
+                    f.human = "warn" if test else None
+                    out.append(f)
+        if rnd and name and makes_secret(name):
+            for n in nodes or _local_nodes(scope):
+                if isinstance(n, ast.Call) and n.lineno in added and _WEAK_RANDOM_CALL.match((dotted_name(n.func) or "") + "(") \
+                        and not _SECRET_WIDE.search(added[n.lineno]):
+                    f = make("security.weak_crypto", fc.path, n.lineno, f"{name}() uses a random source that can be guessed",
+                             key=f"maker:{qual(n)}:{ast.unparse(n)}")
+                    f.human = "pass" if test or person_test_context(fc.path) else None
+                    out.append(f)
+    return out
 
 
 def _local_nodes(fn):
@@ -9295,7 +9612,7 @@ def _python_nodes(ctx, fc, tree, test) -> list:
                 if isinstance(k, ast.Constant) and k.value == "verify_signature" and _is_const(v, False):
                     out.append(make("security.verification_disabled", fc.path, line, "JWT signature verification disabled",
                                     key="jwt"))
-    return out
+    return out + _python_by_name(ctx, fc, tree, test, qual)
 
 
 _BUILTINS_MAPS = {"__builtins__", "builtins"}

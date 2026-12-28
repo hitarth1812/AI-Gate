@@ -1,0 +1,11 @@
+id = "seed-layerarg-mount-ok"
+source = "seeded"
+language = "dockerfile"
+origin = "authored for a shape the rule did not see: a secret mounted for one command"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "docker.secret_in_layer"
+path = "Dockerfile"
