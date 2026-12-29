@@ -1,0 +1,11 @@
+id = "seed-deprecated-npm-live-ok-2"
+source = "seeded"
+language = "json"
+origin = "authored from the documented rule: a maintained package"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "deps.deprecated"
+path = "package.json"

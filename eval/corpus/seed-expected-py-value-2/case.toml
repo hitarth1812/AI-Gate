@@ -1,0 +1,14 @@
+id = "seed-expected-py-value-2"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: the expected value changed together with the code"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "tests.expected_changed"
+path = "tests/test_price.py"
+line = 5
+tol = 2
+action = "warn"

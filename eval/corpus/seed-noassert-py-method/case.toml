@@ -1,0 +1,14 @@
+id = "seed-noassert-py-method"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a unittest method without a check"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "tests.no_assertions"
+path = "tests/test_price.py"
+line = 10
+tol = 1
+action = "warn"

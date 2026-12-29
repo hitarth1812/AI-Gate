@@ -1,0 +1,13 @@
+id = "seed-command-exit-1-2"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: an approved command that fails"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+setup = [["trust"]]
+
+[[must_fire]]
+rule = "commands.failed"
+path = "(command)"
+action = "fix"

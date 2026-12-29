@@ -1,0 +1,15 @@
+id = "seed-quad-py-in-list-2"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a list searched for each item"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "perf.quadratic_pattern"
+path = "mathx/uniq.py"
+line = 8
+tol = 1
+action = "warn"
+who = "agent"

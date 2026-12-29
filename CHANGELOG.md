@@ -29,6 +29,10 @@
 
 ### Fixed
 
+- `security.insecure_default` now sees the header `Access-Control-Allow-Origin` with the value `*` in JavaScript and TypeScript
+  (`res.setHeader(...)`, a `headers` object). It was read as text inside a string and never reported.
+- docs/CHECKS.md says that `tests.no_assertions` and `tests.expected_changed` read Python tests only, and that `code.duplicate_block`
+  compares the files of one change with each other.
 - Documentation that names a private-key header in a code span in the middle of a sentence (`` `-----BEGIN ...-----` ``) is no longer a BLOCK. A header on its own, or with
   anything like a key near it, still is.
 - Code that only names the BEGIN and END markers of a private key, for example to strip them from a key it reads, no longer blocks a

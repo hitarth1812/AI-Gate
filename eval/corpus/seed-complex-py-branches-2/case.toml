@@ -1,0 +1,14 @@
+id = "seed-complex-py-branches-2"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: 16 branches, the limit is 10"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "size.complexity"
+path = "svc/grade.py"
+line = 5
+action = "warn"
+who = "agent"

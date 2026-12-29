@@ -1,0 +1,11 @@
+id = "seed-gate-requires-open-ok-2"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: no upper limit"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "gate.version_too_new"
+path = ".aigate/lite.toml"

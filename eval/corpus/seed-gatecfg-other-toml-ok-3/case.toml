@@ -1,0 +1,11 @@
+id = "seed-gatecfg-other-toml-ok-3"
+source = "seeded"
+language = "toml"
+origin = "authored from the documented rule: a settings file of the application"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "gate.config_changed"
+path = "config/app.toml"

@@ -1,0 +1,13 @@
+id = "seed-unverified-go-mod"
+source = "seeded"
+language = "go"
+origin = "authored from the documented rule: the module proxy gave no answer for this name"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.unverified"
+path = "go.mod"
+line = 5
+action = "warn"

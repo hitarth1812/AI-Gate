@@ -1,0 +1,6 @@
+{
+  "name": "web",
+  "dependencies": {
+    "react": "19.0.0"
+  }
+}

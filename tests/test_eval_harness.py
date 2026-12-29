@@ -49,7 +49,7 @@ def test_every_case_is_well_formed():
         if c.family == "clean":
             assert re.fullmatch(r"[0-9a-f]{40}", m["sha"]) and m["repo"].startswith("https://github.com/")
             continue
-        assert c.mode in ("staged", "range", "merge", "detached", "empty", "push", "ci", "agent-hook")
+        assert c.mode in ("staged", "hook", "range", "merge", "detached", "empty", "push", "ci", "agent-hook")
         for spec_ in c.must_fire + c.must_not_fire:
             assert spec_["rule"] and spec_["path"], c.id
         for spec_ in c.must_fire:
@@ -67,7 +67,7 @@ def test_labelled_paths_exist_in_the_case(tmp_path):
         folders = ("before", "after", *(f"commits/{m['dir']}" for m in c.meta.get("commits", [])))
         files = {ev.real_name(p.relative_to(c.path / d)).as_posix() for d in folders for p in (c.path / d).rglob("*") if p.is_file()}
         generated = {g["path"] for g in c.meta.get("generate", [])} | {r["to"] for r in c.meta.get("rename", [])} \
-            | {s["path"] for s in c.meta.get("symlink", [])}
+            | {s["path"] for s in c.meta.get("symlink", [])} | {u["path"] for u in c.meta.get("untracked", [])}
         for spec_ in c.must_fire + c.must_not_fire:
             p = spec_["path"]
             assert p.startswith("(") or p in files or p in generated or any(f.startswith(p) for f in generated), (c.id, p)
@@ -900,3 +900,32 @@ def test_a_file_stored_under_a_neutral_name_gets_its_real_name_back(tmp_path):
     ev.copy_tree(src, dst)
     names = sorted(p.relative_to(dst).as_posix() for p in dst.rglob("*") if p.is_file())
     assert names == ["client.p12", "deploy/.env.production", "notes.stored.a.txt", "stored.txt"]
+
+
+def write_setup_case(tmp_path, name, mode, extra):
+    folder = tmp_path / "cases" / name
+    for side, text in (("before", "X = 1\n"), ("after", "X = 2\n")):
+        (folder / side).mkdir(parents=True)
+        (folder / side / "app.py").write_text(text, encoding="utf-8", newline="\n")
+    (folder / "case.toml").write_text(f'id = "{name}"\nsource = "seeded"\nlanguage = "python"\norigin = "test"\nmode = "{mode}"\n'
+                                      f'label_status = "frozen"\n{extra}\n', encoding="utf-8", newline="\n")
+    return ev.Case(folder, holdout=False)
+
+
+def test_setup_runs_as_a_person_and_its_state_reaches_the_check(tmp_path):
+    scoped = write_setup_case(tmp_path, "scoped", "staged", 'setup = [["scope", "set", "docs/**"]]')
+    left = write_setup_case(tmp_path, "left", "staged", '[[untracked]]\npath = ".env"\ntext = "MODE=dev\\n"')
+    gone = write_setup_case(tmp_path, "gone", "hook", 'setup = [["install", "--vendor"]]\nremove = [".git/hooks/pre-commit"]')
+    plain = write_setup_case(tmp_path, "plain", "staged", "")
+    want = {"scoped": "scope.out_of_scope", "left": "secrets.env_not_ignored", "gone": "gate.hook_missing"}
+    for case in (scoped, left, gone, plain):
+        for who in ("person", "agent"):                       # `scope set` and `install` refuse an agent: the setup must not run as one
+            res = ev.run_case(case, ROOT / "aigate_lite.py", who, tmp_path / "cache", tmp_path)
+            rules = {f["rule"] for f in res["findings"]} & set(want.values())
+            assert res["crash"] is None and rules == ({want[case.id]} if case.id in want else set()), (case.id, who, rules)
+
+
+def test_a_setup_command_that_fails_is_a_case_setup_error(tmp_path):
+    case = write_setup_case(tmp_path, "bad-setup", "staged", 'setup = [["scope", "set"]]')
+    res = ev.run_case(case, ROOT / "aigate_lite.py", "person", tmp_path / "cache", tmp_path)
+    assert res["crash"] and "case setup failed" in res["crash"]

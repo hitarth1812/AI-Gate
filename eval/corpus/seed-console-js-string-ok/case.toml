@@ -1,0 +1,11 @@
+id = "seed-console-js-string-ok"
+source = "seeded"
+language = "javascript"
+origin = "authored from the documented rule: the call named inside a string"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "code.console_log"
+path = "src/items.js"

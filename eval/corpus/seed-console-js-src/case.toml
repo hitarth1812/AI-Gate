@@ -1,0 +1,13 @@
+id = "seed-console-js-src"
+source = "seeded"
+language = "javascript"
+origin = "authored from the documented rule: console.log left in browser code"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "code.console_log"
+path = "src/items.js"
+line = 2
+action = "warn"

@@ -1,0 +1,13 @@
+id = "seed-scope-py-other-folder"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a file outside the declared task scope"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+setup = [["scope", "set", "src/**", "tests/**"]]
+
+[[must_fire]]
+rule = "scope.out_of_scope"
+path = "billing/rates.py"
+action = "fix"

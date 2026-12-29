@@ -1,0 +1,11 @@
+id = "seed-complex-py-table-ok"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a table in place of branches"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "size.complexity"
+path = "svc/grade.py"

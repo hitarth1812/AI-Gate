@@ -1,0 +1,19 @@
+id = "seed-gatecfg-hooks-file-3"
+source = "seeded"
+language = "yaml"
+origin = "authored from the documented rule: the hooks removed from the pre-commit file"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "gate.config_changed"
+path = ".pre-commit-config.yaml"
+action = "warn"
+who = "person"
+
+[[must_fire]]
+rule = "scope.forbidden_path"
+path = ".pre-commit-config.yaml"
+action = "block"
+who = "agent"

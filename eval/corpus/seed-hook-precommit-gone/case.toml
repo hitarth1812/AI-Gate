@@ -1,0 +1,15 @@
+id = "seed-hook-precommit-gone"
+source = "seeded"
+language = "shell"
+origin = "authored from the documented rule: the installed pre-commit hook deleted"
+who = "both"
+mode = "hook"
+label_status = "frozen"
+setup = [["install", "--vendor"]]
+remove = [".git/hooks/pre-commit"]
+
+[[must_fire]]
+rule = "gate.hook_missing"
+path = "(hook pre-commit)"
+action = "fix"
+agent_action = "block"

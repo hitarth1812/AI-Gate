@@ -323,3 +323,19 @@ they did before.
 Holdout, 151 cases: 41 failing keys `{'UNDER': 7, 'FN': 26, 'FP': 7, 'OVER': 1}` before, 37 `{'UNDER': 9, 'FN': 20, 'FP': 7, 'OVER': 1}` after,
 agent-softer 0. docs/RULES.md used to show the later level of the experimental rules (block) as if it were today's (fix); it now shows both.
 Not fixed: `secrets.hardcoded missed 10` is as old as the encoded-key cases of 0.7.0.
+
+## Evidence round 2 for 1.0 (2026-12-28)
+
+94 new training cases, 63 with a finding and 31 look-alikes, for the 32 rules that still had no labelled true positive; labels written from the
+documentation before a run. 88 of 89 rules now have one. The last, `gate.error`, says that the tool itself failed: the harness counts it as a
+failure of the case, so it can have no such label.
+
+The first run had 78 cases and 67 passed. Of the 11 others, one was a bug in the tool: the CORS header written as two strings was never reported in
+JavaScript and TypeScript (`tests/test_wildcard_cors.py`, fixed). Four showed limits that docs/CHECKS.md did not state and now does:
+`tests.no_assertions` and `tests.expected_changed` read Python only, and `code.duplicate_block` compares only the files of one change. Those four cases were
+rewritten inside the documented limits; the JavaScript versions are not covered by the tool. The other six were mistakes in the labels: the path name a
+finding without a file is given (3), `gate.config_changed` is for a person only (2), and `raise NotImplementedError` in a plain function is
+`code.placeholder`, a FIX (1).
+
+The harness got `setup`, `remove`, `[[untracked]]` and `mode = "hook"` for the rules that depend on what a person did in the clone (task scope, approved
+commands, installed hooks, a local `.env`).

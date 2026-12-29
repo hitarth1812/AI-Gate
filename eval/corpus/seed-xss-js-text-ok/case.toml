@@ -1,0 +1,11 @@
+id = "seed-xss-js-text-ok"
+source = "seeded"
+language = "javascript"
+origin = "authored from the documented rule: text set as text"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "security.xss"
+path = "src/note.js"

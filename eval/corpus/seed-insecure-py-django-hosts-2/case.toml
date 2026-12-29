@@ -1,0 +1,13 @@
+id = "seed-insecure-py-django-hosts-2"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: every host allowed"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "security.insecure_default"
+path = "site1/settings.py"
+line = 2
+action = "warn"

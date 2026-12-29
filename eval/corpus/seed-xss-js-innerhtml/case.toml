@@ -1,0 +1,13 @@
+id = "seed-xss-js-innerhtml"
+source = "seeded"
+language = "javascript"
+origin = "authored from the documented rule: user text written as HTML"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "security.xss"
+path = "src/note.js"
+line = 2
+action = "warn"

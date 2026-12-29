@@ -8941,6 +8941,9 @@ JS_RULES = [
     ("security.xss", re.compile(r"dangerouslySetInnerHTML|\.innerHTML\s*=(?!=)|\bdocument\.write\s*\(|\bv-html\s*="),
      "raw HTML injected into the page"),
 ]
+# The same header as two strings, `'Access-Control-Allow-Origin', '*'`: the match starts inside a string, so the comma or colon between
+# the two (group 1) is what has to be code.
+CORS_HEADER = re.compile(r"['\"]Access-Control-Allow-Origin['\"]\s*([,:])\s*['\"]\*['\"]")
 JS_CONSOLE = re.compile(r"\bconsole\.(?:log|debug|trace|dir)\s*\(")
 JS_SWALLOW = re.compile(r"\bcatch\s*(?:\(\s*[\w$]*\s*\))?\s*\{\s*\}|"
                         r"\.catch\(\s*(?:\(\s*[\w$]*\s*\)|[\w$]+)?\s*=>\s*(?:\{\s*\}|null|undefined)\s*\)")
@@ -9028,6 +9031,14 @@ def check_code_lines(ctx) -> list:
     return out + check_lang(ctx)
 
 
+def _cors_header(lx, line, text) -> bool:
+    """Does this line give the header that allows every origin (see CORS_HEADER)? Without a usable view any match counts, as in hit()."""
+    m = CORS_HEADER.search(text) if "Allow-Origin" in text else None
+    if m is None or lx is None or lx.line(line).rstrip("\r") != text.rstrip("\r"):
+        return m is not None
+    return any(lx.kind_at(line, m.start(1)) == CODE for m in CORS_HEADER.finditer(text))
+
+
 def _code_lines_file(ctx, fc) -> list:
     out = []
     is_js, is_py = fc.ext in JS_EXTS, fc.ext in PY_EXTS
@@ -9076,7 +9087,7 @@ def _code_lines_file(ctx, fc) -> list:
             out.append(f)
         if not is_py:
             for rule, rx, what in NON_PY_RULES + (JS_RULES if is_js else []):
-                if hit(lxl, rx, line, text, CODE):
+                if hit(lxl, rx, line, text, CODE) or (rule == "security.insecure_default" and _cors_header(lxl, line, text)):
                     out.append(make(rule, fc.path, line, what, key=text.strip()))
         if is_js and not test and hit(lxl, JS_CONSOLE, line, text, CODE) \
                 and not re.search(r"(?:^|/)(?:scripts|bin|cli)/|\.config\.", fc.path):

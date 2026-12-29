@@ -1,0 +1,13 @@
+id = "seed-deprecated-npm-leftpad"
+source = "seeded"
+language = "json"
+origin = "authored from the documented rule: a package its maintainer deprecated"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.deprecated"
+path = "package.json"
+line = 5
+action = "warn"

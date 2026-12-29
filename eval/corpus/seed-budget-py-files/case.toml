@@ -1,0 +1,13 @@
+id = "seed-budget-py-files"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: 30 changed files, the limit is 25"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "size.diff_budget"
+path = "(commit)"
+action = "warn"
+who = "agent"

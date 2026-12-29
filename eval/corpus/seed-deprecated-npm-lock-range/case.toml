@@ -1,0 +1,13 @@
+id = "seed-deprecated-npm-lock-range"
+source = "seeded"
+language = "json"
+origin = "authored from the documented rule: the same package by a range"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.deprecated"
+path = "package.json"
+line = 5
+action = "warn"

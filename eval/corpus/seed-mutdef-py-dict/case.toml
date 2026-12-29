@@ -1,0 +1,13 @@
+id = "seed-mutdef-py-dict"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a dict as default argument"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "code.mutable_default"
+path = "svc/opts.py"
+line = 5
+action = "warn"

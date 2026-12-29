@@ -1,0 +1,7 @@
+version = 1
+
+[[commands]]
+name = "own-check"
+run = "git grep -q NOT_IN_ANY_FILE_7 -- app.py"
+stage = "commit"
+action = "fix"

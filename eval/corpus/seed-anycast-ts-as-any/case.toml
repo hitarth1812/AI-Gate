@@ -1,0 +1,13 @@
+id = "seed-anycast-ts-as-any"
+source = "seeded"
+language = "typescript"
+origin = "authored from the documented rule: a value cast to any"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "suppress.type_cast"
+path = "src/item.ts"
+line = 8
+action = "warn"

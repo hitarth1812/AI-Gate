@@ -1,0 +1,13 @@
+id = "seed-localdep-py-path"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a requirement from a folder"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.local_source"
+path = "requirements.txt"
+line = 2
+action = "warn"

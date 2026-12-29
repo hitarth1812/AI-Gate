@@ -1,0 +1,11 @@
+id = "seed-quad-py-set-ok"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a set for the lookup"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "perf.quadratic_pattern"
+path = "mathx/uniq.py"

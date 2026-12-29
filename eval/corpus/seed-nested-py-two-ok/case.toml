@@ -1,0 +1,11 @@
+id = "seed-nested-py-two-ok"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: the cells of a table"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "perf.nested_loops"
+path = "mathx/cells.py"

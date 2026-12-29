@@ -1,0 +1,13 @@
+id = "seed-insecure-js-cors-star"
+source = "seeded"
+language = "javascript"
+origin = "authored from the documented rule: every origin allowed"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "security.insecure_default"
+path = "src/server.js"
+line = 3
+action = "warn"

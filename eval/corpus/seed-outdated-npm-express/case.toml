@@ -1,0 +1,13 @@
+id = "seed-outdated-npm-express"
+source = "seeded"
+language = "json"
+origin = "authored from the documented rule: a new pin one major version behind"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "deps.outdated"
+path = "package.json"
+line = 4
+action = "warn"

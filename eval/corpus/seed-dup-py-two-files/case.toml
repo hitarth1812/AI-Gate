@@ -1,0 +1,13 @@
+id = "seed-dup-py-two-files"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: one function added twice, in two files"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "code.duplicate_block"
+path = "shop/invoice.py"
+action = "warn"
+who = "agent"

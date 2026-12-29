@@ -1,0 +1,15 @@
+id = "seed-quad-py-pop0"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: pop(0) in a loop"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "perf.quadratic_pattern"
+path = "mathx/drain.py"
+line = 7
+tol = 1
+action = "warn"
+who = "agent"

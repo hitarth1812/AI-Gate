@@ -1,0 +1,13 @@
+id = "seed-mutdef-py-kwonly"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a set as keyword-only default"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "code.mutable_default"
+path = "svc/seen.py"
+line = 5
+action = "warn"

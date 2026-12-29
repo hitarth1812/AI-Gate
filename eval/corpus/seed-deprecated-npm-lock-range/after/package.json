@@ -1,0 +1,7 @@
+{
+  "name": "web",
+  "dependencies": {
+    "express": "5.1.0",
+    "left-pad": "^1.3.0"
+  }
+}

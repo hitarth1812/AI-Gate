@@ -22,7 +22,9 @@ settings, is in [RULES.md](RULES.md) (generated from the code).
 (strings and comments are never mistaken for code) and get secrets, dependencies, tests, suppressions,
 placeholders, function length, complexity and loop nesting (estimated from brace structure, not parsed), duplicated
 blocks, and the reviewer rules of [REVIEWER.md](REVIEWER.md) (each rule says which languages it covers). Unused imports and the
-quadratic-pattern, call-in-loop and exponential-recursion checks are Python-only. Other languages get secrets,
+quadratic-pattern, call-in-loop and exponential-recursion checks are Python-only, and so are `tests.no_assertions` and
+`tests.expected_changed`. `code.duplicate_block` compares the files of one change with each other, not with the rest of the
+repository. Other languages get secrets,
 placeholders, TODOs and suppressions.
 
 **Text inside a string is not code.** In Python, JavaScript/TypeScript (`.js` `.mjs` `.cjs` `.ts`) and Go the rules `code.todo`,

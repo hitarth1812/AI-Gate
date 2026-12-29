@@ -1,0 +1,13 @@
+id = "seed-budget-py-lines-2"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: 450 added lines, the limit is 400"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "size.diff_budget"
+path = "(commit)"
+action = "warn"
+who = "agent"

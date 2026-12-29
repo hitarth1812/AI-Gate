@@ -1,0 +1,4 @@
+version = 1
+
+[gate]
+requires = ">=0.4"

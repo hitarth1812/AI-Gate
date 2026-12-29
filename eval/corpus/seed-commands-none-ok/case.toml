@@ -1,0 +1,11 @@
+id = "seed-commands-none-ok"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: no command configured"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "commands.untrusted"
+path = "(command)"
