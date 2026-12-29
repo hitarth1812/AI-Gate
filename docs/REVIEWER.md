@@ -19,7 +19,7 @@ It runs the gate's checks and six more that look at the rest of the repository, 
 | `api.bad_call` | a call with an unknown keyword or the wrong number of arguments to a function defined in the repo (Python, Go) | warn / fix |
 | `api.broken_caller` | a function's parameters changed and callers elsewhere were not updated (reported at each stale caller) | warn / fix |
 | `tests.missing_for_change` | functions changed with no related test changed (`[review] test_map` maps your layout) | warn / fix |
-| `review.claim_mismatch` | the commit message or PR text says "add tests", "fix `parse_date`" or "no behaviour change" and the diff says otherwise | warn / warn |
+| `review.claim_mismatch` | the commit message or PR text says "add tests", "fix `parse_date`", "rename `a` to `b`", "bump x to 2.1", "docs only", "add logging" or "no behaviour change" and the diff says otherwise | warn / warn |
 | `code.error_check_removed` | an `if err != nil` removed, `except ValueError` turned into `except Exception: pass`, a `.catch` or `await` dropped, `_ = f()` where `f` returns an error | warn / fix |
 
 How much to trust it:
@@ -27,6 +27,8 @@ How much to trust it:
 - Everything is read with `ast` (Python) or the lexer (Go, JS/TS). Your code is never imported or run.
 - A file that does not parse, or a module that is dynamic (`__getattr__`, star imports, `getattr`/`hasattr` on the module,
   `globals()`, `__dict__`, `exec`), produces no claim: the reviewer says nothing it cannot prove from the source.
+- `review.claim_mismatch` reads the whole message of an AI agent. Of a person's message it checks named things ("add `x`", "docs only") in the title only, and it
+  leaves alone "fix typo.", links, "fix the tests", the headings of a pull request form and steps of a squashed branch.
 - Only names inside this repository are judged. Standard library, installed packages and path aliases are left alone.
 - These checks run only in `review` and `check --deep`, never in the commit hook, so a commit is not slower.
   Measured costs are in [PROGRESS.md](dev/PROGRESS.md).

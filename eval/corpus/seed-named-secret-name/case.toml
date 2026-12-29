@@ -1,0 +1,18 @@
+id = "seed-named-secret-name"
+source = "seeded"
+language = "typescript"
+origin = "authored from the documented rule: a credential-named value that is no credential"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "secrets.generic"
+path = "src/a.ts"
+who = "person"
+
+[[must_fire]]
+rule = "secrets.generic"
+path = "src/a.ts"
+action = "fix"
+who = "agent"

@@ -1,0 +1,19 @@
+id = "seed-weak-person-said-in-a-password-function"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a use that only a person is trusted to know is fine"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "security.weak_crypto"
+path = "src/a.py"
+who = "person"
+
+[[must_fire]]
+rule = "security.weak_crypto"
+path = "src/a.py"
+line = 7
+action = "warn"
+who = "agent"

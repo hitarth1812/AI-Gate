@@ -1,0 +1,12 @@
+id = "seed-claim-true-docs-only-docstring"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a true message"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+messages = ["docs only", "docs: describe parse_date"]
+
+[[must_not_fire]]
+rule = "review.claim_mismatch"
+path = "(commit)"

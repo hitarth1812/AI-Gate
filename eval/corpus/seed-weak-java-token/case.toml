@@ -1,0 +1,13 @@
+id = "seed-weak-java-token"
+source = "seeded"
+language = "java"
+origin = "authored from the documented rule: a weak source for a secret, or a broken cipher"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "security.weak_crypto"
+path = "src/A.java"
+line = 3
+action = "warn"

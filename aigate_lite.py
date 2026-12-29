@@ -29,11 +29,11 @@ Without installing: python3 aigate_lite.py <command> (Windows: py aigate_lite.py
 """
 import sys
 
-if sys.version_info < (3, 11):    # keep this block parseable by old interpreters: no newer syntax above this line
+if sys.version_info < (3, 11):  # keep this block parseable by old interpreters: no newer syntax above this line
     sys.stderr.write("aigate-lite needs Python 3.11+; this is %d.%d. Try: %s -m aigate_lite ... "
-                     "(fix: install Python 3.11 or newer; hooks also use $AIGATE_PYTHON)\n"
-                     % (sys.version_info[0], sys.version_info[1],
-                        "py -3.12" if sys.platform == "win32" else "python3.12"))
+            "(fix: install Python 3.11 or newer; hooks also use $AIGATE_PYTHON)\n"
+            % (sys.version_info[0], sys.version_info[1],
+               "py -3.12" if sys.platform == "win32" else "python3.12"))
     sys.exit(2)
 
 __version__ = "0.9.0"
@@ -42,7 +42,7 @@ __license__ = "Apache-2.0"
 __url__ = "https://github.com/hitarth1812/AI-Gate"
 
 
-# --------------------------------------------------------------------------- agent-hook: the early path
+# ---------- agent-hook: the early path
 # `aigate-lite agent-hook claude-code` runs before every shell call and every file edit of an agent, so its common answer ("nothing
 # to say") is given here, before the rest of this module is imported: only `sys` and `os`, no regular expression, no JSON, no git.
 # The full decision (the shell lexer, the in-process commit check) is further down in this file; both are reached through
@@ -57,14 +57,14 @@ AGENT_ADAPTERS = {
         "fixture": "tests/fixtures/agent_hook/claude_code_pretooluse.json", "timeout": 120,
     },
 }
-AH_MAX_BYTES = 16 * 1024 * 1024            # a payload over this is refused, not read
-AH_MAX_DEPTH = 4                           # nested shells (sh -c, eval, -EncodedCommand, ...) looked into
-AH_MAX_PARTS = 2000                        # a command with more parts than this (; & | newlines, substitutions) is not read
+AH_MAX_BYTES = 16 * 1024 * 1024  # a payload over this is refused, not read
+AH_MAX_DEPTH = 4  # nested shells (sh -c, eval, -EncodedCommand, ...) looked into
+AH_MAX_PARTS = 2000  # a command with more parts than this (; & | newlines, substitutions) is not read
 # What a command text must contain (after quotes, backslashes, carets and backticks are taken out) for the full decision to run.
 # Anything else is not about git, the hooks, the gate or an agent variable, so it is let through.
 _AH_TRIGGERS = ("git", "commit", "push", "hookspath", "husky", "lefthook", "aigate", "claude", "settings", "go.work", "skip",
-                "ai_agent", "gemini_cli", "provenance", "-enc", "iex", "invoke-expression", "powershell", "pwsh", "pre-commit",
-                "pre_commit", "verify")
+        "ai_agent", "gemini_cli", "provenance", "-enc", "iex", "invoke-expression", "powershell", "pwsh", "pre-commit",
+        "pre_commit", "verify")
 _AH_STRIP = {ord(c): None for c in "\\'\"^`"}
 # a line continuation inside a word (g\<newline>it), in the shell text and as the JSON text of a payload writes it
 _AH_CONT = ("\\\r\n", "\\\n", "`\r\n", "`\n", "^\r\n", "^\n",
@@ -79,7 +79,7 @@ _AH_DIRS = ((".aigate",), (".github", "workflows"), (".husky",))
 _AH_NAMES = (".pre-commit-config.yaml", "lefthook.yml", "lefthook.yaml", ".lefthook.yml", ".gitlab-ci.yml", "go.work",
              "go.work.sum")
 _AH_RELS = ((".claude", "settings.json"), (".claude", "settings.local.json"))
-_AH_STDIN = None                           # the payload, once the early path has read it
+_AH_STDIN = None  # the payload, once the early path has read it
 
 
 class _AhBad(Exception):
@@ -263,10 +263,10 @@ def protected_path(file_path, cwd=None):
             return "/".join(comps)
         if len(comps) > 1 and comps[-2] == ".claude" and comps[-1] in ("settings.json", "settings.local.json"):
             return "/".join(comps)
-        if _ah_global_git_config(comps, fold):         # the global git config can set core.hooksPath for every repository
+        if _ah_global_git_config(comps, fold):  # the global git config can set core.hooksPath for every repository
             return "/".join(comps)
         drive = nt and comps and comps[0].endswith(":")
-        for k in range(len(comps) - 1, 0, -1):        # the nearest folder above the file that holds a .git
+        for k in range(len(comps) - 1, 0, -1):  # the nearest folder above the file that holds a .git
             top = (comps[0] + "/" + "/".join(comps[1:k])) if drive else "/" + "/".join(comps[:k])
             if os.path.exists(os.path.join(top, ".git")):
                 if protected_repo_path("/".join(comps[k:])):
@@ -283,7 +283,7 @@ def _ah_path_decision(file_path, cwd) -> tuple:
     if shown is None:
         return 0, ""
     return _ah_refusal("protected-path", f"{_ah_show(shown, 120)} configures the gate, the git hooks or the agent hook; an AI agent "
-                                         "may not edit it")
+            "may not edit it")
 
 
 def _ah_early_decide(raw):
@@ -314,7 +314,7 @@ def _agent_hook_early():
     try:
         _AH_STDIN = raw = sys.stdin.buffer.read(AH_MAX_BYTES + 1)
         got = _ah_early_decide(raw)
-    except BaseException as e:                 # never exit 1: that would let the call through
+    except BaseException as e:  # never exit 1: that would let the call through
         try:
             got = (2, _ah_internal(e))
         except BaseException:
@@ -373,36 +373,36 @@ ATTRIBUTION = f"aigate-lite by {__author__} · {__license__} · {__url__}"
 VERSION_LINE = f"aigate-lite {__version__} · by {__author__} · {__license__} · {__url__}"
 ATTRIBUTION_NOTICE = ("SPDX-License-Identifier: Apache-2.0", "Copyright (c) 2026 Hitarth Khatiwala")
 
-MAX_BYTES = 1_000_000            # files larger than this skip content checks
-FILE_TIME_LIMIT = 0.0            # default of [gate] file_time_limit: seconds the per-file rules (not the secrets checks) may take for
+MAX_BYTES = 1_000_000  # files larger than this skip content checks
+FILE_TIME_LIMIT = 0.0  # default of [gate] file_time_limit: seconds the per-file rules (not the secrets checks) may take for
                                  # one file; 0 = off, which it is unless the config sets it (a timed-out stage reports nothing for the file)
-HOOK_FILE_TIME_LIMIT = FILE_TIME_LIMIT     # the same in a hook run: one value, set in the config, applies everywhere
-MAX_TIME_LIMIT = 86400           # the largest file_time_limit that is accepted
-KEY_SCAN_CAP = 30.0              # seconds the secrets checks of one file may take (provider pass and all); file_time_limit = 0 does not remove it
-LONG_LINE = 4000                 # a line over this many characters is read by the provider-key patterns only
+HOOK_FILE_TIME_LIMIT = FILE_TIME_LIMIT  # the same in a hook run: one value, set in the config, applies everywhere
+MAX_TIME_LIMIT = 86400  # the largest file_time_limit that is accepted
+KEY_SCAN_CAP = 30.0  # seconds the secrets checks of one file may take (provider pass and all); file_time_limit = 0 does not remove it
+LONG_LINE = 4000  # a line over this many characters is read by the provider-key patterns only
 ACTION_RANK = {"off": 0, "pass": 1, "warn": 2, "fix": 3, "block": 4}
 WEIGHTS = {"critical": 40, "high": 20, "medium": 8, "low": 2}
-BLOCK_AT = 60                    # risk score that escalates a Fix verdict to Block
+BLOCK_AT = 60  # risk score that escalates a Fix verdict to Block
 INTEGRITY_RULES = ("gate.hook_missing", "gate.hook_modified")
-FIXED_RULES = {"commands.untrusted", *INTEGRITY_RULES}   # [rules] overrides cannot change these (a repo config must not hide or
+FIXED_RULES = {"commands.untrusted", *INTEGRITY_RULES}  # [rules] overrides cannot change these (a repo config must not hide or
                                        # weaponise the notice that its own commands are unapproved, or turn off the check that the
                                        # gate's own hooks are still there)
-PROFILE = Counter(git_calls=0, blobs_read=0)   # AIGATE_PROFILE=1 prints these to stderr on exit
-SLOWEST: list = []                             # (seconds, check, path) of every per-file check; AIGATE_PROFILE_CHECKS=1 prints the 10 slowest
+PROFILE = Counter(git_calls=0, blobs_read=0)  # AIGATE_PROFILE=1 prints these to stderr on exit
+SLOWEST: list = []  # (seconds, check, path) of every per-file check; AIGATE_PROFILE_CHECKS=1 prints the 10 slowest
 
 
-# --------------------------------------------------------------------------- rules
+# ---------- rules
 
 @dataclasses.dataclass(frozen=True)
 class Rule:
     id: str
-    action: str          # default action: block | fix | warn
-    severity: str        # critical | high | medium | low (feeds the risk score)
-    confidence: float    # share of flags expected to be right (feeds the risk score)
+    action: str  # default action: block | fix | warn
+    severity: str  # critical | high | medium | low (feeds the risk score)
+    confidence: float  # share of flags expected to be right (feeds the risk score)
     title: str
     hint: str
-    escalate: bool = False   # one step stricter inside [paths] sensitive
-    maturity: str = "stable"   # "experimental": a person's change gets FIX at most and half the risk (docs/CONTRACT.md)
+    escalate: bool = False  # one step stricter inside [paths] sensitive
+    maturity: str = "stable"  # "experimental": a person's change gets FIX at most and half the risk (docs/CONTRACT.md)
 
 
 _RULE_ROWS = [
@@ -507,7 +507,7 @@ _RULE_ROWS = [
      "Keep verification on; fix the certificate or key setup instead.", True),
     ("security.insecure_default", "warn", "medium", 0.7, "Insecure default (debug mode, wildcard CORS or hosts)",
      "Make it configurable and strict by default.", True),
-    ("security.weak_crypto", "warn", "medium", 0.6, "Weak hash or non-cryptographic randomness for a secret",
+    ("security.weak_crypto", "warn", "medium", 0.6, "Weak hash or non-cryptographic randomness for a secret, or a broken cipher",
      "Use the secrets module, hashlib.scrypt/bcrypt/argon2, or crypto.randomBytes.", True),
     ("security.xss", "warn", "medium", 0.6, "Raw HTML injection", "Escape or sanitise the content first.", True),
     # CI files, containers and scripts (new, so experimental; the action is the level an AI agent gets once the rule is stable)
@@ -587,7 +587,7 @@ RULES = {row[0]: Rule(*row) for row in _RULE_ROWS}
 RULE_TOMBSTONES: dict = {}
 
 
-# --------------------------------------------------------------------------- small helpers
+# ---------- small helpers
 
 def norm_py(name: str) -> str:
     """PEP 503 normalisation: 'Foo_Bar.baz' -> 'foo-bar-baz'."""
@@ -690,7 +690,7 @@ def fingerprint_v2(*parts) -> str:
 
 
 def utcnow() -> dt.datetime:
-    fixed = os.environ.get("AIGATE_NOW")          # tests pin the clock with this
+    fixed = os.environ.get("AIGATE_NOW")  # tests pin the clock with this
     if fixed:
         return parse_time(fixed)
     return dt.datetime.now(dt.timezone.utc)
@@ -856,7 +856,7 @@ def loads_jsonc(text: str):
     return json.loads(re.sub(r",(\s*[}\]])", r"\1", "".join(out)))
 
 
-# --------------------------------------------------------------------------- git
+# ---------- git
 
 class UserError(Exception):
     """A problem the user can fix: main() prints `aigate-lite: <cause>` and `  fix: <fix>`, no traceback."""
@@ -885,7 +885,7 @@ def run_git(root, *args, input_bytes=None, check=True) -> str:
     return proc.stdout.decode("utf-8", "replace")
 
 
-ANNOUNCE_REPO = False          # set by main() for a command a person runs: say once when the repository is not the current folder
+ANNOUNCE_REPO = False  # set by main() for a command a person runs: say once when the repository is not the current folder
 
 
 class Repo:
@@ -905,11 +905,11 @@ class Repo:
         process: $GIT_COMMON_DIR, else the `commondir` file of a linked worktree's git directory, else the git directory."""
         if self._common is None:
             base = self.git_dir or os.path.join(self.root, ".git")
-            path = os.environ.get("GIT_COMMON_DIR") or ""             # a relative value is relative to the folder git ran in
+            path = os.environ.get("GIT_COMMON_DIR") or ""  # a relative value is relative to the folder git ran in
             if not path:
                 try:
                     with open(os.path.join(base, "commondir"), encoding="utf-8", errors="replace") as fh:
-                        path = os.path.join(base, fh.read().strip())    # relative to the git directory (an absolute value wins)
+                        path = os.path.join(base, fh.read().strip())  # relative to the git directory (an absolute value wins)
                 except OSError:
                     path = base
             self._common = os.path.abspath(path)
@@ -920,7 +920,7 @@ class Repo:
         PROFILE["git_calls"] += 1
         try:
             proc = subprocess.run(["git", "rev-parse", "--show-toplevel", "--absolute-git-dir"], cwd=cwd,
-                                  capture_output=True, text=True)
+                    capture_output=True, text=True)
         except FileNotFoundError:
             raise git_missing() from None
         lines = proc.stdout.splitlines()
@@ -941,7 +941,7 @@ class Repo:
     def commit(self, rev: str):
         PROFILE["git_calls"] += 1
         proc = subprocess.run(["git", "rev-parse", "--verify", "-q", rev + "^{commit}"],
-                              cwd=self.root, capture_output=True, text=True)
+                cwd=self.root, capture_output=True, text=True)
         return proc.stdout.strip() if proc.returncode == 0 else None
 
     def empty_tree(self) -> str:
@@ -967,7 +967,7 @@ class Repo:
                 import atexit
                 PROFILE["git_calls"] += 1
                 self._reader = subprocess.Popen(["git", "cat-file", "--batch"], cwd=self.root,
-                                                stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+                        stdin=subprocess.PIPE, stdout=subprocess.PIPE)
                 atexit.register(self.close)
             r = self._reader
             PROFILE["blobs_read"] += 1
@@ -1005,14 +1005,14 @@ def as_text(data):
 class FileChange:
     path: str
     old_path: str | None
-    status: str                                   # A M D R C T
+    status: str  # A M D R C T
     new_mode: str
-    added: dict = dataclasses.field(default_factory=dict)      # new line number -> text
-    removed: list = dataclasses.field(default_factory=list)    # (old line number, text)
+    added: dict = dataclasses.field(default_factory=dict)  # new line number -> text
+    removed: list = dataclasses.field(default_factory=list)  # (old line number, text)
     binary: bool = False
     new_spec: str | None = None
     old_spec: str | None = None
-    new_sha: str | None = None                    # blob ids from `git diff --raw` (key the result cache)
+    new_sha: str | None = None  # blob ids from `git diff --raw` (key the result cache)
     old_sha: str | None = None
 
     @property
@@ -1142,12 +1142,12 @@ def collect_changes(repo: Repo, base: str, head) -> list:
     target = ["--cached", base] if head is None else [base, head]
     entries = parse_raw(repo.git(*DIFF_OPTS, "--raw", "-z", "--no-abbrev", *target))
     if head is None:
-        repo.staged_key = index_key(entries)          # what the trailer marker is bound to: no extra git call for it
+        repo.staged_key = index_key(entries)  # what the trailer marker is bound to: no extra git call for it
     patch_args = (*DIFF_OPTS, "-p", "-U0", "--src-prefix=a/", "--dst-prefix=b/", *target)
     sections = parse_patch(repo.git(*patch_args))
     if len(sections) != len(entries) or any(
             (s["b"] or s["a"]) not in (None, e[2], e[3]) for s, e in zip(sections, entries)):
-        sections = []                                 # unusual output: fall back to one diff per file
+        sections = []  # unusual output: fall back to one diff per file
         for _status, _mode, old, new, *_shas in entries:
             one = parse_patch(repo.git(*patch_args, "--", *dict.fromkeys([old, new])))
             sections.append(one[0] if one else {"added": {}, "removed": [], "binary": False})
@@ -1160,7 +1160,7 @@ def collect_changes(repo: Repo, base: str, head) -> list:
             for (status, mode, old, new, old_sha, new_sha), sec in zip(entries, sections)]
 
 
-# --------------------------------------------------------------------------- file classes
+# ---------- file classes
 
 PY_EXTS = {".py", ".pyw"}
 JS_EXTS = {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte"}
@@ -1179,13 +1179,13 @@ def is_lockfile(path: str) -> bool:
     return path.rsplit("/", 1)[-1] in LOCKFILES
 
 
-# --------------------------------------------------------------------------- configuration
+# ---------- configuration
 
 DEFAULT_CONFIG = {
     "gate": {"fail_closed": True, "offline": "warn", "max_seconds": 20, "cache": False, "cache_max_mb": 50,
-             "experimental": True,           # false: a person's change gets no finding of an experimental rule (an AI agent's does)
-             "requires": "", "file_time_limit": None,        # None: off (see file_time_limit())
-             "trailer": True, "trailer_exempt": ["merge", "squash"]},      # the commit-msg trailer and the commits `ci` does not report
+        "experimental": True,  # false: a person's change gets no finding of an experimental rule (an AI agent's does)
+        "requires": "", "file_time_limit": None,  # None: off (see file_time_limit())
+        "trailer": True, "trailer_exempt": ["merge", "squash"]},  # the commit-msg trailer and the commits `ci` does not report
     "rules": {},
     "paths": {
         "ignore": ["**/node_modules/**", "**/vendor/**", "**/third_party/**", "dist/**", "build/**",
@@ -1210,9 +1210,9 @@ DEFAULT_CONFIG = {
              "trusted_sources": [], "import_map": {}, "typosquat_min_weekly_downloads": 1000,
              "ecosystems": ["pypi", "npm", "go"]},
     "provenance": {"agent_env": [], "default": "human"},
-    "review": {"test_map": {}},          # source glob -> test glob ({stem}, {dir}, {ext}) for tests.missing_for_change
-    "baseline": {"apply_on_push": True},        # a person's push or range honours the committed baseline (see USAGE.md)
-    "agents": {"file": "AGENTS.md", "extra": []},      # `agents-md`: the agent file the block goes into, and a team's own fixed lines
+    "review": {"test_map": {}},  # source glob -> test glob ({stem}, {dir}, {ext}) for tests.missing_for_change
+    "baseline": {"apply_on_push": True},  # a person's push or range honours the committed baseline (see USAGE.md)
+    "agents": {"file": "AGENTS.md", "extra": []},  # `agents-md`: the agent file the block goes into, and a team's own fixed lines
     # a person may use these by tag (the SLSA generator must be); an AI agent's change is still told
     "ci": {"trusted_actions": ["actions/*", "github/*", "slsa-framework/slsa-github-generator"]},
     "commands": [],
@@ -1221,9 +1221,9 @@ DEFAULT_CONFIG = {
 # "section.key" -> (its new name or None, the version that deprecated it). An old key keeps working, with a gate.config_invalid
 # warning, for at least two minor versions.
 DEPRECATED_KEYS: dict = {}
-ECOSYSTEMS = ("pypi", "npm", "go", "crates", "maven")       # what [deps] ecosystems may name; one that is not in the default is experimental
+ECOSYSTEMS = ("pypi", "npm", "go", "crates", "maven")  # what [deps] ecosystems may name; one that is not in the default is experimental
 BUILTIN_AGENT_ENV = ("CLAUDECODE", "AI_AGENT", "GEMINI_CLI", "AIGATE_AGENT")
-TRAILER_EXEMPT = ("merge", "squash")          # the commits `ci` leaves out of the bypass report
+TRAILER_EXEMPT = ("merge", "squash")  # the commits `ci` leaves out of the bypass report
 
 
 @dataclasses.dataclass
@@ -1231,7 +1231,7 @@ class Config:
     data: dict
     problems: list
     origin: str
-    path: str = ".aigate/lite.toml"          # the file the findings about the config point at (--config FILE: that file)
+    path: str = ".aigate/lite.toml"  # the file the findings about the config point at (--config FILE: that file)
 
     def __getitem__(self, key):
         return self.data[key]
@@ -1300,7 +1300,7 @@ def apply_preset(raw: dict, problems: list) -> dict:
     for section, values in PRESETS[name].items():
         user = raw.get(section)
         if user is not None and not isinstance(user, dict):
-            continue                                   # merge_config reports the wrong type
+            continue  # merge_config reports the wrong type
         user = user or {}
         if section == "rules":
             kept = {p: a for p, a in values.items() if not any(fnmatch.fnmatchcase(p, k) for k in user)}
@@ -1373,7 +1373,7 @@ def requires_status(text, version):
         a, b = a + (0,) * (n - len(a)), b + (0,) * (n - len(b))
         c = (a > b) - (a < b)
         return -1 if c == 0 and pre else c
-    show = lambda t: ".".join(map(str, t))                     # noqa: E731
+    show = lambda t: ".".join(map(str, t))  # noqa: E731
     found = {}
     for op, want, wild in clauses:
         c = cmp(have, want)
@@ -1403,13 +1403,13 @@ def requires_status(text, version):
 # marks, line and paragraph separators, the byte-order mark, the soft hyphen, the Unicode tag block, the variation selectors and the
 # Hangul and braille fillers. Anything else invisible is caught by its Unicode category (see plain_line_problem).
 HIDDEN_TEXT = re.compile("[\x00-\x1f\x7f-\x9f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u2800"
-                         "\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb\U000e0000-\U000e007f\U000e0100-\U000e01ef]")
+        "\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb\U000e0000-\U000e007f\U000e0100-\U000e01ef]")
 HIDDEN_CATEGORIES = ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp")
-AGENTS_LINE_MAX = 200                    # `[agents] extra` and `file`: characters per line
-AGENTS_EXTRA_MAX = 20                    # `[agents] extra`: lines
+AGENTS_LINE_MAX = 200  # `[agents] extra` and `file`: characters per line
+AGENTS_EXTRA_MAX = 20  # `[agents] extra`: lines
 AGENTS_DEFAULT_FILE = "AGENTS.md"
 WINDOWS_DEVICES = frozenset(("CON", "PRN", "AUX", "NUL", *(f"COM{n}" for n in range(1, 10)), *(f"LPT{n}" for n in range(1, 10))))
-AGENTS_FILE_SUFFIXES = (".md", ".mdc", ".txt")   # `[agents] file`: only a text file of agent instructions, never a file that runs or configures code
+AGENTS_FILE_SUFFIXES = (".md", ".mdc", ".txt")  # `[agents] file`: only a text file of agent instructions, never a file that runs or configures code
 AGENTS_FILE_NAMES = (".cursorrules", ".windsurfrules", ".clinerules")
 PROTECTED_FOLDERS = (".git", ".aigate")  # `agents-md --write` never writes at or below one, at any depth
 
@@ -1423,7 +1423,7 @@ def plain_line_problem(value, what) -> str | None:
         return f"{what} is longer than {AGENTS_LINE_MAX} characters"
     hidden = HIDDEN_TEXT.search(value) is not None
     if not hidden and not value.isascii():
-        import unicodedata                                   # only for text that is not plain ASCII: start-up stays flat
+        import unicodedata  # only for text that is not plain ASCII: start-up stays flat
         hidden = any(unicodedata.category(c) in HIDDEN_CATEGORIES or (c != " " and unicodedata.category(c) == "Zs") for c in value)
     if hidden:
         return f"{what} has a line break, control, invisible, zero-width or bidirectional character"
@@ -1549,7 +1549,7 @@ def validate_config(cfg: dict, problems: list) -> None:
             continue
         when = c.get("when") or []
         commands.append({"name": str(c["name"]), "run": str(c["run"]), "stage": stage, "action": action,
-                         "timeout": int(c.get("timeout", 600)), "when": [when] if isinstance(when, str) else when})
+                "timeout": int(c.get("timeout", 600)), "when": [when] if isinstance(when, str) else when})
     cfg["commands"] = commands
 
     if cfg["gate"].get("offline") not in ("warn", "block", "skip"):
@@ -1579,11 +1579,11 @@ def validate_config(cfg: dict, problems: list) -> None:
     limit = cfg["gate"].get("file_time_limit")
     if limit is not None and not valid_time_limit(limit):
         problems.append(f"gate.file_time_limit must be a number of seconds from 0 to {MAX_TIME_LIMIT:g} (0 turns the limit off); "
-                        "the default applies")
+                "the default applies")
         cfg["gate"]["file_time_limit"] = None
     if not isinstance(cfg["baseline"].get("apply_on_push", True), bool):
         problems.append("baseline.apply_on_push must be true or false")
-        cfg["baseline"]["apply_on_push"] = True                   # not false: false restores the softer 0.6 behaviour
+        cfg["baseline"]["apply_on_push"] = True  # not false: false restores the softer 0.6 behaviour
     if cfg["provenance"].get("default") not in ("human", "agent"):
         problems.append("provenance.default must be human or agent")
         cfg["provenance"]["default"] = "human"
@@ -1656,10 +1656,10 @@ def load_config(repo: Repo, source: str, explicit=None) -> Config:
 
 BASELINE_PATH = ".aigate/baseline.json"
 BASELINE_PENDING = (f"{os.path.basename(BASELINE_PATH)} exists but is not committed, so it is not applied yet: "
-                    f"git add {BASELINE_PATH} && git commit")
+        f"git add {BASELINE_PATH} && git commit")
 ADOPT_BASELINE = "adopt a baseline so only new findings count: aigate-lite baseline"
 COMMIT_BASELINE = f"commit the baseline you wrote so only new findings count: git add {BASELINE_PATH} && git commit"
-BASELINE_NEVER = ("gate.", "commands.", "scope.")   # the gate's own state, never accepted by a baseline
+BASELINE_NEVER = ("gate.", "commands.", "scope.")  # the gate's own state, never accepted by a baseline
 
 
 def baseline_applied(repo, source) -> bool:
@@ -1682,7 +1682,7 @@ def load_baseline(repo, source) -> tuple:
                 data = fh.read()
         except OSError:
             return set(), []
-    else:                                              # "" = the index (staged content), else a commit
+    else:  # "" = the index (staged content), else a commit
         data = repo.read(f"{source}:{BASELINE_PATH}")
         if data is None:
             return set(), []
@@ -1701,12 +1701,12 @@ def load_baseline(repo, source) -> tuple:
     return entries, ([f"{bad} malformed {BASELINE_PATH} entr{'y' if bad == 1 else 'ies'} ignored"] if bad else [])
 
 
-# --------------------------------------------------------------------------- provenance
+# ---------- provenance
 
 AI_TRAILER_RE = re.compile(
     r"(?im)^(?:co-authored-by|generated-by|assisted-by|ai-assisted):.*?\b(claude|copilot|cursor|aider|codex|gemini|"
     r"devin|jules|windsurf|codeium|openhands|tabnine)\b|generated with \[?(claude|copilot|cursor|codex|gemini)"
-    r"|^aigate-lite:[ \t]+\S+[ \t]+(?:pass|warn)[ \t]+agent\b")      # the trailer's own `agent` claim (stricter only)
+    r"|^aigate-lite:[ \t]+\S+[ \t]+(?:pass|warn)[ \t]+agent\b")  # the trailer's own `agent` claim (stricter only)
 
 
 def detect_provenance(env, extra_vars=(), default="human", messages=(), authors=()):
@@ -1731,7 +1731,7 @@ def detect_provenance(env, extra_vars=(), default="human", messages=(), authors=
     return default, "default" if default == "human" else "provenance.default"
 
 
-# --------------------------------------------------------------------------- findings and context
+# ---------- findings and context
 
 @dataclasses.dataclass
 class Finding:
@@ -1740,16 +1740,16 @@ class Finding:
     line: int | None
     message: str
     action: str
-    key: str = ""                  # stable identity for the fingerprint (never a raw secret)
+    key: str = ""  # stable identity for the fingerprint (never a raw secret)
     hint: str | None = None
-    allowed: str | None = None     # why it was allowed, when it was
+    allowed: str | None = None  # why it was allowed, when it was
     sensitive: bool = False
     legacy_key: str | None = None  # the 0.1 key, when it differs (it used line numbers)
-    base_key: str | None = None    # key before twin numbering (set by number_twins)
-    twin: int = 1                  # 1 for the first finding with this rule, file and key; 2, 3, ... after it
-    human: str | None = None       # the action for a human's change, when softer than `action` (agents keep `action`)
-    person_flat: bool = False      # a person's `human` action is final: no sensitive-path escalation (an agent still gets it)
-    experimental: bool = False     # a stable rule on ground that is still experimental (a new package ecosystem)
+    base_key: str | None = None  # key before twin numbering (set by number_twins)
+    twin: int = 1  # 1 for the first finding with this rule, file and key; 2, 3, ... after it
+    human: str | None = None  # the action for a human's change, when softer than `action` (agents keep `action`)
+    person_flat: bool = False  # a person's `human` action is final: no sensitive-path escalation (an agent still gets it)
+    experimental: bool = False  # a stable rule on ground that is still experimental (a new package ecosystem)
 
     @property
     def meta(self) -> Rule:
@@ -1766,7 +1766,7 @@ class Finding:
     @property
     def legacy_fingerprint(self) -> str:
         return fingerprint(self.rule, self.path, self.legacy_key if self.legacy_key is not None
-                           else self.key or self.message)
+                else self.key or self.message)
 
 
 def make(rule: str, path: str, line, message: str, *, action=None, key="", hint=None, legacy_key=None) -> Finding:
@@ -1798,20 +1798,20 @@ def _removed_keys(ctx, path) -> Counter:
         for fc in ctx.changes:
             if fc.path == path and fc.removed and fc.old_spec and not fc.binary:
                 old = dataclasses.replace(fc, path=fc.old_path or fc.path, added=dict(fc.removed), removed=[],
-                                          new_spec=fc.old_spec, old_spec=None, new_sha=fc.old_sha, old_sha=None)
+                        new_spec=fc.old_spec, old_spec=None, new_sha=fc.old_sha, old_sha=None)
                 for run in (lambda: _secrets_file(ctx, old, ""), lambda: _suppressions_file(ctx, old),
                             lambda: _code_lines_file(ctx, old), lambda: _python_file(ctx, old) if old.ext == ".py" else [],
                             lambda: _infra_file(ctx, old)):
                     try:
                         found += run()
-                    except Exception:                          # unknown means nothing accepted (fail safe)
+                    except Exception:  # unknown means nothing accepted (fail safe)
                         found = []
                         break
         memo[path] = Counter((f.rule, f.key or f.message) for f in found)
     return memo[path]
 
 
-# --------------------------------------------------------------------------- resource limits
+# ---------- resource limits
 
 # Everything that is not fully scanned is counted in one list (Context.not_scanned_list): binary, oversize, a long line,
 # not UTF-8, timed out. The reasons are stable strings (docs/CONTRACT.md). Only the last four have text a rule could read, so only
@@ -1905,12 +1905,12 @@ class FileBudget:
 
     def __init__(self, limit, key_cap=KEY_SCAN_CAP, slow=None, timings=False):
         self.limit, self.key_cap, self.slow = limit, key_cap, slow
-        self.spent: dict = {}          # key -> seconds the file's stages (not the secrets checks) have used
-        self.key_spent: dict = {}      # key -> seconds the file's secrets checks have used (against key_cap)
-        self.done: dict = {}           # key -> stages that finished (or came from the result cache)
-        self.dead: set = set()         # keys that ran out of time: their later stages do not run
-        self.out: dict = {}            # path -> (kind "limit" | "cap", rules that did not run)
-        self.timings = [] if timings else None      # (seconds, stage, path), for the nightly report
+        self.spent: dict = {}  # key -> seconds the file's stages (not the secrets checks) have used
+        self.key_spent: dict = {}  # key -> seconds the file's secrets checks have used (against key_cap)
+        self.done: dict = {}  # key -> stages that finished (or came from the result cache)
+        self.dead: set = set()  # keys that ran out of time: their later stages do not run
+        self.out: dict = {}  # path -> (kind "limit" | "cap", rules that did not run)
+        self.timings = [] if timings else None  # (seconds, stage, path), for the nightly report
 
     # -- the deadline
     @staticmethod
@@ -1954,16 +1954,16 @@ class FileBudget:
     def timed(self, key, stage, fc, compute):
         start, end = _clock(), None
         secrets = stage == "secrets"
-        if secrets:                                          # the cap, shared with the provider pass, and never the limit
+        if secrets:  # the cap, shared with the provider pass, and never the limit
             prev = self.arm(max(self.key_cap - self.key_spent.get(key, 0.0), 0.0))
         else:
             prev = self.arm(self.limit - self.spent.get(key, 0.0)) if self.limit else None
         try:
             if secrets:
                 found = compute()
-                end = _clock()                               # the test variable's wait is not part of the time spent
+                end = _clock()  # the test variable's wait is not part of the time spent
                 try:
-                    self.burn(stage, fc.path)                # it waits after the scan: what the scan found stays
+                    self.burn(stage, fc.path)  # it waits after the scan: what the scan found stays
                 except FileTimeout:
                     self.mark(key, stage, fc, "cap", simulated=True)
                 return found
@@ -2022,11 +2022,11 @@ class Context:
     def __init__(self, repo, cfg, changes, *, mode, base, head, provenance, registry, merge=False, label="",
                  results=None, full=False, messages=(), deep=False, no_cache=False, strict=False, hook=False, env=None):
         self.repo, self.cfg, self.changes = repo, cfg, changes
-        self.strict = strict                   # `audit --strict`: judge a person's tree by the agent's rule set
-        self.messages = list(messages)         # commit messages (and PR text) of the change, for review.claim_mismatch
-        self.deep = deep                       # `review` / `check --deep`: the reviewer checks run
+        self.strict = strict  # `audit --strict`: judge a person's tree by the agent's rule set
+        self.messages = list(messages)  # commit messages (and PR text) of the change, for review.claim_mismatch
+        self.deep = deep  # `review` / `check --deep`: the reviewer checks run
         self.no_cache = no_cache
-        self.full = full                       # `check --all`: every tracked file, as if newly added
+        self.full = full  # `check --all`: every tracked file, as if newly added
         self.results = results or ResultCache(enabled=False)
         self.mode, self.base, self.head = mode, base, head
         self.provenance, self.registry, self.merge, self.label = provenance, registry, merge, label
@@ -2035,17 +2035,17 @@ class Context:
         self._texts: dict = {}
         self._asts: dict = {}
         self._lex: dict = {}
-        self._path_flags: dict = {}    # path -> (ignored, is_test): pure in the config, asked once per added line
-        self.lang_notes: list = []     # "lang.fallback: ..." (shown with -v)
-        self.captures: list = []       # notes lists of the cached checks being computed (see add_lang_note)
+        self._path_flags: dict = {}  # path -> (ignored, is_test): pure in the config, asked once per added line
+        self.lang_notes: list = []  # "lang.fallback: ..." (shown with -v)
+        self.captures: list = []  # notes lists of the cached checks being computed (see add_lang_note)
         self.parse_failures: set = set()
-        self.oversize: set = set()     # blobs a check asked for as text and that were over MAX_BYTES (not parsed)
+        self.oversize: set = set()  # blobs a check asked for as text and that were over MAX_BYTES (not parsed)
         env = os.environ if env is None else env
         self.budget = FileBudget(file_time_limit(cfg["gate"], hook), key_scan_cap(env), slow_rule(env),
-                                 timings=env.get("AIGATE_PROFILE_CHECKS") == "1")
-        self.cache: dict = {}          # per-run memo shared by checkers
-        self.baseline: set = set()     # (rule, path, fingerprint) accepted by .aigate/baseline.json
-        self.baseline_whole = False    # a person's first push of a branch the remote has none of: judged like an audit
+                timings=env.get("AIGATE_PROFILE_CHECKS") == "1")
+        self.cache: dict = {}  # per-run memo shared by checkers
+        self.baseline: set = set()  # (rule, path, fingerprint) accepted by .aigate/baseline.json
+        self.baseline_whole = False  # a person's first push of a branch the remote has none of: judged like an audit
 
     @property
     def agent(self) -> bool:
@@ -2104,7 +2104,7 @@ class Context:
                 except ValueError:
                     pass
                 except (RecursionError, MemoryError):
-                    self.parse_failures.add(failure)     # transient: not a verdict the result cache may keep
+                    self.parse_failures.add(failure)  # transient: not a verdict the result cache may keep
             self._asts[key] = (tree, err)
         return self._asts[key]
 
@@ -2121,7 +2121,7 @@ class Context:
                 try:
                     lx = lex_text(text, spec.lex)
                 except LexError as e:
-                    if str(e) in LEX_TRANSIENT:           # out of time or stack: not a verdict the result cache may keep
+                    if str(e) in LEX_TRANSIENT:  # out of time or stack: not a verdict the result cache may keep
                         self.parse_failures.add((fc.path, which, "lex"))
                     self.add_lang_note(f"lang.fallback: {fc.path}: {e}; line-based checks used")
             self._lex[key] = lx
@@ -2171,7 +2171,7 @@ class Context:
             yield fc
 
 
-# --------------------------------------------------------------------------- result cache
+# ---------- result cache
 
 # How far a rule's result depends on its own file. Only the checks of "file" rules (a pure function of one file's blobs, its
 # added and removed lines, its path and the configuration) are routed through the result cache, which remembers only that they
@@ -2187,11 +2187,11 @@ RULE_CACHE_CLASS = {
         "security.verification_disabled", "security.insecure_default", "security.weak_crypto", "security.xss",
         "perf.nested_loops", "perf.quadratic_pattern", "perf.call_in_loop", "perf.exponential_recursion",
         "size.function_length", "size.complexity", *dict(FILE_STAGES)["infra"]), "file"),
-    **dict.fromkeys(("secrets.env_file", "size.file_length", "gate.not_scanned"), "file-uncached"),   # per file, but not routed through the cache
+    **dict.fromkeys(("secrets.env_file", "size.file_length", "gate.not_scanned"), "file-uncached"),  # per file, but not routed through the cache
     **dict.fromkeys(("scope.forbidden_path", "scope.out_of_scope", "gate.config_changed",
                      "tests.assertions_removed", "tests.skip_added", "tests.deleted", "tests.focused", "tests.trivial_assert",
                      "tests.no_assertions", "tests.expected_changed", "tests.harness_tamper", "tests.config_changed",
-                     "tests.internals_touched"), "change"),                       # read other changes, provenance or the scope
+        "tests.internals_touched"), "change"),  # read other changes, provenance or the scope
     **dict.fromkeys(("code.duplicate_block", "size.diff_budget"), "cross-file"),
     **dict.fromkeys(("gate.baseline_changed", "gate.config_invalid", "gate.version_too_old", "gate.version_too_new",
                      "gate.error", "gate.bypassed", "gate.trailer_mismatch", *INTEGRITY_RULES), "run"),
@@ -2241,7 +2241,7 @@ def _could_carry_secret(ctx, fc, text) -> bool:
     words = [w for w in _WORD_SPLIT.split(text) if len(w) >= 10]
     for w in words:
         if not (_PLAIN_WORD.fullmatch(w) and (not any(c.isdigit() for c in w) or "_" in w or "." in w)):
-            return True                                          # a long token with digits or symbols: a key or a password
+            return True  # a long token with digits or symbols: a key or a password
     try:
         forms = _spellings(text) if any(len(w) >= 16 for w in words) else {text}
         for form in forms:
@@ -2249,9 +2249,9 @@ def _could_carry_secret(ctx, fc, text) -> bool:
                 if provider_findings(ctx, fc, 1, variant, "", set()) or provider_findings(ctx, fc, 1, variant[::-1], "", set()):
                     return True
         probe = dataclasses.replace(fc, path="payload.txt", old_path=None, added={1: text}, removed=[], new_spec=None,
-                                    old_spec=None)
+                old_spec=None)
         return bool(secret_findings(ctx, probe, 1, text))
-    except Exception:                                            # a guard that cannot decide says no
+    except Exception:  # a guard that cannot decide says no
         return True
 
 
@@ -2315,12 +2315,12 @@ class ResultCache:
     def __init__(self, directory=None, enabled=True, max_mb=50):
         self.dir, self.root, self._secret, self._wants_key = directory, None, None, False
         self.cap = int(float(max_mb) * 1024 * 1024)
-        self.shards: dict = {}            # "ab" -> {key: [t, mac, payload]}, loaded on first use
-        self.dirty: set = set()           # shards with changes to write
-        self.dropped: dict = {}           # shard -> keys found bad (never merged back from disk)
-        self.touched: dict = {}           # path -> True while every cached check of the file hit
+        self.shards: dict = {}  # "ab" -> {key: [t, mac, payload]}, loaded on first use
+        self.dirty: set = set()  # shards with changes to write
+        self.dropped: dict = {}  # shard -> keys found bad (never merged back from disk)
+        self.touched: dict = {}  # path -> True while every cached check of the file hit
         self.bad = self.bad_shards = 0
-        self.deferred: list = []          # clean verdicts waiting for their file's total time (see _maybe_store)
+        self.deferred: list = []  # clean verdicts waiting for their file's total time (see _maybe_store)
         self._salt = self._cfg = self._cfg_digest = None
         if not enabled or not directory:
             return
@@ -2363,7 +2363,7 @@ class ResultCache:
         except FileNotFoundError:
             return {}
         except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, MemoryError):
-            self.bad_shards += count                         # the merge in _save_shard reads it again: counted once
+            self.bad_shards += count  # the merge in _save_shard reads it again: counted once
             return {}
 
     def _verified(self, key, entry):
@@ -2396,7 +2396,7 @@ class ResultCache:
             self.dropped.setdefault(name, set()).add(key)
             self.dirty.add(name)
             return None
-        if now - entry[0] > 86400:                         # keep files that keep being checked
+        if now - entry[0] > 86400:  # keep files that keep being checked
             entry[0] = now
             self.dirty.add(name)
         return payload[0], payload[1]
@@ -2466,7 +2466,7 @@ class ResultCache:
             budget.mark(key, stage, fc, "cap" if stage == "secrets" else "limit")
             return [] if base is None else list(base)
         budget.finish(key, stage)
-        if base and key in budget.dead and found is not base:      # the secrets stage hit its cap: keep what the provider pass found
+        if base and key in budget.dead and found is not base:  # the secrets stage hit its cap: keep what the provider pass found
             have = {(f.rule, f.line, f.key) for f in found}
             found = list(found) + [f for f in base if (f.rule, f.line, f.key) not in have]
         return found
@@ -2475,7 +2475,7 @@ class ResultCache:
         """The findings of `compute()` for `fc`; a good entry says it found nothing, so a hit returns no findings. With `base`
         (the findings that are always recomputed, e.g. the provider-key pass) a hit returns a copy of `base`."""
         if ctx.agent or not fc.new_sha or set(fc.new_sha) == {"0"} or ctx.budget.slows(stage_name(check), fc.path) \
-                or not self.enabled:                  # an agent never even loads the key; a file the test variable slows skips the cache
+                or not self.enabled:  # an agent never even loads the key; a file the test variable slows skips the cache
             return compute() if base is None else list(compute())
         key = self.key_for(check, ctx, fc)
         hit = self.lookup(key)
@@ -2497,13 +2497,13 @@ class ResultCache:
 
     def _maybe_store(self, key, check, ctx, fc, found, notes, base) -> None:
         if (fc.path, fc.new_sha, fc.old_sha, check[len(stage_name(check)):].strip()) in ctx.budget.dead:
-            return                                         # a file that ran out of time is no verdict (not even for an earlier stage)
+            return  # a file that ran out of time is no verdict (not even for an earlier stage)
         if ctx.parse_failures and any(k[0] in (fc.path, fc.old_path) for k in ctx.parse_failures):
-            return                                         # a parser or lexer that gave up is no verdict
+            return  # a parser or lexer that gave up is no verdict
         if fc.new_spec in ctx.oversize:
-            return                                         # a file that was not parsed is no verdict either (it is listed every run)
+            return  # a file that was not parsed is no verdict either (it is listed every run)
         if found:
-            return                                         # only "nothing at all" is stored, never a finding
+            return  # only "nothing at all" is stored, never a finding
         if ctx.budget.limit:
             # A file's stages share one time limit, and a cached stage costs no time. So that the answer for a file does not
             # depend on the cache, a verdict is stored only when the file's stages together stayed inside the limit (then no
@@ -2528,7 +2528,7 @@ class ResultCache:
             misses = sorted(p for p, ok in self.touched.items() if not ok)
             if misses:
                 PROFILE["cache_miss_paths"] = misses
-        if self.deferred:                                  # (never touches the key of a run that stored nothing)
+        if self.deferred:  # (never touches the key of a run that stored nothing)
             self._store_deferred()
         if not self.dirty or not self.enabled:
             return
@@ -2545,15 +2545,15 @@ class ResultCache:
     def _save_shard(self, name, now) -> None:
         mine = self.shards.get(name, {})
         gone = self.dropped.get(name, set())
-        merged = {k: v for k, v in self._read_shard(name, count=False).items() if k not in gone}      # what others wrote meanwhile
+        merged = {k: v for k, v in self._read_shard(name, count=False).items() if k not in gone}  # what others wrote meanwhile
         for k, v in mine.items():
             if k not in merged or (isinstance(v, list) and isinstance(merged[k], list) and v[0] >= merged[k][0]):
                 merged[k] = v
         merged = {k: v for k, v in merged.items() if isinstance(v, list) and v and isinstance(v[0], (int, float))
                   and now - v[0] < self.MAX_AGE}
-        limit = min(max(4096, self.cap // 64), self.MAX_SHARD_BYTES)            # a shard bigger than the read limit is ignored
+        limit = min(max(4096, self.cap // 64), self.MAX_SHARD_BYTES)  # a shard bigger than the read limit is ignored
         data = json.dumps({"v": self.VERSION, "entries": merged}, separators=(",", ":"))
-        if len(data) > limit:                                          # one shard may not take more than its share
+        if len(data) > limit:  # one shard may not take more than its share
             for k in sorted(merged, key=lambda k: (merged[k][0], k)):
                 del merged[k]
                 data = json.dumps({"v": self.VERSION, "entries": merged}, separators=(",", ":"))
@@ -2568,7 +2568,7 @@ class ResultCache:
             try:
                 _write_private(path, data)
                 return
-            except PermissionError:                                    # Windows: a reader holds it open; a lost race is a recompute
+            except PermissionError:  # Windows: a reader holds it open; a lost race is a recompute
                 if attempt == 2:
                     return
                 time.sleep(0.01)
@@ -2594,7 +2594,7 @@ class ResultCache:
             pass
         if sum(sizes.values()) <= self.cap:
             return
-        everything = []                                                # (t, key, shard): oldest first
+        everything = []  # (t, key, shard): oldest first
         for name in sizes:
             for k, v in self._shard(name).items():
                 if isinstance(v, list) and v and isinstance(v[0], (int, float)):
@@ -2680,7 +2680,7 @@ def _load_cache_secret(directory):
             secret = _read_retry(key_path)
             if len(secret) == 32:
                 return secret
-            time.sleep(0.01)                                       # perhaps another run is still writing it
+            time.sleep(0.01)  # perhaps another run is still writing it
         except FileNotFoundError:
             os.makedirs(directory, exist_ok=True)
             try:
@@ -2692,7 +2692,7 @@ def _load_cache_secret(directory):
                 fh.write(os.urandom(32))
     os.makedirs(directory, exist_ok=True)
     secret = os.urandom(32)
-    _write_private(key_path, secret)                               # a damaged key file is replaced
+    _write_private(key_path, secret)  # a damaged key file is replaced
     return secret
 
 
@@ -2735,7 +2735,7 @@ def _same_text(a, b) -> bool:
     return isinstance(a, str) and isinstance(b, str) and len(a) == len(b) and sum(x != y for x, y in zip(a, b)) == 0
 
 
-# --------------------------------------------------------------------------- registry lookups
+# ---------- registry lookups
 
 MISSING = "missing"
 _NOT_CACHED = object()
@@ -2750,7 +2750,7 @@ def default_cache_dir() -> str:
     return os.path.join(base, "aigate-lite")
 
 
-_TLS: dict = {}         # the one TLS context of this run ("ctx") and the note its creation produced ("note")
+_TLS: dict = {}  # the one TLS context of this run ("ctx") and the note its creation produced ("note")
 
 
 def tls_context():
@@ -2768,9 +2768,9 @@ def tls_context():
             ctx.load_default_certs()
             keylog = os.environ.get("SSLKEYLOGFILE")
             _TLS["note"] = (f"SSLKEYLOGFILE={keylog} cannot be written; continuing without TLS key logging "
-                            f"({type(e).__name__}; fix: unset SSLKEYLOGFILE or point it at a writable file)"
-                            if keylog else f"TLS setup failed ({type(e).__name__}: {e}); continuing with the "
-                            "system certificates (verification stays on)")
+                    f"({type(e).__name__}; fix: unset SSLKEYLOGFILE or point it at a writable file)"
+                    if keylog else f"TLS setup failed ({type(e).__name__}: {e}); continuing with the "
+                    "system certificates (verification stays on)")
         _TLS["ctx"] = ctx
     return _TLS["ctx"]
 
@@ -2783,7 +2783,7 @@ def is_local_error(e) -> bool:
     import ssl
     import urllib.error
     return (isinstance(e, OSError) and not isinstance(e, (urllib.error.URLError, ConnectionError, TimeoutError,
-                                                           socket.gaierror, socket.herror, ssl.SSLError)))
+            socket.gaierror, socket.herror, ssl.SSLError)))
 
 
 def local_reason(e) -> str:
@@ -2844,10 +2844,10 @@ class Registry:
         self.dirty = False
         self.failures = 0
         self.failure_reason = None
-        self.local_failures = 0          # failures on this machine (a file, a permission): never "could not reach"
+        self.local_failures = 0  # failures on this machine (a file, a permission): never "could not reach"
         self.local_reason = None
-        self.local_names: set = set()    # package names whose lookup failed locally
-        self.cache_error = None          # why the disk cache could not be written (lookups still ran, memory only)
+        self.local_names: set = set()  # package names whose lookup failed locally
+        self.cache_error = None  # why the disk cache could not be written (lookups still ran, memory only)
         if use_cache and self.fixture is None:
             self.cache_path = os.path.join(default_cache_dir(), "registry-v1.json")
             try:
@@ -2888,7 +2888,7 @@ class Registry:
         if len(osv) > 1:
             self._osv_batch(osv)
             keys = [k for k in keys if k not in self.mem]
-        tls_context()                    # once, before the threads
+        tls_context()  # once, before the threads
         import concurrent.futures
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
             list(pool.map(self.get, keys))
@@ -2914,7 +2914,7 @@ class Registry:
         for i in range(0, len(keys), 1000):
             chunk = keys[i:i + 1000]
             body = json.dumps({"queries": [{"package": {"name": k[2], "ecosystem": self.OSV_ECOSYSTEM[k[1]]},
-                                            "version": k[3]} for k in chunk]}).encode()
+                    "version": k[3]} for k in chunk]}).encode()
             try:
                 if time.monotonic() > self.deadline:
                     return
@@ -2923,7 +2923,7 @@ class Registry:
                 if not isinstance(results, list) or len(results) != len(chunk):
                     raise ValueError("unexpected OSV response")
             except (urllib.error.URLError, OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-                self._failed(e, chunk[0])                 # one failure per batch call, as before
+                self._failed(e, chunk[0])  # one failure per batch call, as before
                 for k in chunk:
                     self.mem[k] = None
                     if is_local_error(e):
@@ -3001,7 +3001,7 @@ class Registry:
                     return self._http(f"{GO_PROXY}/{go_escape(name)}/@latest")[0] == 200
                 if eco == "pypi":
                     return self._http(f"https://pypi.org/pypi/{norm_py(name)}/json", method="HEAD")[0] == 200
-                if eco == "maven":                   # group:artifact:version, asked by its .pom file
+                if eco == "maven":  # group:artifact:version, asked by its .pom file
                     folder, _, version = name.rpartition(":")
                     if not MAVEN_NAME.fullmatch(folder) or not MAVEN_PART.fullmatch(version):
                         return False
@@ -3018,23 +3018,23 @@ class Registry:
                 return when if isinstance(when, str) and when else None
             if kind == "fixed":
                 best, failed = None, False
-                for vid in (self.vulns(eco, name, key[3]) or [])[:5]:        # a few advisories are enough to name a fix
+                for vid in (self.vulns(eco, name, key[3]) or [])[:5]:  # a few advisories are enough to name a fix
                     status, raw = self._http("https://api.osv.dev/v1/vulns/" + urllib.parse.quote(str(vid), safe=""))
                     failed = failed or status != 200
                     if status == 200:
                         fx = osv_fixed(json.loads(raw), self.OSV_ECOSYSTEM[eco], name, key[3])
                         if fx and (best is None or _cmp(release_tuple(fx), release_tuple(best)) > 0):
-                            best = fx           # the version that fixes all of them
-                return best or (None if failed else "")       # a failed lookup is not remembered as "no fix"
+                            best = fx  # the version that fixes all of them
+                return best or (None if failed else "")  # a failed lookup is not remembered as "no fix"
             if kind == "downloads":
                 if eco == "npm":
                     status, raw = self._http("https://api.npmjs.org/downloads/point/last-week/"
-                                             + urllib.parse.quote(name, safe="@/"))
+                            + urllib.parse.quote(name, safe="@/"))
                     return int(json.loads(raw).get("downloads", 0)) if status == 200 else 0
                 status, raw = self._http(f"https://pypistats.org/api/packages/{norm_py(name)}/recent")
                 return int(json.loads(raw)["data"]["last_week"]) if status == 200 else 0
             body = json.dumps({"package": {"name": name, "ecosystem": self.OSV_ECOSYSTEM[eco]},
-                               "version": key[3]}).encode()
+                    "version": key[3]}).encode()
             status, raw = self._http("https://api.osv.dev/v1/query", method="POST", body=body)
             return sorted({v["id"] for v in json.loads(raw).get("vulns", []) if v.get("id")}) if status == 200 else None
         except (urllib.error.URLError, OSError, ValueError, KeyError, TypeError, AttributeError) as e:
@@ -3075,7 +3075,7 @@ class Registry:
     def _fetch_info_crates(self, name):
         """The sparse index file of a crate: one JSON line per release, in the order of publication."""
         if not CRATE_NAME.fullmatch(name):
-            return MISSING                                     # crates.io cannot hold it, so it is not sent either
+            return MISSING  # crates.io cannot hold it, so it is not sent either
         status, raw = self._http(crate_url(name))
         if status != 200:
             return MISSING
@@ -3165,7 +3165,7 @@ class Registry:
                 pass
 
 
-# --------------------------------------------------------------------------- languages: lexer
+# ---------- languages: lexer
 
 # One generic lexer, driven by a per-language LexConfig. It does not tokenise: it classifies every character of a
 # file as code, string or comment, so a rule can ask "does this match start in code?" (`t.Skip(` inside a string or
@@ -3174,9 +3174,9 @@ class Registry:
 # invents one. Secrets scanning does not use the lexer at all.
 
 CODE, STR, COM = 0, 1, 2
-LEX_SECONDS = 2.0          # per file; a slower lex is abandoned (fallback)
-LEX_TRANSIENT = ("timeout", "structure analysis too slow", "recursion")     # depend on the machine's speed or stack
-LEX_DEPTH = 40             # nested interpolations / block comments
+LEX_SECONDS = 2.0  # per file; a slower lex is abandoned (fallback)
+LEX_TRANSIENT = ("timeout", "structure analysis too slow", "recursion")  # depend on the machine's speed or stack
+LEX_DEPTH = 40  # nested interpolations / block comments
 
 
 class LexError(Exception):
@@ -3223,23 +3223,23 @@ def _record(cls_name, /, **fields):
 # available to `close` as {g1} (Rust r#"..."#, C# triple-quoted raw strings, Ruby %q(...) delimiters, heredoc tags).
 StrForm = _record(
     "StrForm", open=_REQUIRED,
-    close='"',              # literal terminator ({g1} = first group of `open`); a line regex for heredocs
-    kind="quote",           # quote | regex | heredoc | pct
-    esc="\\",              # escape character ("" = none)
-    double=False,           # a doubled terminator is an escaped one (C# verbatim strings)
-    nl=True,                # may span lines (False: an unterminated literal ends at the end of its line)
-    interp="",              # opens code inside the string ("${", "#{", "{")
-    interp_double=False,    # "{{" is a literal brace (C# $"...")
-    expr=False)             # only where an expression may start (JS regex literals, Ruby %w[...])
+    close='"',  # literal terminator ({g1} = first group of `open`); a line regex for heredocs
+    kind="quote",  # quote | regex | heredoc | pct
+    esc="\\",  # escape character ("" = none)
+    double=False,  # a doubled terminator is an escaped one (C# verbatim strings)
+    nl=True,  # may span lines (False: an unterminated literal ends at the end of its line)
+    interp="",  # opens code inside the string ("${", "#{", "{")
+    interp_double=False,  # "{{" is a literal brace (C# $"...")
+    expr=False)  # only where an expression may start (JS regex literals, Ruby %w[...])
 LexConfig = _record(
     "LexConfig",
-    line_comments=(),       # ("//", "#")
-    block_comments=(),      # ((open regex, close literal, nested), ...)
-    strings=())             # StrForm, in priority order (longest openers first)
+    line_comments=(),  # ("//", "#")
+    block_comments=(),  # ((open regex, close literal, nested), ...)
+    strings=())  # StrForm, in priority order (longest openers first)
 
 
 EXPR_KEYWORDS = frozenset("return typeof instanceof in of new delete void throw case do else yield await "
-                          "when puts print p if unless while until and or not then".split())
+        "when puts print p if unless while until and or not then".split())
 BRACE_PAIRS = {"(": ")", "[": "]", "{": "}", "<": ">"}
 _LEX_RES: dict = {}
 _QUOTE_CHARS = re.compile(r"""['"`]""")
@@ -3249,19 +3249,19 @@ JS_KEYWORDS = frozenset("return typeof instanceof in of new delete void throw ca
 QUOTE_KEYWORDS = EXPR_KEYWORDS | {"from", "default", "import", "export", "extends", "with", "as", "static", "get", "set"}
 # what a closed single-line "string" may hold if its quotes were really in non-code text and the span covers real code
 _CODE_IN_QUOTES = re.compile(r";\s*(?:(?:const|let|var|return|throw|await|if|for|while|function|import|export)\b|[A-Za-z_$][\w$.]*\()|"
-                             r"(?:&&|\|\||\+)\s*[A-Za-z_$][\w$.]*\(|\b(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=|"
-                             r"[\w$\]]\s*(?<![=!<>])=(?!=)\s*[A-Za-z_$][\w$.]*\(|[\w$]\([^()]*\)\s*;")
+        r"(?:&&|\|\||\+)\s*[A-Za-z_$][\w$.]*\(|\b(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=|"
+        r"[\w$\]]\s*(?<![=!<>])=(?!=)\s*[A-Za-z_$][\w$.]*\(|[\w$]\([^()]*\)\s*;")
 
 
 def _expr_start(text: str, pos: int) -> bool:
     """May an expression start at `pos`? (after an operator, an opening bracket or a keyword; not after a value)."""
-    if text[pos - 1:pos] == "<":                       # JSX closing tag: </div>
+    if text[pos - 1:pos] == "<":  # JSX closing tag: </div>
         return False
     head = text[max(0, pos - 48):pos].rstrip()
     if not head:
         return True
     c = head[-1]
-    if head.endswith(("++", "--")):                     # a postfix operator ends a value: n++ / 2
+    if head.endswith(("++", "--")):  # a postfix operator ends a value: n++ / 2
         return False
     if c in "([{,;:=!&|?+-*%<>~^":
         return True
@@ -3315,9 +3315,9 @@ class _Scanner:
         self.base, self.braced = _lex_regexes(cfg)
         self.deadline = time.monotonic() + LEX_SECONDS
         self.steps = 0
-        self.skip = None                 # (start, end): heredoc bodies of the current line, already consumed
-        self.first_bad = None            # offset of the first single-line quote left unclosed at its line end, or of a division sign that
-        self.probe_budget = 300_000      # could be a regex holding a quote (see Lexed.trusted_until, regex_could_start)
+        self.skip = None  # (start, end): heredoc bodies of the current line, already consumed
+        self.first_bad = None  # offset of the first single-line quote left unclosed at its line end, or of a division sign that
+        self.probe_budget = 300_000  # could be a regex holding a quote (see Lexed.trusted_until, regex_could_start)
 
     def mark(self, a, b, kind):
         if b > a:
@@ -3344,7 +3344,7 @@ class _Scanner:
                     raise LexError("unterminated interpolation")
                 return self.n
             s, name = m.start(), m.lastgroup
-            if self.skip and s >= self.skip[0] and s < self.skip[1]:      # inside a consumed heredoc body
+            if self.skip and s >= self.skip[0] and s < self.skip[1]:  # inside a consumed heredoc body
                 pos = self.skip[1]
                 continue
             if name == "ob":
@@ -3366,15 +3366,15 @@ class _Scanner:
                 form = self.cfg.strings[int(name[1:])]
                 if form.expr and not _expr_start(text, s):
                     if form.kind == "regex" and self.first_bad is None and self.regex_could_start(s):
-                        self.first_bad = s                   # read as division, but a regex holding a quote may be what it is
+                        self.first_bad = s  # read as division, but a regex holding a quote may be what it is
                     pos = m.end() if form.kind != "regex" else s + 1
                     continue
                 if self.first_bad is None:
                     if form.kind == "regex":
                         if self.regex_is_doubtful(s):
-                            self.first_bad = s               # read as a regex, but it may be a division that swallows code
+                            self.first_bad = s  # read as a regex, but it may be a division that swallows code
                     elif form.kind == "quote" and not form.nl and self.quote_after_value(s):
-                        self.first_bad = s                   # `Don't`: not where a string can start, so not a string
+                        self.first_bad = s  # `Don't`: not where a string can start, so not a string
                 pos = self.string(form, m, depth)
 
     def quote_after_value(self, s) -> bool:
@@ -3431,7 +3431,7 @@ class _Scanner:
 
     def string(self, form, m, depth):
         start, pos = m.start(), m.end()
-        inner = m.groups()[m.lastindex:]                   # this form's own groups follow its wrapper group
+        inner = m.groups()[m.lastindex:]  # this form's own groups follow its wrapper group
         if form.kind == "regex":
             return self.regex_literal(start, pos)
         if form.kind == "heredoc":
@@ -3444,11 +3444,11 @@ class _Scanner:
             self.tick()
             c = rx.search(text, pos)
             if c is None:
-                raise LexError("unterminated string")      # an unterminated string would swallow everything after it
+                raise LexError("unterminated string")  # an unterminated string would swallow everything after it
             kind = c.lastgroup
-            if kind is None:                                  # an escape sequence
+            if kind is None:  # an escape sequence
                 pos = c.end()
-            elif kind == "n":                                 # a single-line literal ended unclosed at the newline
+            elif kind == "n":  # a single-line literal ended unclosed at the newline
                 if self.first_bad is None:
                     self.first_bad = start
                 self.mark(seg, c.start(), STR)
@@ -3458,16 +3458,16 @@ class _Scanner:
                     pos = c.end() + len(close)
                     continue
                 if not form.nl and self.first_bad is None and _CODE_IN_QUOTES.search(text, start + 1, c.start()):
-                    self.first_bad = start                    # a "string" that holds `; const h = f(` is code between two stray quotes
+                    self.first_bad = start  # a "string" that holds `; const h = f(` is code between two stray quotes
                 self.mark(seg, c.end(), STR)
                 return c.end()
-            else:                                             # an interpolation opens
+            else:  # an interpolation opens
                 if form.interp_double and text.startswith(form.interp, c.end()):
                     pos = c.end() + len(form.interp)
                     continue
                 self.mark(seg, c.end(), STR)
                 pos = self.code(c.end(), depth + 1, True)
-                self.mark(pos - 1, pos, STR)                  # the closing brace belongs to the string again
+                self.mark(pos - 1, pos, STR)  # the closing brace belongs to the string again
                 seg = pos
 
     def regex_could_start(self, s) -> bool:
@@ -3509,7 +3509,7 @@ class _Scanner:
                 pos += 2
                 continue
             if ch == "\n":
-                return start + 1                              # not a regex after all: a division sign
+                return start + 1  # not a regex after all: a division sign
             if ch == "[":
                 in_class = True
             elif ch == "]":
@@ -3676,7 +3676,7 @@ def python_lex(text):
     for ln in text.split("\n"):
         starts.append(off)
         off += len(ln) + 1
-    kinds = bytearray(len(text))                              # CODE is 0
+    kinds = bytearray(len(text))  # CODE is 0
     depth, begin = 0, None
 
     def mark(a, b, kind):
@@ -3690,7 +3690,7 @@ def python_lex(text):
                     mark(tok.start, tok.end, STR)
             elif name == "COMMENT":
                 mark(tok.start, tok.end, COM)
-            elif name in ("FSTRING_START", "TSTRING_START"):   # 3.12+: an f-string is several tokens; all of it is a string
+            elif name in ("FSTRING_START", "TSTRING_START"):  # 3.12+: an f-string is several tokens; all of it is a string
                 if depth == 0:
                     begin = tok.start
                 depth += 1
@@ -3725,11 +3725,11 @@ class PyLazy:
         lx = self._view()
         return lx.line(n) if lx is not None else ""
 
-    def __getattr__(self, name):                    # region, search, masked, kind_at: only reached once line() matched
+    def __getattr__(self, name):  # region, search, masked, kind_at: only reached once line() matched
         return getattr(self._view(), name)
 
 
-# --------------------------------------------------------------------------- languages: specs
+# ---------- languages: specs
 
 # A LanguageSpec bundles everything the checks need to know about one language. Specs are built on first use
 # (their regexes are compiled then), so a commit without Go files never pays for the Go tables. Adding a language
@@ -3739,21 +3739,21 @@ class PyLazy:
 # source files ("src"), test files ("test") or both ("any"). `needs` is an optional regex that must match the
 # file's code (e.g. an import) for the rule to apply; `also` must match the line with comments blanked.
 LineRule = _record("LineRule", rule=_REQUIRED, rx=_REQUIRED, what=_REQUIRED, where=CODE, scope="any", needs=None,
-                   also=None)
+        also=None)
 LanguageSpec = _record(
     "LanguageSpec", name=_REQUIRED, lex=_REQUIRED,
-    eco="",                 # registry ecosystem ("go"); "" = no dependency checks
-    rules=(),               # LineRule, language specific (the shared ones live in the line checks)
-    func=(),                # regexes with a (?P<name>) group: where a function starts
-    loop=None,              # regex: loop keywords
-    loop_header="paren",    # "paren": for (...) {   "eol": for ... {
-    branch=None,            # regex: decision points (complexity = 1 + matches)
+    eco="",  # registry ecosystem ("go"); "" = no dependency checks
+    rules=(),  # LineRule, language specific (the shared ones live in the line checks)
+    func=(),  # regexes with a (?P<name>) group: where a function starts
+    loop=None,  # regex: loop keywords
+    loop_header="paren",  # "paren": for (...) {   "eol": for ... {
+    branch=None,  # regex: decision points (complexity = 1 + matches)
     same_line_brace=False,  # a function body's { is on the line of its header (Go)
-    test_skip=None,         # regex: a skipped test (added lines of test files)
-    test_assert=None,       # regex: one assertion
-    test_case=None,         # regex with a (?P<name>) group: one test function
-    swallow=None,           # regex: a header whose block, closed on the next line, drops an error
-    tests=())               # extra test-file globs
+    test_skip=None,  # regex: a skipped test (added lines of test files)
+    test_assert=None,  # regex: one assertion
+    test_case=None,  # regex with a (?P<name>) group: one test function
+    swallow=None,  # regex: a header whose block, closed on the next line, drops an error
+    tests=())  # extra test-file globs
 
 
 _SPEC_EXT = {".go": "go", ".js": "js", ".jsx": "js", ".mjs": "js", ".cjs": "js", ".ts": "js", ".tsx": "js",
@@ -3794,9 +3794,9 @@ def _spec_js() -> LanguageSpec:
 
 def _spec_go() -> LanguageSpec:
     lex = LexConfig(line_comments=("//",), block_comments=((r"/\*", "*/", False),),
-                    strings=(StrForm(r"`", "`", esc=""), StrForm(r'"', '"', nl=False), StrForm(r"'", "'", nl=False)))
+            strings=(StrForm(r"`", "`", esc=""), StrForm(r'"', '"', nl=False), StrForm(r"'", "'", nl=False)))
     sql = r"(?:select|insert|update|delete)\b"
-    lit = r"(?:[^\"`\\]|\\.)*"                 # the inside of a string literal, escapes included
+    lit = r"(?:[^\"`\\]|\\.)*"  # the inside of a string literal, escapes included
     q =r"\.(?:Query|QueryRow|Exec|QueryContext|QueryRowContext|ExecContext|Prepare|PrepareContext)\w*\("
     return LanguageSpec(
         "go", lex, eco="go",
@@ -3829,10 +3829,10 @@ def _spec_go() -> LanguageSpec:
         swallow=re.compile(r"\bif\s+err\s*!=\s*nil\s*\{\s*$"), tests=("*_test.go",))
 
 
-# --------------------------------------------------------------------------- languages: structure (braces)
+# ---------- languages: structure (braces)
 
 FuncInfo = _record("FuncInfo", name=_REQUIRED, line=_REQUIRED, end=_REQUIRED, length=_REQUIRED,
-                   complexity=_REQUIRED, depth=_REQUIRED, deepest=_REQUIRED)
+        complexity=_REQUIRED, depth=_REQUIRED, deepest=_REQUIRED)
 
 
 def _brace_pairs(ct: str) -> dict:
@@ -3862,7 +3862,7 @@ def _body_open(ct, pos, spec, pairs) -> int:
     """Index of the { that opens a function body whose header ends at `pos`, or -1 (no body here)."""
     if ct[pos - 1] == "{":
         return pos - 1
-    depth, i, n = (1 if ct[pos - 1] == "(" else 0), pos, len(ct)       # the header regex may end inside the ( of the parameters
+    depth, i, n = (1 if ct[pos - 1] == "(" else 0), pos, len(ct)  # the header regex may end inside the ( of the parameters
     while i < n:
         c = ct[i]
         if c == "(":
@@ -3871,7 +3871,7 @@ def _body_open(ct, pos, spec, pairs) -> int:
             depth -= 1
         elif depth == 0 and c == "{":
             before = ct[max(0, i - 12):i].rstrip()
-            if before.endswith(("interface", "struct")) and i in pairs:      # a type literal in the signature
+            if before.endswith(("interface", "struct")) and i in pairs:  # a type literal in the signature
                 i = pairs[i]
             else:
                 return i
@@ -3928,7 +3928,7 @@ def analyze_functions(lx, spec) -> list:
                         brace = end + len(rest) - len(rest.lstrip())
             if brace in pairs:
                 loops.append((brace, pairs[brace], line_of(at)))
-        depth, deepest, open_ = 0, line_of(header), []      # loop bodies nest properly, so a stack gives the depth
+        depth, deepest, open_ = 0, line_of(header), []  # loop bodies nest properly, so a stack gives the depth
         for lo, hi, ln in sorted(loops):
             while open_ and open_[-1] < lo:
                 open_.pop()
@@ -3941,12 +3941,12 @@ def analyze_functions(lx, spec) -> list:
     return out
 
 
-# --------------------------------------------------------------------------- languages: checks
+# ---------- languages: checks
 
 def hit(lx, rx, line, text, where=CODE):
     """First match of `rx` in `text` (an added line) that starts in region `where`. Without a lexer (unknown
     language, or the lexer gave up) it is a plain search: the old line-based behaviour."""
-    m = rx.search(text)                         # most lines match nothing: one C-level search settles them
+    m = rx.search(text)  # most lines match nothing: one C-level search settles them
     if m is None or lx is None or lx.line(line).rstrip("\r") != text.rstrip("\r"):
         return m
     return lx.search(rx, line, where, text)
@@ -3968,7 +3968,7 @@ def string_view(ctx, fc):
     if lang is None or not STRING_VIEW.get(lang) or fc.ext in PLAIN_READING_EXTS:
         return None
     lx = ctx.lexed(fc)
-    return None if lx is not None and lx.has_jsx() else lx      # JSX inside a .js or .ts file: the plain reading, like .jsx and .tsx
+    return None if lx is not None and lx.has_jsx() else lx  # JSX inside a .js or .ts file: the plain reading, like .jsx and .tsx
 
 
 def _untrusted(lx, line) -> bool:
@@ -4037,13 +4037,13 @@ def check_lang(ctx) -> list:
 SQL_DDL = re.compile(r"[\"'`]\s*(?:create|drop|alter|truncate|grant|revoke)\b", re.I)
 SQL_OPERAND = re.compile(r"(?:\+|,)\s*([A-Za-z_][\w.]*)\s*(?=[+,)]|$)")
 SQL_IDENT_NAME = re.compile(r"(?i)^(?:table|tbl|role|schema|db|database|column|col|idx|index|view|ident|identifier|"
-                            r"partition|tenant)s?$")
+        r"partition|tenant)s?$")
 
 
 def _sql_identifier_style(text) -> bool:
     """A statement a test builds out of identifiers (DDL, GRANT, or variables named table/role/schema/db): they cannot be
     bound as parameters. Judged for people only (see Finding.human); non-test code and plain values are unchanged."""
-    if re.search(r"[+,]\s*[\w.]+\(", text):               # an operand that is a call: not judged by its name
+    if re.search(r"[+,]\s*[\w.]+\(", text):  # an operand that is a call: not judged by its name
         return False
     if SQL_DDL.search(text):
         return True
@@ -4056,7 +4056,7 @@ def _lang_file(ctx, fc, spec) -> list:
     out, test = [], bool(spec.rules) and ctx.is_test(fc.path)
     lx = ctx.lexed(fc)
     if lx is None and spec.rules:
-        return out                                   # no lexer view: the shared line checks still ran
+        return out  # no lexer view: the shared line checks still ran
     needs = {}
     for rule in spec.rules:
         if (rule.scope == "src" and test) or (rule.scope == "test" and not test):
@@ -4083,7 +4083,7 @@ def _lang_file(ctx, fc, spec) -> list:
     if lx is not None and spec.func:
         try:
             out += _structure_findings(ctx, fc, spec, lx)
-        except LexError as e:                       # too large or too slow: skip the structure rules for this file
+        except LexError as e:  # too large or too slow: skip the structure rules for this file
             if str(e) in LEX_TRANSIENT:
                 ctx.parse_failures.add((fc.path, "timeout"))
             ctx.add_lang_note(f"lang.fallback: {fc.path}: {e}; size and loop checks skipped")
@@ -4110,7 +4110,7 @@ def _structure_findings(ctx, fc, spec, lx) -> list:
                         f"{_limit_note(ctx, fc, 'function_lines')})", key=f.name)
             if ctx.is_test(fc.path):
                 made.human = test_relief(ctx, fc, "function_lines", f.length,
-                                         [lx.line(n) for n in range(f.line, f.end + 1)])
+                        [lx.line(n) for n in range(f.line, f.end + 1)])
             out.append(made)
         if f.complexity > lim["complexity"] and (o is None or f.complexity > o.complexity):
             made = make("size.complexity", fc.path, f.line,
@@ -4121,8 +4121,8 @@ def _structure_findings(ctx, fc, spec, lx) -> list:
             out.append(made)
         if f.depth >= lim["loop_depth"] and (o is None or f.depth > o.depth):
             out.append(make("perf.nested_loops", fc.path, f.deepest,
-                            f"{f.name}() nests {f.depth} loops (≈O(n^{f.depth}), estimated from brace structure)",
-                            key=f.name))
+                    f"{f.name}() nests {f.depth} loops (≈O(n^{f.depth}), estimated from brace structure)",
+                    key=f.name))
     return out
 
 
@@ -4135,6 +4135,35 @@ def _test_names(spec, lx, rows) -> list:
     return names
 
 
+GO_TABLE = _lazy(r":?=\s*(?:\[\]struct\s*\{|map\[string\]struct\s*\{|\[\](?:testCase|test|tc|tt)\w*\s*\{)")
+
+
+def _go_rows(text, rows) -> int:
+    """How many of these lines are one-line rows of a Go table test."""
+    if not text or not GO_TABLE.search(text):
+        return 0
+    lines, inside, opened = text.split("\n"), set(), None
+    for i, line in enumerate(lines, 1):
+        if opened is None and GO_TABLE.search(line):
+            opened = len(line) - len(line.lstrip())
+        elif opened is not None and line.strip() == "}" and len(line) - len(line.lstrip()) <= opened:
+            opened = None
+        elif opened is not None and TABLE_ROW.match(line):
+            inside.add(i)
+    return sum(n in inside for n, _t in rows)
+
+
+def _go_test_bodies(rows) -> dict:
+    """{test name: the words of its removed lines} of a Go test file."""
+    out, name = {}, None
+    for _n, text in rows:
+        m = re.match(r"func\s+(?:\([^)]*\)\s*)?(\w+)", text)
+        name = m.group(1) if m else name
+        if name:
+            out.setdefault(name, set()).update(re.findall(r"[A-Za-z_]\w+", text)[bool(m) * 2:])
+    return out
+
+
 def _lang_tests(ctx) -> list:
     """Skipped, shortened and deleted tests for languages whose spec describes their tests (Go)."""
     out, files = [], []
@@ -4145,7 +4174,7 @@ def _lang_tests(ctx) -> list:
             files.append((fc, spec))
     if not files:
         return out
-    all_added = set()          # (package directory | file name, test name): a test moved within the package or with its file
+    all_added = set()  # (package directory | file name, test name): a test moved within the package or with its file
     for fc, spec in files:
         if not fc.deleted:
             for n in _test_names(spec, ctx.lexed(fc), fc.added.items()):
@@ -4164,21 +4193,30 @@ def _lang_tests(ctx) -> list:
                     out.append(skip_finding(fc, line, text, _before(lx, fc, line)))
             if spec.test_assert:
                 lost = _count(old_lx, spec.test_assert, old_rows) - _count(lx, spec.test_assert, fc.added.items())
-                if lost > 0:
+                if lost > 0 and (ctx.agent or _table_gain(fc) < 2):
                     out.append(make("tests.assertions_removed", fc.path, None, f"net {lost} assertion(s) removed",
-                                    key="asserts"))
+                            key="asserts"))
+                rows = _go_rows(ctx.new_text(fc), fc.added.items()) - _go_rows(ctx.old_text(fc), fc.removed)
+                if lost <= 0 and rows < 0 and len(fc.added) < len(fc.removed):
+                    out.append(make("tests.assertions_removed", fc.path, None, f"net {-rows} row(s) of a table test removed", key="rows"))
         added_here = _test_names(spec, lx, fc.added.items()) if not fc.deleted else []
         where = fc.path.rsplit("/", 1)[0] if "/" in fc.path else ""
         gone = [n for n in removed_names if (where, n) not in all_added and (fc.name, n) not in all_added]
-        renamed = len([n for n in added_here if n not in removed_names])        # TestA -> TestB in the same file
+        renamed = len([n for n in added_here if n not in removed_names])  # TestA -> TestB in the same file
+        if gone and not ctx.agent and len(gone) > renamed:
+            if _tests_removed_code(ctx, fc) or _table_gain(fc) >= len(gone) - renamed:
+                gone = []
+            else:
+                about, names = _go_test_bodies(old_rows if fc.deleted else fc.removed), _removed_names(ctx)
+                gone = [n for n in gone if not names & about.get(n, set())]
         if len(gone) > renamed:
             out.append(make("tests.deleted", fc.path, None,
-                            f"{len(gone) - renamed} test(s) removed: {', '.join(gone[:4])}{'…' if len(gone) > 4 else ''}",
-                            key=",".join(sorted(gone))))
+                    f"{len(gone) - renamed} test(s) removed: {', '.join(gone[:4])}{'…' if len(gone) > 4 else ''}",
+                    key=",".join(sorted(gone))))
     return out
 
 
-# --------------------------------------------------------------------------- checks: secrets
+# ---------- checks: secrets
 
 PROVIDER_SECRETS = [(label, re.compile(rx)) for label, rx in [
     ("AWS access key ID", r"\b((?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16})\b"),
@@ -4209,8 +4247,8 @@ PROVIDER_SECRETS = [(label, re.compile(rx)) for label, rx in [
 # every provider pattern above needs one of these literals, so a line with none of them cannot match any of them
 # (case-insensitively, which only widens it); checked once per line before running the pattern list
 PROVIDER_LITERALS = re.compile(r"(?i)AKIA|ASIA|ABIA|ACCA|aws|gh[pousr]_|github_pat_|glpat-|xox|hooks\.slack\.com|discord|"
-                               r"_live_|AIza|GOCSPX-|sk-|hf_|npm_|pypi-|SG\.|:AA|shp(?:at|ss|ca|pa)_|do[opr]_v1_|AccountKey=|"
-                               r"-----BEGIN")
+        r"_live_|AIza|GOCSPX-|sk-|hf_|npm_|pypi-|SG\.|:AA|shp(?:at|ss|ca|pa)_|do[opr]_v1_|AccountKey=|"
+        r"-----BEGIN")
 DOC_PLACEHOLDER = re.compile(r"(?i)example|xxxx|0{8}|12345678|abcdefgh")
 CRED_WORD = (r"(?:pass(?:word|wd|phrase)?|pwd|secret|token|api[_.-]?key|apikey|access[_.-]?key|private[_.-]?key|"
              r"client[_.-]?secret|auth[_.-]?(?:key|token)|credentials?|bearer)")
@@ -4224,20 +4262,20 @@ GENERIC_UNQUOTED = re.compile(
     r"(?P<val>[^\s'\"#$]{8,200})\s*$")
 # The same literal in a form GENERIC_ASSIGN does not read. Each is tried only on a line that has what its gate looks for.
 _LITERAL = r"(?:[rbuf]{1,2})?(?P<q>['\"`])(?P<val>[^'\"`\s]{8,200})(?P=q)"
-TYPED_ASSIGN = _lazy(                                             # `API_KEY: &str = "..."`, `apiKey: string = "..."`, `apiKey string = "..."`
+TYPED_ASSIGN = _lazy(  # `API_KEY: &str = "..."`, `apiKey: string = "..."`, `apiKey string = "..."`
     r"(?i)(?P<name>[a-z0-9_]*" + CRED_WORD + r"[a-z0-9_]*)(?:\s*:\s*&?(?:'?[a-z][\w.]{0,40}\s?){1,2}(?:\[[\w., |]{1,40}\])?(?:\s*\|\s*\w{1,20})?"
     r"|\s+string)\s*=\s*" + _LITERAL)
-DEFAULT_VALUE = _lazy(                                            # `os.getenv("API_KEY", "...")`, `process.env.API_KEY || "..."`
+DEFAULT_VALUE = _lazy(  # `os.getenv("API_KEY", "...")`, `process.env.API_KEY || "..."`
     r"(?i)(?:\b(?:getenv|environ\.get)\(\s*['\"](?P<name>\w*" + CRED_WORD + r"\w*)['\"]\s*,\s*"
     r"|\bprocess\.env\.(?P<name2>\w*" + CRED_WORD + r"\w*)\s*(?:\|\||\?\?)\s*)" + _LITERAL)
-CRYPTO_KEY_ASSIGN = _lazy(                                        # `SIGNING_KEY = "..."`: only for a long value with digits
+CRYPTO_KEY_ASSIGN = _lazy(  # `SIGNING_KEY = "..."`: only for a long value with digits
     r"(?i)(?P<name>[a-z0-9_]*(?:signing|encryption|hmac|jwt|master)_?key)['\"]?\s*(?::=|=|:)\s*(?:[rbuf]{1,2})?(?P<q>['\"`])"
     r"(?P<val>(?=[^'\"`]{0,40}\d)[A-Za-z0-9+/_=-]{24,200})(?P=q)")
 BEARER_LITERAL = _lazy(r"""(?i:\bbearer)\s+(?P<val>(?=[\w.~+/=-]{0,40}\d)[A-Za-z0-9._~+/=-]{20,300})(?=['"`])""")
 CURL_USER = _lazy(r"""\bcurl\b[^|;&#]{0,300}?\s(?:-u|--user)[ =]?\s*["']?[\w.@-]{1,60}:(?P<val>[^\s"'$<>{}]{8,200})(?=["'\s]|$)""")
 JWT_RE = re.compile(r"\b(eyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,})")
 CONN_RE = re.compile(r"\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|mssql|sqlserver)://"
-                     r"(?P<user>[^\s:/@'\"]*):(?P<val>[^\s@'\"/]{3,})@(?P<host>[^\s/'\":?]+)")
+        r"(?P<user>[^\s:/@'\"]*):(?P<val>[^\s@'\"/]{3,})@(?P<host>[^\s/'\":?]+)")
 PLACEHOLDER_VALUE = re.compile(
     r"(?i)your[_-]|xxx|\*\*\*|example|change[_-]?me|placeholder|dummy|sample|fake|mock|redacted|replace[_-]?me|"
     r"insert[_-]|todo|tbd|<|>|\$\{|\{\{|%\(|%s|process\.env|os\.environ|getenv|"
@@ -4250,12 +4288,12 @@ NAME_EXCLUDE = re.compile(
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "db", "database", "postgres", "mysql", "mariadb", "redis",
                "mongo", "mongodb", "rabbitmq", "host.docker.internal"}
 DEFAULT_PASSWORDS = {"postgres", "password", "root", "admin", "secret", "example", "test", "pass", "user", "guest",
-                     "changeme", "mysql", "redis"}
+        "changeme", "mysql", "redis"}
 
 
-VAR_REF = re.compile(r"\$\$?(?:\{[A-Z_][A-Z0-9_]*[^}]*\}|[A-Z_][A-Z0-9_]*)|%[A-Z_][A-Z0-9_]*%")   # $VAR ${VAR} $$VAR %VAR% (env-style names)
-COMMAND_OUTPUT = _lazy(r"\$\([A-Za-z_][\w./-]*\)")               # "$(get_password)": one command name, no argument
-LABEL_VALUE = re.compile(r"[a-z]{2,}(?:[_-][a-z]{2,})+")        # reset_password, missing-token: a name, not a secret
+VAR_REF = re.compile(r"\$\$?(?:\{[A-Z_][A-Z0-9_]*[^}]*\}|[A-Z_][A-Z0-9_]*)|%[A-Z_][A-Z0-9_]*%")  # $VAR ${VAR} $$VAR %VAR% (env-style names)
+COMMAND_OUTPUT = _lazy(r"\$\([A-Za-z_][\w./-]*\)")  # "$(get_password)": one command name, no argument
+LABEL_VALUE = re.compile(r"[a-z]{2,}(?:[_-][a-z]{2,})+")  # reset_password, missing-token: a name, not a secret
 DOC_PATH = re.compile(r"(?i)(?:^|/)(?:docs?|documentation)/|\.(?:md|markdown|rst|adoc|txt)$|(?:^|/)readme[^/]*$")
 DOC_DEV_VALUE = re.compile(r"(?i)^(?:dev|local|demo|sample|test)[_-]")
 
@@ -4264,12 +4302,12 @@ def _looks_like_secret(name: str, val: str) -> bool:
     if NAME_EXCLUDE.search(name) or PLACEHOLDER_VALUE.search(val):
         return False
     if VAR_REF.fullmatch(val):
-        return False                                                  # a reference to an environment variable
+        return False  # a reference to an environment variable
     if COMMAND_OUTPUT.fullmatch(val):
-        return False                                                  # the output of a command: no literal in the file
-    if re.fullmatch(r"[A-Z][A-Z0-9_]{3,}", val):                    # the name of an env var, not its value
+        return False  # the output of a command: no literal in the file
+    if re.fullmatch(r"[A-Z][A-Z0-9_]{3,}", val):  # the name of an env var, not its value
         return False
-    if re.fullmatch(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+", val):       # a dotted reference
+    if re.fullmatch(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+", val):  # a dotted reference
         return False
     if val.startswith(("http://", "https://", "/", "./", "../", "~")):
         return False
@@ -4298,9 +4336,9 @@ PHRASE_MESSAGE = re.compile(
 # translation files, and test-support directories and files (test code for this rule, for a person and an agent alike;
 # examples/, samples/, scripts/ and seeds/ are deliberately not listed)
 PHRASE_SKIP_PATH = re.compile(r"(?i)(?:^|/)(?:locales?|i18n|l10n|lang|languages|translations?|intl)/|"
-                              r"\.(?:po|pot|xlf|xliff|resx|strings|arb)$|"
-                              r"(?:^|/)(?:testdata|fixtures?|testutils?|test_utils|tests?_helpers?|mocks?|__mocks__)/|"
-                              r"(?:^|/)(?:fixtures?\.[^/]+|[^/]*[_.-]fixtures?\.[^/]+|mock_[^/]*\.py)$")
+        r"\.(?:po|pot|xlf|xliff|resx|strings|arb)$|"
+        r"(?:^|/)(?:testdata|fixtures?|testutils?|test_utils|tests?_helpers?|mocks?|__mocks__)/|"
+        r"(?:^|/)(?:fixtures?\.[^/]+|[^/]*[_.-]fixtures?\.[^/]+|mock_[^/]*\.py)$")
 
 
 def _phrase_secret_name(name: str) -> bool:
@@ -4313,23 +4351,50 @@ def _looks_like_phrase(val: str) -> bool:
             and not PLACEHOLDER_VALUE.search(val) and not DOC_PLACEHOLDER.search(val))
 
 
-WORDS_VALUE = re.compile(r"[a-z]+(?:[_-][a-z]+){2,}")                   # a-strong-dev-password, definitely-not-a-token
-SHORT_ID_VALUE = re.compile(r"[a-z]{3,}(?:-[a-z]+)*-\d{1,3}")             # challenge-1: a test id, not a secret
-PATH_ID_VALUE = re.compile(r"[a-z][a-z_-]*(?:/[a-z][a-z_-]*)+")           # atlas/jwt-signing-keys: the name of a secret
-CONCAT_PREFIX = re.compile(r"[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*[_-]")       # "uac-token-" (in `"uac-token-" + unique("t")`)
+WORDS_VALUE = re.compile(r"[a-z]+(?:[_-][a-z]+){2,}")  # a-strong-dev-password, definitely-not-a-token
+SHORT_ID_VALUE = re.compile(r"[a-z]{3,}(?:-[a-z]+)*-\d{1,3}")  # challenge-1: a test id, not a secret
+PATH_ID_VALUE = re.compile(r"[a-z][a-z_-]*(?:/[a-z][a-z_-]*)+")  # atlas/jwt-signing-keys: the name of a secret
+CONCAT_PREFIX = re.compile(r"[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*[_-]")  # "uac-token-" (in `"uac-token-" + unique("t")`)
 CALL_AFTER = re.compile(r"\s*\+\s*[A-Za-z_][\w.]*\s*\(")
 CI_PATH = re.compile(r"(?i)(?:^|/)(?:\.github/workflows|\.circleci|\.buildkite)/|"
-                     r"(?:^|/)(?:\.gitlab-ci|\.travis|azure-pipelines|bitbucket-pipelines)[^/]*\.ya?ml$|(?:^|/)jenkinsfile$")
+        r"(?:^|/)(?:\.gitlab-ci|\.travis|azure-pipelines|bitbucket-pipelines)[^/]*\.ya?ml$|(?:^|/)jenkinsfile$")
 
 
-def _soft_value(val, docs, test=False, rest="", json_key=False) -> str | None:
+# a person's value that is a name, a place, a selector or a reference, by its shape or by what the variable is called
+NOT_A_VALUE_NAME = _lazy(r"(?:^|_)(?:hasher|hashers|selector|locator|template|policy|storage|store|provider|service|factory|handler|cookie|sha256|sha512|digest|"
+        r"ref|arn|radius|color|colour|shadow|spacing|font|size|theme|tokeni[sz]er\w*|storage_key|cookie_name)$|^(?:pad|eos|bos|sep|cls|unk|mask|stop)_token$|"
+        r"^(?:forgot|reset|change|new|confirm|current|show|hide)_(?:password|token)$")
+PLAIN_VALUE = _lazy(
+    r"[#.][A-Za-z][\w-]*|(?:var|rgba?|hsla?|calc|theme)\([^)]*\)|@[a-z][a-z-]*/[A-Za-z][A-Za-z_-]*|"  # selector, css, scoped package
+    r"[a-z]+(?:[.:][A-Za-z]+(?:[-_][A-Za-z]+)*)+|(?:X-)?[A-Z][a-z]+(?:-(?:[A-Z][a-z]+|ID|API))+|\[[A-Z_]+\]|"  # a translation key, a header, [SEP]
+    r"[\w./-]+\.(?:pem|key|crt|cer|p12|jks|html?|json|ya?ml|txt|toml|ini)|"  # a file
+    r"ENC\[.*|op://\S+|ref\+\S+|vault:\S+|@[a-z][a-z.]*@|(?:projects|secret|kv)/\S+", re.S)  # a reference to a secret store
+TEMPLATE_HOLE = _lazy(r"\{[A-Za-z_][\w.!:\[\]()]*\}")
+
+
+def _names_no_secret(name: str, val: str) -> bool:
+    """A person's credential-named value that is plainly not the credential: `tokenHeader = "X-Auth-Token"`, `secretName = "prod/db"`."""
+    words = _snake(re.sub(r"[.\-]+", "_", name))
+    random = len(val) >= 10 and all(re.search(c, val) for c in ("[a-z]", "[A-Z]", "[0-9]"))  # a real one under an odd name still counts
+    if (NAME_EXCLUDE.search(words) and not words.endswith("_id") or NOT_A_VALUE_NAME.search(words)) and not random:
+        return True
+    if PLAIN_VALUE.fullmatch(val):
+        return True
+    if TEMPLATE_HOLE.search(val) and re.fullmatch(r"[a-z:/_.-]*", TEMPLATE_HOLE.sub("", val)):  # "user:{id}:token"
+        return True
+    return words.endswith("token") and len(val) <= 40 and bool(re.fullmatch(r"[a-z]+|(?:[A-Z][a-z]+){2,}", val))  # a kind of token
+
+
+def _soft_value(val, docs, test=False, rest="", json_key=False, name="") -> str | None:
     """"pass" (information only) for people when a credential-named value is an identifier label such as `reset_password`
     or, in documentation, a `dev-...` placeholder. An AI agent's change keeps the finding: a passphrase of lowercase words
     looks the same as a label. Also, in a test: the path-shaped name of a secret (`atlas/jwt-signing-keys`) and a prefix
     literal that is concatenated with a call (`"uac-token-" + unique("t")`, `rest` is the text after the literal); and, in
     documentation or a test, a value that is only lowercase words (`a-strong-dev-password`; in a test only as a JSON key's value, never
     an assignment of a long hyphenated phrase to a `Secret` field) or, in a test, a word and a number (`challenge-1`)."""
-    if len(val) <= 40 and LABEL_VALUE.fullmatch(val) or val.startswith("arn:aws"):      # the name of a secret in AWS, not its value
+    if name and _names_no_secret(name, val):
+        return "pass"
+    if len(val) <= 40 and LABEL_VALUE.fullmatch(val) or val.startswith("arn:aws"):  # the name of a secret in AWS, not its value
         return "pass"
     if test and len(val) <= 60 and PATH_ID_VALUE.fullmatch(val):
         return "pass"
@@ -4352,11 +4417,11 @@ def _pem_mention(fc, line_no, before, rest) -> bool:
     if not (before.endswith("`") and re.match(r"`,?\s+[a-z]{2,}", rest)) or _pem_body(fc, line_no, rest):
         return False
     near = [before, rest] + [fc.added.get(line_no + k) or "" for k in range(1, 12)]
-    return not any(len(w) >= 40 and any(c.isdigit() for c in w) for ln in near for w in _B64_WORD.findall(ln))      # not a URL path
+    return not any(len(w) >= 40 and any(c.isdigit() for c in w) for ln in near for w in _B64_WORD.findall(ln))  # not a URL path
 
 
 _PEM_END = _lazy(r"-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----")
-_PEM_CLOSED = _lazy(r"(?:\\[nr])*([\"'`/])")                           # the marker's literal (or regex) ends here
+_PEM_CLOSED = _lazy(r"(?:\\[nr])*([\"'`/])")  # the marker's literal (or regex) ends here
 
 
 def _pem_markers_in_code(fc, line_no, before, rest) -> bool:
@@ -4393,15 +4458,15 @@ def _pem_body(fc, line_no, rest) -> bool:
         if more is None:
             break
         window.append(more)
-    joined = "\n".join(re.sub(r"^\s*(?:#|//|\*|;|--(?=\s))+\s?", "", ln) for ln in window)      # comment-prefixed keys too
-    if re.search(r"-----END (?:[A-Z0-9]+ )*PRIVATE KEY", joined):         # the block is closed: a key, however short
+    joined = "\n".join(re.sub(r"^\s*(?:#|//|\*|;|--(?=\s))+\s?", "", ln) for ln in window)  # comment-prefixed keys too
+    if re.search(r"-----END (?:[A-Z0-9]+ )*PRIVATE KEY", joined):  # the block is closed: a key, however short
         return True
     # a body is consecutive lines made only of base64 words (after quotes, `+`, commas and `\n` escapes are dropped);
     # prose in a comment that follows a marker is never part of it
     total, strong = 0, False
     for line in re.sub(r"\\[nr]", "\n", joined.replace("\\t", " ")).split("\n"):
         tokens = re.sub(r"[\"'`+\\,;]", " ", line).split()
-        if not tokens or re.match(r"(?:Proc-Type|DEK-Info):", tokens[0]):   # blank, or an encrypted key's header lines
+        if not tokens or re.match(r"(?:Proc-Type|DEK-Info):", tokens[0]):  # blank, or an encrypted key's header lines
             continue
         if not all(_B64_WORD.fullmatch(t) for t in tokens):
             break
@@ -4414,8 +4479,8 @@ def _pem_body(fc, line_no, rest) -> bool:
 # configs. A person's change there gets the test-file treatment for secrets.generic (warn) and code.console_log (off);
 # an AI agent's change keeps the full rules. Provider-shaped keys (secrets.hardcoded) block everywhere.
 PERSON_TEST_CONTEXT = ("e2e/**", "**/e2e/**", "tests-e2e/**", "**/tests-e2e/**", "**/__mocks__/**", "**/mocks/**",
-                       "*.mock.*", "mock-*.js", "mock-*.mjs", "mock-*.cjs", "mock-*.ts", "playwright.config.*",
-                       "cypress/**", "**/cypress/**", "cypress.config.*", "vitest.setup.*", "jest.setup.*")
+        "*.mock.*", "mock-*.js", "mock-*.mjs", "mock-*.cjs", "mock-*.ts", "playwright.config.*",
+        "cypress/**", "**/cypress/**", "cypress.config.*", "vitest.setup.*", "jest.setup.*")
 
 
 _PERSON_TEST: dict = {}
@@ -4442,9 +4507,9 @@ def provider_findings(ctx, fc, line_no, text, where, seen) -> list:
                 continue
             if label == "Private key":
                 before, rest = text[:m.start()], text[m.end():]
-                if (not _pem_mention(fc, line_no, before, rest) if DOC_PATH.search(fc.path)      # docs: a pasted header counts
+                if (not _pem_mention(fc, line_no, before, rest) if DOC_PATH.search(fc.path)  # docs: a pasted header counts
                         else _pem_body(fc, line_no, rest)
-                        and (ctx.agent or ctx.strict or not _pem_markers_in_code(fc, line_no, before, rest))):      # a person only
+                        and (ctx.agent or ctx.strict or not _pem_markers_in_code(fc, line_no, before, rest))):  # a person only
                     seen.add(val)
                     out.append(_provider_finding(fc, line_no, "private key block", val, where, hashlib))
             elif not DOC_PLACEHOLDER.search(val):
@@ -4459,7 +4524,7 @@ def _provider_finding(fc, line_no, what, val, where, hashlib):
     f.human = None
     # 0.5.2 (A5): a ready allow entry for a key that is really a test fixture; the key itself is never printed
     fp = fingerprint_v2("secrets.hardcoded", fc.path, key)
-    f.hint = (f.meta.hint + "\n"                                  # the rotate advice stays; the allow snippet follows it
+    f.hint = (f.meta.hint + "\n"  # the rotate advice stays; the allow snippet follows it
               "if this value is not a secret (a test fixture or an example), allow it on purpose in .aigate/lite.toml:\n"
               "[[allow]]\n"
               'rule = "secrets.hardcoded"\n'
@@ -4485,7 +4550,7 @@ def _inside_string(ctx, fc, line_no, text, m) -> bool:
     language without one, after an unclosed quote, a line over 2,000 characters) the answer is False: the line is read as code."""
     if fc.ext in PY_EXTS:
         lx = ctx.py_lexed(fc)
-        if lx.line(line_no).rstrip("\r") != text.rstrip("\r"):       # not tokenized: the old behaviour
+        if lx.line(line_no).rstrip("\r") != text.rstrip("\r"):  # not tokenized: the old behaviour
             return False
         return all(lx.kind_at(line_no, i) == STR for i in range(m.start("name"), m.start("val")))
     lx = string_view(ctx, fc)
@@ -4513,9 +4578,9 @@ def secret_findings(ctx, fc, line_no, text, where="") -> list:
     found.extend(provider_findings(ctx, fc, line_no, text, where, seen=seen))
     lname = fc.name.lower()
     if found or ctx.ignored(fc.path) or is_lockfile(fc.path) or lname == ".env" or lname.startswith(".env."):
-        return found                                              # env files are judged as a whole by secrets.env_file
-    soft = "warn" if ctx.is_test(fc.path) else None              # fixtures in tests are usually fake
-    def fixture():                                                # e2e/, mocks: people only (asked only on a hit)
+        return found  # env files are judged as a whole by secrets.env_file
+    soft = "warn" if ctx.is_test(fc.path) else None  # fixtures in tests are usually fake
+    def fixture():  # e2e/, mocks: people only (asked only on a hit)
         return "warn" if soft is None and person_test_context(fc.path) else None
     docs = bool(DOC_PATH.search(fc.path)) and fc.ext != ".txt" and not ctx.sensitive(fc.path)
     named = CRED_GATE.search(text) is not None
@@ -4524,7 +4589,7 @@ def secret_findings(ctx, fc, line_no, text, where="") -> list:
             val = m.group("val")
             add("secrets.generic", val, f"'{m.group('name')}' is set to a literal ({redact(val)})", soft,
                 _soft_value(val, docs, soft is not None, text[m.end():],
-                            bool(re.match(r"['\"]\s*:", text[m.end("name"):]))) or fixture())
+                    bool(re.match(r"['\"]\s*:", text[m.end("name"):])), m.group("name")) or fixture())
     # a multi-word passphrase (stricter than before: a person and an agent both get "fix"); never in a test, in
     # documentation or in a translation file, which keep today's behaviour
     if soft is None and " " in text and PHRASE_GATE.search(text) and not DOC_PATH.search(fc.path) \
@@ -4538,12 +4603,12 @@ def secret_findings(ctx, fc, line_no, text, where="") -> list:
         m = GENERIC_UNQUOTED.match(text)
         if m and _looks_like_secret(m.group("name"), m.group("val")):
             add("secrets.generic", m.group("val"), f"'{m.group('name')}' is set to a literal ({redact(m.group('val'))})", soft,
-                _soft_value(m.group("val"), False) or fixture())
+                _soft_value(m.group("val"), False, name=m.group("name")) or fixture())
     for m, name, code in _other_literals(fc, text) if named else ():
         if _looks_like_secret(name, m.group("val")) and not (code and _inside_string(ctx, fc, line_no, text, m)):
             val = m.group("val")
             add("secrets.generic", val, f"'{name}' is set to a literal ({redact(val)})", soft,
-                _soft_value(val, docs, soft is not None) or fixture())
+                _soft_value(val, docs, soft is not None, name=name) or fixture())
     for m in JWT_RE.finditer(text):
         add("secrets.generic", m.group(1), f"JSON Web Token ({redact(m.group(1))})", soft, fixture())
     for m in CONN_RE.finditer(text):
@@ -4554,7 +4619,7 @@ def secret_findings(ctx, fc, line_no, text, where="") -> list:
             # throwaway `user:user` one for localhost in CI config, or for an address (a `%s`) in a test
             throwaway = val.lower() == m.group("user").lower()
             info = (local and docs) or (throwaway and ((local and CI_PATH.search(fc.path))
-                                                       or (host.startswith("%") and soft is not None)))
+                    or (host.startswith("%") and soft is not None)))
             add("secrets.generic", val, f"password in a connection string for {host}", "warn" if local else soft,
                 "pass" if info else fixture())
     return found
@@ -4607,7 +4672,7 @@ def _provider_pass(ctx, fc, where) -> list:
             out.extend(provider_findings(ctx, fc, line_no, text, where, seen=set()))
         scanned = _clock()
         try:
-            budget.burn("secrets.hardcoded", fc.path)           # the test variable waits after the scan: what it found stays
+            budget.burn("secrets.hardcoded", fc.path)  # the test variable waits after the scan: what it found stays
         except FileTimeout:
             budget.mark(key, "secrets", fc, "cap", simulated=True)
     except FileTimeout:
@@ -4650,7 +4715,7 @@ def _secrets_scan(ctx, fc, where, out) -> None:
 # A provider key written as a constant string operation (`'AKIA' + 'QWERTY...'`, `''.join([...])`, adjacent literals) is
 # one key at run time. Only a file with an added line that has such an operation is parsed again for it.
 _FOLD_GATE = re.compile(r"""['"]\s*\+\s*(?:[A-Za-z]{0,2}['"]|$)|^\s*\+\s*[A-Za-z]{0,2}['"]|"""
-                        r"""\.join\s*\(\s*[\[(]?\s*(?:[A-Za-z]{0,2}['"]|$)|['"]\s+[A-Za-z]{0,2}['"]""")
+        r"""\.join\s*\(\s*[\[(]?\s*(?:[A-Za-z]{0,2}['"]|$)|['"]\s+[A-Za-z]{0,2}['"]""")
 _ADJACENT_LITERALS = re.compile(r"""['"]\s+[A-Za-z]{0,2}['"]""")
 _TRIPLE_QUOTED = re.compile(r"""[A-Za-z]{0,2}(?:'''|\"\"\")""")
 
@@ -4659,7 +4724,7 @@ def _may_fold(added) -> bool:
     for line_no, text in added.items():
         if len(text) <= 4000 and _FOLD_GATE.search(text):
             return True
-        nxt = added.get(line_no + 1)                                  # adjacent literals over two lines
+        nxt = added.get(line_no + 1)  # adjacent literals over two lines
         if nxt is not None and text.rstrip()[-1:] in ("'", '"') and re.match(r"""\s*[A-Za-z]{0,2}['"]""", nxt):
             return True
     return False
@@ -4694,9 +4759,9 @@ def _folded_key_findings(ctx, fc, where, have) -> list:
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return []
     out = []
-    rows = (text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")      # the line numbering of ast
+    rows = (text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")  # the line numbering of ast
 
-    per_line: dict = {}                       # line -> (has adjacent literals, the line as str or UTF-8 bytes): once per line
+    per_line: dict = {}  # line -> (has adjacent literals, the line as str or UTF-8 bytes): once per line
 
     def line_facts(n):
         if n not in per_line:
@@ -4704,15 +4769,15 @@ def _folded_key_findings(ctx, fc, where, have) -> list:
             per_line[n] = (bool(_ADJACENT_LITERALS.search(row)), row if row.isascii() else row.encode("utf-8", "replace"))
         return per_line[n]
 
-    def literal_value(node):                  # a str constant written as adjacent literals (not triple-quoted)
+    def literal_value(node):  # a str constant written as adjacent literals (not triple-quoted)
         end = node.end_lineno or node.lineno
         if end == node.lineno:
             adjacent = line_facts(node.lineno)[0]
-        else:                                 # a literal over several lines: at most one starts and one ends on a line
+        else:  # a literal over several lines: at most one starts and one ends on a line
             adjacent = bool(_ADJACENT_LITERALS.search("\n".join(rows[node.lineno - 1:end])))
         if not adjacent:
             return None
-        head = line_facts(node.lineno)[1][node.col_offset:node.col_offset + 8]     # col_offset counts UTF-8 bytes
+        head = line_facts(node.lineno)[1][node.col_offset:node.col_offset + 8]  # col_offset counts UTF-8 bytes
         return None if _TRIPLE_QUOTED.match(head if isinstance(head, str) else head.decode("utf-8", "replace")) else node.value
 
     def visit(node):
@@ -4736,7 +4801,7 @@ def _folded_key_findings(ctx, fc, where, have) -> list:
         for stmt in ast.walk(tree):
             if isinstance(stmt, ast.stmt) and not hasattr(stmt, "body") and not isinstance(stmt, ast.Match):
                 visit(stmt)
-    except RecursionError:                                       # a pathological chain: what was found so far stands
+    except RecursionError:  # a pathological chain: what was found so far stands
         pass
     return out
 
@@ -4747,13 +4812,13 @@ def _folded_key_findings(ctx, fc, where, have) -> list:
 _FOLD_LANG_EXTS = frozenset(_SPEC_EXT)
 _FOLD_GATE_JS = re.compile(r"""['"`]\s*\+|\+\s*['"`]|\.\s*join\s*\(\s*(?:['"`]|$)|\$\{\s*['"]""")
 _FOLD_GATE_GO = re.compile(r"""["`]\s*\+|\+\s*["`]|\bstrings\s*\.\s*Join\s*\(\s*(?:\[\]\s*string\s*\{|$)|"""
-                           r"""\bSprintf\s*\(\s*(?:"(?:[^"\\]|\\.)*"|`[^`]*`)\s*,\s*(?:["`]|$)""")
+        r"""\bSprintf\s*\(\s*(?:"(?:[^"\\]|\\.)*"|`[^`]*`)\s*,\s*(?:["`]|$)""")
 _FOLD_TOK_BASE = (r"""(?P<q>["'`])|(?P<p>\+)|(?P<o>[(\[\]),{}])|(?P<x>\w+|[^\w\s"'`+()\[\],{}.]+|\.)""")
 _FOLD_TOK_JS = re.compile(r"""(?P<j>\.\s*join\s*\()|""" + _FOLD_TOK_BASE)
 _FOLD_TOK_GO = re.compile(r"""(?P<g>\bstrings\s*\.\s*Join\s*\()|(?P<f>\bfmt\s*\.\s*Sprintf\s*\()|"""
-                          r"""(?P<l>\[\]\s*string\s*\{)|""" + _FOLD_TOK_BASE)
+        r"""(?P<l>\[\]\s*string\s*\{)|""" + _FOLD_TOK_BASE)
 _FOLD_QUOTED = {'"': re.compile(r'"((?:[^"\\\n]++|\\[\s\S])*+)"'), "'": re.compile(r"'((?:[^'\\\n]++|\\[\s\S])*+)'"),
-                "`": re.compile(r"`([^`]*)`")}
+        "`": re.compile(r"`([^`]*)`")}
 _FOLD_TEMPLATE_PIECE = re.compile(r"""\\[\s\S]|\$\{\s*(?:"((?:[^"\\\n]++|\\[\s\S])*+)"|'((?:[^'\\\n]++|\\[\s\S])*+)')\s*\}|\$\{""")
 _FOLD_TEMPLATE = re.compile(r"""`((?:[^`\\$]++|\\[\s\S]|\$(?!\{)|\$\{\s*(?:"(?:[^"\\\n]++|\\[\s\S])*+"|'(?:[^'\\\n]++|\\[\s\S])*+')\s*\})*+)`""")
 _FOLD_ESCAPE = re.compile(r"\\(?:u\{([0-9A-Fa-f]{1,6})\}|u([0-9A-Fa-f]{4})|x([0-9A-Fa-f]{2})|([0-7]{1,3})|(\r\n|[\s\S]))")
@@ -4830,7 +4895,7 @@ def _fold_tokens(text, kinds, go):
             tok = None
             if kinds[p] == STR and (p == 0 or kinds[p - 1] != STR):
                 ch = text[p]
-                if ch == "`" and not go:                          # a template whose interpolations are all string literals
+                if ch == "`" and not go:  # a template whose interpolations are all string literals
                     q = _FOLD_TEMPLATE.match(text, p)
                     if q is not None:
                         pos = q.end()
@@ -4859,7 +4924,7 @@ def _fold_tokens(text, kinds, go):
 
 def _folded_key_findings_js_go(ctx, fc, where, have, go) -> list:
     lx = ctx.lexed(fc)
-    if lx is None:                                                # no lexer view (it gave up): not folded
+    if lx is None:  # no lexer view (it gave up): not folded
         return []
     import bisect
     text, out, added = lx.code_text((COM,)), [], fc.added
@@ -4878,14 +4943,14 @@ def _folded_key_findings_js_go(ctx, fc, where, have, go) -> list:
                     have.add((f.line, f.key))
                     out.append(f)
 
-    def chain(i, depth):                                          # operand ('+' operand)*  ->  (value | None, next index, folded)
+    def chain(i, depth):  # operand ('+' operand)*  ->  (value | None, next index, folded)
         v, j, folded = operand(i, depth)
         if v is None:
             return None, j, False
         parts = [v]
         while j < n and T[j][0] == "+":
             v2, j2, f2 = operand(j + 1, depth)
-            if v2 is None:                                        # a constant prefix of a chain that is not constant stands
+            if v2 is None:  # a constant prefix of a chain that is not constant stands
                 if len(parts) > 1 or folded:
                     emit("".join(parts), i, j - 1)
                 return None, j2, False
@@ -4896,7 +4961,7 @@ def _folded_key_findings_js_go(ctx, fc, where, have, go) -> list:
             emit(val, i, j - 1)
         return val, j, folded
 
-    def items(i, close, depth):                                   # a comma separated list of constants up to `close`
+    def items(i, close, depth):  # a comma separated list of constants up to `close`
         vals = []
         while True:
             if i >= n:
@@ -4925,7 +4990,7 @@ def _folded_key_findings_js_go(ctx, fc, where, have, go) -> list:
             if j < n and T[j][0] == ")":
                 return v, j + 1, False
             return None, j, False
-        if kind == "[" and not go:                                # [ ... ].join(sep)
+        if kind == "[" and not go:  # [ ... ].join(sep)
             vals, j = items(i + 1, "]", depth + 1)
             if vals is None:
                 return None, max(j, i + 1), False
@@ -4938,7 +5003,7 @@ def _folded_key_findings_js_go(ctx, fc, where, have, go) -> list:
             if sep is not None and j < n and T[j][0] == ")":
                 return sep.join(vals), j + 1, True
             return None, j, False
-        if kind == "g":                                           # strings.Join([]string{...}, sep)
+        if kind == "g":  # strings.Join([]string{...}, sep)
             if i + 1 >= n or T[i + 1][0] != "l":
                 return None, i + 1, False
             vals, j = items(i + 2, "}", depth + 1)
@@ -4950,13 +5015,13 @@ def _folded_key_findings_js_go(ctx, fc, where, have, go) -> list:
             if sep is not None and j < n and T[j][0] == ")":
                 return sep.join(vals), j + 1, True
             return None, j, False
-        if kind == "f":                                           # fmt.Sprintf(format, constants...)
+        if kind == "f":  # fmt.Sprintf(format, constants...)
             fmt, j, _ = chain(i + 1, depth + 1)
             if fmt is None:
                 return None, j, False
             args = []
             while j < n and T[j][0] == ",":
-                if j + 1 < n and T[j + 1][0] == ")":              # a trailing comma
+                if j + 1 < n and T[j + 1][0] == ")":  # a trailing comma
                     j += 1
                     break
                 arg, j, _ = chain(j + 1, depth + 1)
@@ -4971,16 +5036,16 @@ def _folded_key_findings_js_go(ctx, fc, where, have, go) -> list:
     i = 0
     try:
         while i < n:
-            if i and T[i - 1][0] == "+":                          # the right side of a chain that was not constant: no fold
+            if i and T[i - 1][0] == "+":  # the right side of a chain that was not constant: no fold
                 i = operand(i, 0)[1]
             else:
                 i = chain(i, 0)[1]
-    except RecursionError:                                        # a pathological nesting: what was found so far stands
+    except RecursionError:  # a pathological nesting: what was found so far stands
         pass
     return out
 
 
-# ---------------------------------------------------------------------------------------------- encoded and assembled keys
+# ---------- encoded and assembled keys
 # A provider key behind one decoder call (`atob("..")`, `base64.b64decode("..")`, `hex.DecodeString("..")`, a reversed literal)
 # or built in a few statements from literal pieces is one key at run time. The string literal that is the argument of a known
 # decoder call is decoded (at most two decoders one after the other, at most 4,096 characters) and ONLY the provider patterns
@@ -5001,19 +5066,19 @@ DECODER_CALLS = {
            "base64.RawStdEncoding.DecodeString": "base64", "base64.RawURLEncoding.DecodeString": "base64",
            "hex.DecodeString": "hex"},
 }
-ENCODED_LITERAL_MAX = 4096        # a literal over this many characters is not decoded (it is counted, and shown with -v)
-ENCODED_NESTING = 64              # nested `.decode()` / slice steps of one Python expression that are followed
-ENCODED_LEVELS = 2                # decoders applied one after another; a third is not followed
-ASSEMBLY_SPAN = 25                # lines between the first and the last statement of an assembled key
-ASSEMBLY_STEPS = 256              # statements that extend one name; more than this and the name is dropped (keeps it linear)
-ASSEMBLY_PIECES = 4096            # pieces in one assembled list
+ENCODED_LITERAL_MAX = 4096  # a literal over this many characters is not decoded (it is counted, and shown with -v)
+ENCODED_NESTING = 64  # nested `.decode()` / slice steps of one Python expression that are followed
+ENCODED_LEVELS = 2  # decoders applied one after another; a third is not followed
+ASSEMBLY_SPAN = 25  # lines between the first and the last statement of an assembled key
+ASSEMBLY_STEPS = 256  # statements that extend one name; more than this and the name is dropped (keeps it linear)
+ASSEMBLY_PIECES = 4096  # pieces in one assembled list
 # the encoding names of codecs.decode (Python normalises case, `-` and spaces to `_`) and of Buffer.from (Node ignores case)
 _CODEC_NAMES = {"rot13": "rot13", "rot_13": "rot13", "hex": "hex", "hex_codec": "hex", "base64": "base64",
-                "base64_codec": "base64", "base_64": "base64"}
+        "base64_codec": "base64", "base_64": "base64"}
 _BUFFER_ENCODINGS = {"base64": "base64", "base64url": "base64", "hex": "hex"}
 _ENCODED_PHRASE = {"base64": "base64-decoded", "hex": "hex-decoded", "rot13": "rot13-decoded", "reverse": "reversed"}
-_GENERIC_TAIL = frozenset({"decode", "from"})          # too common to test for alone: the gate wants the whole dotted name
-_ASSEMBLE_GATE = {                                    # an added line that extends a literal list or string, or joins a name
+_GENERIC_TAIL = frozenset({"decode", "from"})  # too common to test for alone: the gate wants the whole dotted name
+_ASSEMBLE_GATE = {  # an added line that extends a literal list or string, or joins a name
     "python": re.compile(r"""\.(?:append|extend)\s*\(\s*[\[(]?\s*[A-Za-z]{0,2}['"]|\+=\s*[\[(]?\s*[A-Za-z]{0,2}['"]|"""
                          r"""\.join\s*\(\s*[A-Za-z_]\w*\s*\)"""),
     "js": re.compile(r"""\.push\s*\(\s*['"`]|\+=\s*['"`]|\.join\s*\("""),
@@ -5024,7 +5089,7 @@ _JS_REVERSE = re.compile(r"""\s*\.\s*split\s*\(\s*(?:""|'')\s*\)\s*\.\s*reverse\
 _JS_TOSTRING = re.compile(r"""\s*\.\s*toString\s*\(\s*(?:"[^"\n]*"|'[^'\n]*')?\s*\)""")
 _JS_BUFFER_ENCODING = re.compile(r"""\s*,\s*(?:"(base64url|base64|hex)"|'(base64url|base64|hex)')\s*\)""", re.I)
 _JS_SHADOW = re.compile(r"\b(?:function|const|let|var|class)\s+(atob|Buffer)\b")
-_GO_DECLARED = re.compile(r"\b([A-Za-z_]\w*)\s*:=|\bvar\s+([A-Za-z_]\w*)\b")      # a name a Go file declares: `x :=`, `var x`
+_GO_DECLARED = re.compile(r"\b([A-Za-z_]\w*)\s*:=|\bvar\s+([A-Za-z_]\w*)\b")  # a name a Go file declares: `x :=`, `var x`
 _CLOSE_PAREN = re.compile(r"\s*,?\s*\)")
 _WS = re.compile(r"\s*")
 _GO_IMPORT = re.compile(r'''(?m)^[ \t]*(?:import[ \t]+)?(?:(?P<alias>[A-Za-z_]\w*|\.)[ \t]+)?"(?P<path>[^"\n]+)"[ \t]*$''')
@@ -5072,7 +5137,7 @@ def _encoded_gate(table, lang):
                 parts.add(r"\s*\.\s*".join(re.escape(x) for x in name.split(".")) if tail in _GENERIC_TAIL else re.escape(tail))
             else:
                 parts.add(re.escape(name))
-        if lang == "python" and "codecs.decode" in table:             # `d(x, "rot13")` through any alias of codecs.decode
+        if lang == "python" and "codecs.decode" in table:  # `d(x, "rot13")` through any alias of codecs.decode
             parts.add(r"""(?i:[,(=]\s*['"](?:rot[_-]?13|hex(?:_codec)?|base[_-]?64(?:_codec)?)['"]\s*[,)])""")
         _ENC_CACHE[key] = re.compile("|".join(sorted(parts, key=len, reverse=True)))
     return _ENC_CACHE[key]
@@ -5133,14 +5198,14 @@ def _py_call_shape(n, kind):
         if codec is None:
             return None
         if pos:
-            pos.pop(0)                                              # errors=
+            pos.pop(0)  # errors=
         kws.pop("errors", None)
     elif kind == "base64":
         for k in ("altchars", "validate", "strict_mode"):
-            if pos:                                                 # b64decode(s, altchars, validate)
+            if pos:  # b64decode(s, altchars, validate)
                 kws.setdefault(k, pos.pop(0))
         if "altchars" in kws and not (isinstance(kws["altchars"], ast.Constant) and kws["altchars"].value is None):
-            return None                                             # another alphabet: not decoded
+            return None  # another alphabet: not decoded
         kws.pop("altchars", None)
         kws.pop("validate", None)
         kws.pop("strict_mode", None)
@@ -5158,11 +5223,11 @@ def _py_decoded(node, table, skipped, added, binds):
             n = n.value
         return ".".join(reversed(parts + [n.id])) if isinstance(n, ast.Name) else None
 
-    def resolve(name):                       # the table's spelling of a name this file may call, or None
+    def resolve(name):  # the table's spelling of a name this file may call, or None
         root, dot, rest = name.partition(".")
         what = binds.get(root)
         if what is None:
-            return name if dot else None     # `base64.b64decode` as the table spells it; a bare name must be imported
+            return name if dot else None  # `base64.b64decode` as the table spells it; a bare name must be imported
         if len(what) != 1 or None in what:
             return None
         return next(iter(what)) + dot + rest
@@ -5182,7 +5247,7 @@ def _py_decoded(node, table, skipped, added, binds):
         return None if out is None else (out, names + [kind])
 
     def go(n, depth=0):
-        if depth > ENCODED_NESTING:                       # a chain this long is no key: not followed (and cheap to give up)
+        if depth > ENCODED_NESTING:  # a chain this long is no key: not followed (and cheap to give up)
             return None
         text = _fold_str(n)
         if text is not None:
@@ -5192,7 +5257,7 @@ def _py_decoded(node, table, skipped, added, binds):
         if isinstance(n, ast.Call):
             f, name = n.func, dotted(n.func)
             kind = table.get(resolve(name) or "") if name else None
-            if kind is None and isinstance(f, ast.Attribute) and f.attr == "decode":     # bytes to text: no transformation
+            if kind is None and isinstance(f, ast.Attribute) and f.attr == "decode":  # bytes to text: no transformation
                 return go(f.value, depth + 1)
             if kind in ("base64", "hex", "codecs"):
                 shape = _py_call_shape(n, kind)
@@ -5219,7 +5284,7 @@ def _py_decoder_hits(tree, table, added, skipped) -> list:
         if isinstance(node, (ast.Call, ast.Subscript)):
             try:
                 got = _py_decoded(node, table, skipped, added, binds)
-            except RecursionError:                                # one expression nested too deeply to follow: the rest still counts
+            except RecursionError:  # one expression nested too deeply to follow: the rest still counts
                 got = None
             if got is not None and got[1]:
                 line = next((ln for ln in range(node.lineno, (node.end_lineno or node.lineno) + 1) if ln in added), None)
@@ -5304,7 +5369,7 @@ def _assembled_values(events, added) -> list:
             continue
         if cur is None:
             continue
-        if line - cur["first"] > ASSEMBLY_SPAN:                   # the bound can never be met again
+        if line - cur["first"] > ASSEMBLY_SPAN:  # the bound can never be met again
             del state[name]
             continue
         if line in added:
@@ -5329,7 +5394,7 @@ def _assembled_values(events, added) -> list:
                 del state[name]
             continue
         else:
-            del state[name]                                       # a string extended as a list, or the reverse
+            del state[name]  # a string extended as a list, or the reverse
             continue
         if cur["total"] > ENCODED_LITERAL_MAX or cur["steps"] > ASSEMBLY_STEPS:
             state.pop(name, None)
@@ -5421,7 +5486,7 @@ def _js_go_decoder_hits(fc, lx, table, go, skipped) -> list:
     if go:
         call_rx = _GO_CALL
     else:
-        shadowed = {m.group(1) for m in _JS_SHADOW.finditer(lx.code_text((STR, COM)))}      # code only, not a string or a comment
+        shadowed = {m.group(1) for m in _JS_SHADOW.finditer(lx.code_text((STR, COM)))}  # code only, not a string or a comment
         names = [n for n, k in table.items() if k in ("base64", "hex", "buffer") and n.split(".")[0] not in shadowed]
         key = ("calls", tuple(names))
         if key not in _ENC_CACHE:
@@ -5436,7 +5501,7 @@ def _js_go_decoder_hits(fc, lx, table, go, skipped) -> list:
 
     variables: dict = {}
 
-    def match_call(p):                                           # (decoder kind, end of the opening parenthesis) | None
+    def match_call(p):  # (decoder kind, end of the opening parenthesis) | None
         if call_rx is None or kinds[p] == STR:
             return None
         m = call_rx.match(text, p)
@@ -5447,15 +5512,15 @@ def _js_go_decoder_hits(fc, lx, table, go, skipped) -> list:
         name = m.group("root")
         bound = pkgs.get(name)
         if bound is None:
-            root = name                                           # not imported here: as the table spells it
+            root = name  # not imported here: as the table spells it
         elif len(bound) == 1 and next(iter(bound)) in ("encoding/base64", "encoding/hex"):
             root = next(iter(bound)).rsplit("/", 1)[-1]
         else:
             return None
         if table.get(root + "." + re.sub(r"\s+", "", m.group("rest"))) is None:
             return None
-        if "declared" not in variables:                           # a variable of that name here is not the package
-            variables["declared"] = {a or b for a, b in _GO_DECLARED.findall(lx.code_text((STR, COM)))}   # read once per file
+        if "declared" not in variables:  # a variable of that name here is not the package
+            variables["declared"] = {a or b for a, b in _GO_DECLARED.findall(lx.code_text((STR, COM)))}  # read once per file
         if name in variables["declared"]:
             return None
         return table.get(root + "." + re.sub(r"\s+", "", m.group("rest"))), m.end()
@@ -5489,15 +5554,15 @@ def _js_go_decoder_hits(fc, lx, table, go, skipped) -> list:
         out = _decode_literal(kind, val)
         return None if out is None else (out, done + [kind])
 
-    reached = [0]                                                # how far the last operand read, to skip what it read
+    reached = [0]  # how far the last operand read, to skip what it read
 
-    def operand(p, depth=0):                                     # (value, transformations, end) | None
+    def operand(p, depth=0):  # (value, transformations, end) | None
         p = ws(p)
         got = lit(p)
         if got is not None:
             val, e = got
             pieces, done = [val], []
-            while text[ws(e):ws(e) + 1] == "+" and text[ws(e) + 1:ws(e) + 2] not in ("=", "+"):     # "a" + "b"
+            while text[ws(e):ws(e) + 1] == "+" and text[ws(e) + 1:ws(e) + 2] not in ("=", "+"):  # "a" + "b"
                 reached[0] = max(reached[0], e)
                 more = lit(ws(ws(e) + 1))
                 if more is None:
@@ -5550,7 +5615,7 @@ def _js_go_decoder_hits(fc, lx, table, go, skipped) -> list:
         reached[0] = p
         got = operand(p)
         if got is None:
-            if m.lastgroup == "q":                               # a literal run that was read and was nothing: not read again
+            if m.lastgroup == "q":  # a literal run that was read and was nothing: not read again
                 upto = max(upto, reached[0])
             continue
         upto = got[2]
@@ -5573,18 +5638,18 @@ def _encoded_key_findings(ctx, fc, where, have) -> list:
     decode, assemble = _encoded_gate(table, lang).search(joined), _ASSEMBLE_GATE[lang].search(joined)
     if not decode and not assemble:
         return []
-    skipped, hits = set(), []                                     # hits: (line, text, the words for the message)
+    skipped, hits = set(), []  # hits: (line, text, the words for the message)
     if lang == "python":
         tree = ctx.py_tree(fc)[0]
         if tree is None:
             return []
-        if decode:                                                # a too deeply nested expression is skipped inside, one by one
+        if decode:  # a too deeply nested expression is skipped inside, one by one
             hits += [(ln, t, _encoded_where(names, where)) for ln, t, names in _py_decoder_hits(tree, table, fc.added, skipped)]
         if assemble:
             try:
                 hits += [(ln, t, f", assembled from literals{where}")
                          for ln, t in _assembled_values(_py_assembly_events(tree), fc.added)]
-            except RecursionError:                                # what the decoder calls found still counts
+            except RecursionError:  # what the decoder calls found still counts
                 pass
     else:
         lx = ctx.lexed(fc)
@@ -5599,13 +5664,13 @@ def _encoded_key_findings(ctx, fc, where, have) -> list:
                 hits += [(ln, t, f", assembled from literals{where}") for ln, t in _assembled_values(events, fc.added)]
         except (RecursionError, MemoryError, IndexError):
             pass
-    if skipped:                                                   # counted with the other notes, visible with -v
+    if skipped:  # counted with the other notes, visible with -v
         note = (f"decode.skipped: {fc.path}: {len(skipped)} encoded literal{'s' if len(skipped) != 1 else ''} "
                 f"over {ENCODED_LITERAL_MAX} characters not decoded")
         ctx.add_lang_note(note)
-        ctx.parse_failures.add((fc.path, "decode"))               # no verdict the result cache may keep: the note must come back
+        ctx.parse_failures.add((fc.path, "decode"))  # no verdict the result cache may keep: the note must come back
     import types
-    shadow, out = types.SimpleNamespace(path=fc.path, added={}), []   # the decoded text is not a line of the file
+    shadow, out = types.SimpleNamespace(path=fc.path, added={}), []  # the decoded text is not a line of the file
     for line, text, words in hits:
         for f in provider_findings(ctx, shadow, line, text, words, seen=set()):
             if (f.line, f.key) not in have:
@@ -5616,7 +5681,7 @@ def _encoded_key_findings(ctx, fc, where, have) -> list:
 
 ENV_SAFE_SUFFIXES = (".example", ".sample", ".template", ".dist", ".defaults", ".tmpl", ".tpl", ".schema")
 KEY_FILE_NAMES = {"id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", ".netrc", "_netrc", ".git-credentials",
-                  ".htpasswd", ".pgpass"}
+        ".htpasswd", ".pgpass"}
 KEY_FILE_EXTS = {".p12", ".pfx", ".jks", ".keystore", ".kdbx", ".ppk", ".tfstate"}
 SECRETISH_KEY = re.compile(r"(?i)pass|secret|token|key|private|credential|auth|dsn|database_url|conn")
 PUBLIC_ENV_PREFIX = re.compile(r"(?i)^(?:next_public|nuxt_public|expo_public|vite|react_app|gatsby|public)_")
@@ -5697,15 +5762,15 @@ def check_env_not_ignored(ctx) -> list:
         return []
     PROFILE["git_calls"] += 1
     proc = subprocess.run(["git", "check-ignore", "-z", "--stdin"], cwd=ctx.repo.root, capture_output=True,
-                          input="\0".join(candidates).encode("utf-8"))
+            input="\0".join(candidates).encode("utf-8"))
     if proc.returncode not in (0, 1):
-        return []                              # as before: a failing check-ignore reports nothing
+        return []  # as before: a failing check-ignore reports nothing
     ignored = set(proc.stdout.decode("utf-8", "replace").split("\0"))
     return [make("secrets.env_not_ignored", name, None, f"{name} exists but is not in .gitignore", key=name)
             for name in candidates if name not in ignored]
 
 
-# --------------------------------------------------------------------------- checks: paths and scope
+# ---------- checks: paths and scope
 
 GATE_FILES = (".aigate/**", ".pre-commit-config.yaml", ".husky/**", "lefthook.yml", "lefthook.yaml",
               ".lefthook.yml", ".github/workflows/**", ".gitlab-ci.yml", ".claude/settings.json", ".claude/settings.local.json")
@@ -5734,23 +5799,23 @@ def check_paths(ctx) -> list:
         forbidden = next((p for p in paths if path_matches(p, cfg["forbidden"])), None)
         if forbidden:
             out.append(make("scope.forbidden_path", fc.path, None, f"{forbidden} is listed in [paths] forbidden",
-                            key=forbidden))
+                    key=forbidden))
         agent_forbidden = ctx.agent and next((p for p in paths if path_matches(p, cfg["forbidden_for_agents"])), None)
         if agent_forbidden and not forbidden:
             out.append(make("scope.forbidden_path", fc.path, None,
-                            f"{agent_forbidden} may not be changed by an AI agent (detected via {ctx.provenance[1]})",
-                            key=agent_forbidden))
+                    f"{agent_forbidden} may not be changed by an AI agent (detected via {ctx.provenance[1]})",
+                    key=agent_forbidden))
         if not forbidden and not agent_forbidden and any(path_matches(p, GATE_FILES) for p in paths):
             out.append(make("gate.config_changed", fc.path, None, f"{fc.path} configures the gate or git hooks",
-                            key=fc.path))
+                    key=fc.path))
         if scope and not is_lockfile(fc.path) and not any(path_matches(p, scope) for p in paths):
             shown = ", ".join(scope[:3]) + ("…" if len(scope) > 3 else "")
             out.append(make("scope.out_of_scope", fc.path, None, f"{fc.path} is outside the declared scope ({shown})",
-                            key=fc.path))
+                    key=fc.path))
     return out
 
 
-# --------------------------------------------------------------------------- dependency data
+# ---------- dependency data
 
 # Top-level standard library modules that a Python 3.11-3.14 project may import but the running interpreter's
 # sys.stdlib_module_names lacks (3.12 added none; 3.13 added the private interpreter modules; 3.14 added the rest).
@@ -5798,7 +5863,7 @@ IMPORT_MAP = {
     "google.generativeai": "google-generativeai", "google.genai": "google-genai",
 }
 NAMESPACE_TOPS = {"google", "azure", "zope", "jaraco", "ruamel", "sphinxcontrib", "backports", "opentelemetry",
-                  "oslo", "flufl", "repoze", "plone", "aws_cdk"}
+        "oslo", "flufl", "repoze", "plone", "aws_cdk"}
 NODE_BUILTINS = set(
     "assert async_hooks buffer child_process cluster console constants crypto dgram diagnostics_channel dns domain "
     "events fs http http2 https inspector module net os path perf_hooks process punycode querystring readline repl "
@@ -5841,21 +5906,21 @@ POPULAR_NPM = set(
     "reflect-metadata class-validator class-transformer core-js qs form-data mime iconv-lite husky lint-staged "
     "lerna nx turbo".split())
 TRUSTED_DEFAULT = ("https://pypi.org/", "https://files.pythonhosted.org/", "https://registry.npmjs.org/",
-                   "https://registry.yarnpkg.com/")
+        "https://registry.yarnpkg.com/")
 
 
-# --------------------------------------------------------------------------- manifests
+# ---------- manifests
 
 @dataclasses.dataclass
 class Dep:
-    eco: str                     # pypi | npm | go | crates | maven
+    eco: str  # pypi | npm | go | crates | maven
     name: str
     spec: str = ""
-    source: str = "registry"     # registry | git | url | path | index | workspace
+    source: str = "registry"  # registry | git | url | path | index | workspace
     line: int | None = None
     origin: str = ""
-    alias: str | None = None     # npm "npm:<target>" alias
-    indirect: bool = False       # go.mod "// indirect": added by `go mod tidy`
+    alias: str | None = None  # npm "npm:<target>" alias
+    indirect: bool = False  # go.mod "// indirect": added by `go mod tidy`
 
 
 REQ_NAME = re.compile(r"^\s*([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)\s*(\[[^\]]*\])?\s*(.*)$")
@@ -5930,7 +5995,7 @@ def _poetry_dep(name, val, path) -> Dep:
         val = val.get("version", "")
     spec = str(val).strip()
     if re.fullmatch(r"\d+(?:\.\d+)*", spec):
-        spec = "==" + spec                       # a bare version is an exact pin in Poetry
+        spec = "==" + spec  # a bare version is an exact pin in Poetry
     return Dep("pypi", name, "" if spec == "*" else spec, "registry", None, path)
 
 
@@ -5965,7 +6030,7 @@ def parse_pyproject(text: str, path: str):
     for name, src in (uv.get("sources") or {}).items():
         if isinstance(src, dict):
             kind = next((k for k, key in (("workspace", "workspace"), ("git", "git"), ("url", "url"),
-                                          ("path", "path"), ("index", "index")) if src.get(key)), None)
+                    ("path", "path"), ("index", "index")) if src.get(key)), None)
             if kind:
                 dep = deps.get(norm_py(name)) or Dep("pypi", name, "", "registry", None, path)
                 dep.source = kind
@@ -6077,7 +6142,7 @@ def manifest_kind(path: str):
     if base in ("go.mod", "go.work"):
         return "gomod"
     if low.endswith((".txt", ".in")) and ("requirements" in low or "constraints" in low
-                                           or "/requirements/" in "/" + path.lower()):
+            or "/requirements/" in "/" + path.lower()):
         return "requirements"
     return None
 
@@ -6108,7 +6173,7 @@ def find_line(text, needle, added):
 
 
 def safe_url(url: str) -> str:
-    url = re.sub(r"//[^/@\s]+@", "//***@", url)          # never print credentials embedded in URLs
+    url = re.sub(r"//[^/@\s]+@", "//***@", url)  # never print credentials embedded in URLs
     return url if len(url) <= 90 else url[:87] + "..."
 
 
@@ -6147,7 +6212,7 @@ def lockfile_urls(fname: str, line: str) -> list:
     return []
 
 
-# --------------------------------------------------------------------------- imports
+# ---------- imports
 
 def dotted_name(node):
     parts = []
@@ -6166,7 +6231,7 @@ def _catches_import_error(node) -> bool:
             return True
         types = h.type.elts if isinstance(h.type, ast.Tuple) else [h.type]
         if any((dotted_name(t) or "").split(".")[-1] in ("ImportError", "ModuleNotFoundError", "Exception",
-                                                          "BaseException") for t in types):
+                "BaseException") for t in types):
             return True
     return False
 
@@ -6223,7 +6288,7 @@ def py_created_modules(tree) -> list:
     out = []
     for scope in scopes:
         nodes, stack = [], list(ast.iter_child_nodes(scope))
-        while stack:                                 # the scope's own nodes, not those of a nested function
+        while stack:  # the scope's own nodes, not those of a nested function
             n = stack.pop()
             nodes.append(n)
             if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
@@ -6255,7 +6320,7 @@ class Imp:
     path: str
     line: int
     optional: bool
-    manifest: bool       # does the project have a manifest at all
+    manifest: bool  # does the project have a manifest at all
 
 
 def find_site_packages(root: str) -> list:
@@ -6283,9 +6348,9 @@ def _dist_tops(dist) -> set:
              else [str(f) for f in dist.files or []])
     names = set()
     for p in paths:
-        parts = p.split("/")                 # no "\\" handling, exactly like the stdlib (keeps results identical)
+        parts = p.split("/")  # no "\\" handling, exactly like the stdlib (keeps results identical)
         name = parts[0] if len(parts) > 1 else (inspect.getmodulename(parts[0]) or parts[0])
-        if name and "." not in name and name != "__pycache__":      # compiled files, not a module (3.11 leaves it out too)
+        if name and "." not in name and name != "__pycache__":  # compiled files, not a module (3.11 leaves it out too)
             names.add(name)
     return names
 
@@ -6296,7 +6361,7 @@ def python_environment(ctx):
         return ctx.cache["py_env"]
     import csv
     import importlib.metadata
-    unreadable = (OSError, ValueError, LookupError, csv.Error)    # broken metadata of one distribution: skip it
+    unreadable = (OSError, ValueError, LookupError, csv.Error)  # broken metadata of one distribution: skip it
     names, mapping = set(), defaultdict(set)
     for dist in importlib.metadata.distributions():
         try:
@@ -6359,7 +6424,7 @@ def python_declared(ctx):
     declared, has_manifest, req_py = set(), False, None
     for path in ctx.files:
         kind = manifest_kind(path)
-        if kind in (None, "npm", "gomod") or ctx.ignored(path):       # go.mod is not a Python manifest
+        if kind in (None, "npm", "gomod") or ctx.ignored(path):  # go.mod is not a Python manifest
             continue
         text = ctx.read_new(path)
         if text is None:
@@ -6435,7 +6500,7 @@ def python_imports(ctx):
         return findings, candidates
     stdlib = set(sys.stdlib_module_names) | {"__future__"} | NEWER_STDLIB
     dcfg = ctx.cfg["deps"]
-    new_imports = []                      # (fc, imports added by this change)
+    new_imports = []  # (fc, imports added by this change)
     for fc in files:
         tree, _ = ctx.py_tree(fc)
         if tree is None:
@@ -6455,7 +6520,7 @@ def python_imports(ctx):
                    if top not in stdlib and top not in REMOVED_STDLIB and top not in dcfg["first_party"]
                    and not path_matches(top, dcfg["private"])}
     local = python_local_modules(ctx, maybe_local)
-    made = {}                             # test file path -> py_created_modules
+    made = {}  # test file path -> py_created_modules
     for fc, found in new_imports:
         for top, dotted, line, optional in found:
             if top in REMOVED_STDLIB:
@@ -6463,12 +6528,12 @@ def python_imports(ctx):
                 removed, repl = REMOVED_STDLIB[top]
                 breaks = sys.version_info[:2] >= removed or (req_py is not None and req_py >= removed)
                 findings.append(make("deps.removed_stdlib", fc.path, line,
-                                     f"`{top}` was removed in Python {removed[0]}.{removed[1]}; use {repl}",
-                                     action=None if breaks else "warn", key=top))
+                        f"`{top}` was removed in Python {removed[0]}.{removed[1]}; use {repl}",
+                        action=None if breaks else "warn", key=top))
                 continue
             if top in stdlib or top in local or top in dcfg["first_party"] or path_matches(top, dcfg["private"]):
                 continue
-            if ctx.is_test(fc.path):             # a test may write the module it imports (a temporary directory)
+            if ctx.is_test(fc.path):  # a test may write the module it imports (a temporary directory)
                 if fc.path not in made:
                     made[fc.path] = py_created_modules(ctx.py_tree(fc)[0])
                 if any(a <= line <= b and c <= line and top == name for a, b, c, name in made[fc.path]):
@@ -6489,17 +6554,17 @@ def python_imports(ctx):
             if top in env_names or _importable(top):
                 if has_manifest and not optional:
                     findings.append(make("deps.undeclared", fc.path, line,
-                                         f"`import {dotted}`: {dists[0]} is installed but not declared in a manifest",
-                                         action="warn" if ctx.is_test(fc.path) else None, key=dists[0]))
+                            f"`import {dotted}`: {dists[0]} is installed but not declared in a manifest",
+                            action="warn" if ctx.is_test(fc.path) else None, key=dists[0]))
                 continue
             candidates.append(Imp("pypi", dotted, dists[0], fc.path, line, optional, has_manifest))
     return findings, candidates
 
 
 JS_IMPORT_RES = [re.compile(r"""\bfrom\s*(['"])([^'"\n]+)\1"""),
-                 re.compile(r"""^\s*import\s*(['"])([^'"\n]+)\1"""),
-                 re.compile(r"""\bimport\s*\(\s*(['"])([^'"\n]+)\1\s*\)"""),
-                 re.compile(r"""\brequire\s*\(\s*(['"])([^'"\n]+)\1\s*\)""")]
+        re.compile(r"""^\s*import\s*(['"])([^'"\n]+)\1"""),
+        re.compile(r"""\bimport\s*\(\s*(['"])([^'"\n]+)\1\s*\)"""),
+        re.compile(r"""\brequire\s*\(\s*(['"])([^'"\n]+)\1\s*\)""")]
 
 
 def _open_quote_string(lx, n) -> bool:
@@ -6518,7 +6583,7 @@ def _open_quote_string(lx, n) -> bool:
         run = line[i:j]
         if run[0] in "'\"":
             body = run[:-1]
-            escaped = (len(body) - len(body.rstrip("\\"))) % 2 == 1          # the last quote is `\'`, not a close
+            escaped = (len(body) - len(body.rstrip("\\"))) % 2 == 1  # the last quote is `\'`, not a close
             if len(run) < 2 or run[-1] != run[0] or escaped:
                 return True
         i = j
@@ -6531,8 +6596,8 @@ def js_specifiers(line: str, lx=None, n=0) -> list:
     s = line.strip()
     if s.startswith(("//", "*", "/*")) or re.match(r"^(?:import|export)\s+type\b", s):
         return []
-    if lx is not None and (lx.line(n).rstrip("\r") != line.rstrip("\r")     # CRLF files: the added line has no "\r"
-                           or _open_quote_string(lx, n)):                   # the lexer misread this line
+    if lx is not None and (lx.line(n).rstrip("\r") != line.rstrip("\r")  # CRLF files: the added line has no "\r"
+            or _open_quote_string(lx, n)):  # the lexer misread this line
         lx = None
     return [m.group(2) for rx in JS_IMPORT_RES for m in rx.finditer(line) if lx is None or lx.region(n, m) == CODE]
 
@@ -6541,11 +6606,11 @@ def js_package(spec: str):
     if spec.startswith("npm:"):
         spec = spec[4:]
     elif spec.startswith(("node:", ".", "/", "~", "#", "$", "virtual:", "data:", "http:", "https:", "bun:",
-                          "jsr:", "astro:", "@/")) or "!" in spec:
+            "jsr:", "astro:", "@/")) or "!" in spec:
         return None
     parts = spec.split("/")
     name = "/".join(parts[:2]) if spec.startswith("@") and len(parts) > 1 else parts[0]
-    name = re.sub(r"(?<=.)@[^/]*$", "", name)                   # drop a version suffix: pkg@1.2
+    name = re.sub(r"(?<=.)@[^/]*$", "", name)  # drop a version suffix: pkg@1.2
     if not re.fullmatch(r"(?:@[a-z0-9][\w.-]*/)?[a-z0-9][\w.-]*", name, re.I):
         return None
     return name
@@ -6573,7 +6638,7 @@ def js_project(ctx):
                 for s in NPM_DEP_SECTIONS:
                     if isinstance(d.get(s), dict):
                         names |= set(d[s])
-                if isinstance(d.get("peerDependenciesMeta"), dict):         # an optional peer may be named only here
+                if isinstance(d.get("peerDependenciesMeta"), dict):  # an optional peer may be named only here
                     names |= set(d["peerDependenciesMeta"])
                 manifests[p.rsplit("/", 1)[0] if "/" in p else ""] = names
         elif re.fullmatch(r"(?:ts|js)config(?:\.[\w-]+)?\.json", base):
@@ -6602,7 +6667,7 @@ def js_imports(ctx):
         return findings, candidates
     manifests, first, deno = js_project(ctx)
     if not manifests:
-        return findings, candidates                 # no package.json: nothing to compare against
+        return findings, candidates  # no package.json: nothing to compare against
     for fc in files:
         old = ctx.old_text(fc) or ""
         old_lx = ctx.lexed(fc, "old") if old else None
@@ -6625,17 +6690,17 @@ def js_imports(ctx):
                     continue
                 if any(os.path.isdir(os.path.join(ctx.repo.root, a, "node_modules", pkg)) for a in ancestors):
                     findings.append(make("deps.undeclared", fc.path, line,
-                                         f"'{pkg}' is in node_modules but not in package.json", key=pkg))
+                            f"'{pkg}' is in node_modules but not in package.json", key=pkg))
                     continue
                 candidates.append(Imp("npm", spec, pkg, fc.path, line, False, True))
     return findings, candidates
 
 
-# --------------------------------------------------------------------------- manifests: Go modules
+# ---------- manifests: Go modules
 
 GO_PROXY = "https://proxy.golang.org"
 GO_KNOWN = frozenset(("module", "go", "toolchain", "godebug", "exclude", "retract", "tool", "ignore", "require",
-                      "replace", "use"))
+        "replace", "use"))
 
 
 def go_escape(text: str) -> str:
@@ -6679,7 +6744,7 @@ def parse_go_mod(text: str, path: str):
         elif directive == "require":
             if len(args) == 2:
                 deps[args[0]] = Dep("go", args[0], args[1], "registry", n, path,
-                                    indirect=bool(re.search(r"//\s*indirect\b", raw)))
+                        indirect=bool(re.search(r"//\s*indirect\b", raw)))
             else:
                 problems.append((n, raw.strip()[:80]))
         elif directive == "replace":
@@ -6714,7 +6779,7 @@ def go_setting(name: str) -> str:
                 if os.name == "nt":
                     base = os.environ.get("APPDATA")
                 elif sys.platform == "darwin":
-                    base = os.path.join(home, "Library", "Application Support")      # os.UserConfigDir on macOS
+                    base = os.path.join(home, "Library", "Application Support")  # os.UserConfigDir on macOS
                 else:
                     base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
                 where = os.path.join(base or "", "go", "env")
@@ -6761,29 +6826,29 @@ def go_manifest(ctx, fc, pending) -> list:
     for n, text in problems:
         if text not in seen and (n in fc.added or fc.status == "A"):
             out.append(make("deps.unverified", fc.path, n, f"{fc.name} line {n} could not be parsed: {text}",
-                            key=text))
+                    key=text))
     replaced = {d.name for k, d in new_deps.items() if k.startswith("replace ")}
-    siblings = set(go_project(ctx)[1])             # modules of this repository
+    siblings = set(go_project(ctx)[1])  # modules of this repository
     for key, dep in new_deps.items():
         old = old_deps.get(key)
         if old and (old.spec, old.source) == (dep.spec, dep.source):
             continue
         if dep.source == "registry" and (dep.name in replaced or dep.name in siblings):
-            continue                               # satisfied locally or by the replacement (reported separately)
+            continue  # satisfied locally or by the replacement (reported separately)
         if dep.source == "path":
             out.append(make("deps.local_source", fc.path, dep.line, f"{dep.name} is replaced by the local path "
-                            f"{dep.spec}", key=key))
+                    f"{dep.spec}", key=key))
         elif dep.source == "replace":
             out.append(make("deps.untrusted_source", fc.path, dep.line,
-                            f"{dep.name} is replaced by another module ({dep.spec}); the proxy and checksum database "
-                            "see the replacement, not the original", key=key))
+                    f"{dep.name} is replaced by another module ({dep.spec}); the proxy and checksum database "
+                    "see the replacement, not the original", key=key))
         elif go_registry_enabled() and not go_private(dep.name, dcfg["private"]):
             pending.append((dep, old, fc))
     return out
 
 
 REACHABILITY = {"go": "govulncheck ./...", "npm": "npm audit", "pypi": "pip-audit", "crates": "cargo audit",
-                "maven": "mvn org.owasp:dependency-check-maven:check"}
+        "maven": "mvn org.owasp:dependency-check-maven:check"}
 
 
 def vulnerable_finding(ctx, dep_eco, name, label, pinned, version, path, line, vulns, indirect=False):
@@ -6805,10 +6870,10 @@ def vulnerable_finding(ctx, dep_eco, name, label, pinned, version, path, line, v
 def go_evaluate(ctx, dep, old, path) -> list:
     """Registry findings for one go.mod requirement. Versions in go.mod are exact (minimum version selection)."""
     out, reg, dcfg, name = [], ctx.registry, ctx.cfg["deps"], dep.name
-    if dep.indirect:           # added by `go mod tidy`: the version must exist and be clean; no age rules (and no noise)
+    if dep.indirect:  # added by `go mod tidy`: the version must exist and be clean; no age rules (and no noise)
         if reg.version_time("go", name, dep.spec) == MISSING:
             out.append(make("deps.hallucinated", path, dep.line, f"{name} has no version {dep.spec} on the Go module "
-                            "proxy (marked // indirect)", key=f"{name}@{dep.spec}"))
+                    "proxy (marked // indirect)", key=f"{name}@{dep.spec}"))
         vulns = reg.vulns("go", name, dep.spec)
         if vulns:
             out.append(vulnerable_finding(ctx, "go", name, name, dep.spec, dep.spec, path, dep.line, vulns, indirect=True))
@@ -6824,18 +6889,18 @@ def go_evaluate(ctx, dep, old, path) -> list:
         age = age_days(info.get("created"))
         if age is not None and age < dcfg["new_package_days"]:
             out.append(make("deps.new_package", path, dep.line, f"{name} was first published {age_text(age)} ago",
-                            key=name))
+                    key=name))
     when = reg.version_time("go", name, dep.spec)
     if when is None:
         return out + unverified(ctx, path, dep.line, f"{name} {dep.spec}: could not reach the Go module proxy", name)
     if when == MISSING:
         return out + [make("deps.hallucinated", path, dep.line, f"{name} has no version {dep.spec} on the Go module "
-                           "proxy", key=f"{name}@{dep.spec}")]
+                "proxy", key=f"{name}@{dep.spec}")]
     age = age_days(when)
     if age is not None and age < dcfg["cooldown_days"] and not (old and reg.vulns("go", name, old.spec)):
         out.append(make("deps.version_cooldown", path, dep.line,
-                        f"{name} {dep.spec} was published {age_text(age)} ago (cooldown: {dcfg['cooldown_days']} days)",
-                        key=f"{name}@{dep.spec}"))
+                f"{name} {dep.spec} was published {age_text(age)} ago (cooldown: {dcfg['cooldown_days']} days)",
+                key=f"{name}@{dep.spec}"))
     vulns = reg.vulns("go", name, dep.spec)
     if vulns:
         out.append(vulnerable_finding(ctx, "go", name, name, dep.spec, dep.spec, path, dep.line, vulns))
@@ -6845,7 +6910,7 @@ def go_evaluate(ctx, dep, old, path) -> list:
 # Rust: Cargo.toml against the crates.io index. Experimental: only with "crates" in [deps] ecosystems.
 CRATE_NAME = _lazy(r"[A-Za-z][A-Za-z0-9_-]{0,63}")
 CARGO_TABLES = ("dependencies", "dev-dependencies", "dev_dependencies", "build-dependencies", "build_dependencies")
-YOUNG_CRATE_DAYS = 365          # the index has no download counts: a near miss of a popular name counts when the crate is this young
+YOUNG_CRATE_DAYS = 365  # the index has no download counts: a near miss of a popular name counts when the crate is this young
 POPULAR_CRATES = frozenset(
     "serde serde_json serde_yaml serde_derive tokio tokio-util tokio-stream futures futures-util async-trait hyper reqwest axum "
     "actix-web warp rocket tower tower-http tonic prost clap structopt anyhow thiserror eyre color-eyre log env_logger tracing "
@@ -6878,7 +6943,7 @@ def cargo_allows(spec: str, version: str):
         if not given:
             continue
         low = tuple(given + [0] * (3 - len(given)))
-        after = lambda at: (*given[:at], given[at] + 1, *[0] * (2 - at))                 # noqa: E731
+        after = lambda at: (*given[:at], given[at] + 1, *[0] * (2 - at))  # noqa: E731
         wild = "*" in part or "x" in part.lower()
         if op in (">=", ">", "<", "<="):
             full = len(given) == 3
@@ -6902,7 +6967,7 @@ def parse_cargo(text: str, path: str) -> dict | None:
         doc = tomllib.loads(text.lstrip("\ufeff"))
     except tomllib.TOMLDecodeError:
         return None
-    table = lambda d, key: d[key] if isinstance(d, dict) and isinstance(d.get(key), dict) else {}      # noqa: E731
+    table = lambda d, key: d[key] if isinstance(d, dict) and isinstance(d.get(key), dict) else {}  # noqa: E731
     found = [(t, table(doc, t)) for t in CARGO_TABLES] + [("workspace", table(table(doc, "workspace"), "dependencies"))]
     for cfg, target in table(doc, "target").items():
         found += [(f"{cfg}.{t}", table(target, t)) for t in CARGO_TABLES]
@@ -6914,7 +6979,7 @@ def parse_cargo(text: str, path: str) -> dict | None:
             value = {"version": value} if isinstance(value, str) else value
             if not isinstance(value, dict) or value.get("workspace"):
                 continue
-            get = lambda key: value[key] if isinstance(value.get(key), str) else ""                    # noqa: E731,B023
+            get = lambda key: value[key] if isinstance(value.get(key), str) else ""  # noqa: E731,B023
             dep = Dep("crates", name, get("version"), "registry", None, path, get("package") or None)
             if get("git"):
                 dep.source, dep.spec = "git", get("git")
@@ -6990,14 +7055,14 @@ def crate_evaluate(ctx, dep, old, path) -> list:
     fits = [v for v in versions if allowed[v]]
     if version in yanked or version is None and fits and yanked.issuperset(fits):
         out.append(make("deps.deprecated", path, dep.line, f"{label} {version or repr(dep.spec)} was yanked by its maintainers", action="fix",
-                        key=f"{name}@{version or dep.spec}"))
+                key=f"{name}@{version or dep.spec}"))
     age = age_days(info.get("created"))
     if old is None and age is not None:
         if age < dcfg["new_package_days"]:
             out.append(make("deps.new_package", path, dep.line, f"{label} was first published {age_text(age)} ago", key=name))
         if near and age < YOUNG_CRATE_DAYS:
             out.append(make("deps.typosquat", path, dep.line, f"{label} is one or two edits from the popular '{near}' and was first published "
-                            f"{age_text(age)} ago", key=name))
+                    f"{age_text(age)} ago", key=name))
     pick = version or max((v for v in fits if v not in yanked), key=lambda v: release_tuple(v) or (0,), default=None)
     age = age_days(versions.get(pick)) if pick else None
     if age is not None and age < dcfg["cooldown_days"]:
@@ -7005,11 +7070,11 @@ def crate_evaluate(ctx, dep, old, path) -> list:
         if version is None:
             f = make("deps.version_cooldown", path, dep.line, f"{label} '{dep.spec or '*'}' allows {pick}, published {age_text(age)} ago; a "
                      "fresh build will pick it up", action="warn", key=f"{name}@{pick}", hint="Commit Cargo.lock so that builds are repeatable.")
-            f.human = "pass"                     # every plain Cargo requirement is a range: information for a person, a warning for an agent
+            f.human = "pass"  # every plain Cargo requirement is a range: information for a person, a warning for an agent
             out.append(f)
-        elif not (before and before != version and reg.vulns("crates", name, before)):               # security bumps are exempt
+        elif not (before and before != version and reg.vulns("crates", name, before)):  # security bumps are exempt
             out.append(make("deps.version_cooldown", path, dep.line, f"{label} {version} was published {age_text(age)} ago (cooldown: "
-                            f"{dcfg['cooldown_days']} days)", key=f"{name}@{version}"))
+                    f"{dcfg['cooldown_days']} days)", key=f"{name}@{version}"))
     vulns = version and reg.vulns("crates", name, version)
     if vulns:
         out.append(vulnerable_finding(ctx, "crates", name, label, version, version, path, dep.line, vulns))
@@ -7045,9 +7110,9 @@ MAVEN_HOSTS = ("https://repo1.maven.org/", "https://repo.maven.apache.org/", "ht
                "https://plugins.gradle.org/")
 # published in Google's repository and not on Central, so a missing name says nothing
 GOOGLE_MAVEN = ("androidx.", "android.arch.", "com.android.", "com.google.android.", "com.google.firebase", "com.google.gms", "com.google.mlkit")
-NOT_PUBLISHED = frozenset(("org.eclipse.m2e:lifecycle-mapping",))       # settings for Eclipse in the shape of a plugin; it exists nowhere
+NOT_PUBLISHED = frozenset(("org.eclipse.m2e:lifecycle-mapping",))  # settings for Eclipse in the shape of a plugin; it exists nowhere
 XML_DOCTYPE = _lazy(r"(?i)<!\s*(?:DOCTYPE|ENTITY)")
-JVM_FILES = 3000                # at most this many build files of a repository are read for its modules and repositories
+JVM_FILES = 3000  # at most this many build files of a repository are read for its modules and repositories
 POPULAR_MAVEN = frozenset(
     "com.google.guava:guava com.google.code.gson:gson com.fasterxml.jackson.core:jackson-databind com.fasterxml.jackson.core:jackson-core "
     "com.fasterxml.jackson.core:jackson-annotations org.apache.commons:commons-lang3 commons-io:commons-io commons-codec:commons-codec "
@@ -7094,7 +7159,7 @@ def pom_model(text: str):
         root = ET.fromstring(text.lstrip("\ufeff"))
     except (ET.ParseError, ValueError, RecursionError):
         return None
-    kids = lambda e, *names: [c for c in e if isinstance(c.tag, str) and c.tag.rpartition("}")[2] in names]      # noqa: E731
+    kids = lambda e, *names: [c for c in e if isinstance(c.tag, str) and c.tag.rpartition("}")[2] in names]  # noqa: E731
 
     def below(e, *steps):
         found = [e]
@@ -7165,7 +7230,7 @@ GRADLE_TOKEN = _lazy(
     r"""|(?P<c>//[^\n]*|/\*[^*]*(?:\*(?!/)[^*]*)*(?:\*/|\Z))|(?P<o>(?:\b(?P<w>dependencies|publishing)\s{0,20})?\{)|(?P<e>\})""")
 GRADLE_COORD = _lazy(r"""(['"])([\w.${}-]+):([\w.${}-]+)(?::([^'":@\s]*))?(?::[^'"@\s]*)?(?:@\w+)?\1""")
 GRADLE_MAP = _lazy(r"""\bgroup\s{0,9}[:=]\s{0,9}(['"])([^'"\s]+)\1\s{0,99},\s{0,99}name\s{0,9}[:=]\s{0,9}(['"])([^'"\s]+)\3"""
-                        r"""(?:\s{0,99},\s{0,99}version\s{0,9}[:=]\s{0,9}(['"])([^'"\s]+)\5)?""")
+        r"""(?:\s{0,99},\s{0,99}version\s{0,9}[:=]\s{0,9}(['"])([^'"\s]+)\5)?""")
 GRADLE_VAR = _lazy(r"""(?m)(?:^[ \t]{0,40}|\b(?:def|val|var|String|ext\.)[ \t]{0,9})([A-Za-z_]\w{0,80})[ \t]{0,9}=[ \t]{0,9}(['"])([^'"$\n]{1,80})\2""")
 GRADLE_USE = _lazy(r"\$(?:\{([\w.]+)\}|([A-Za-z_]\w*))")
 GRADLE_REPO = _lazy(r"""\bmaven\s{0,9}(?:\{[^{}'"]{0,200}\burl\b[^'"{}]{0,40}|\(\s{0,9}(?:url\s{0,9}=\s{0,9})?)(['"])([^'"\s]+)\1""")
@@ -7327,7 +7392,7 @@ def jvm_evaluate(ctx, dep, old, path, foreign_parent) -> list:
     known = info.get("versions") or {} if isinstance(info, dict) else {}
     if info == MISSING or exact and exact not in known:
         elsewhere = name.startswith(GOOGLE_MAVEN) or exact.endswith("-SNAPSHOT")
-        there = reg.exists("maven", f"{name}:{exact}") if exact and not elsewhere else False       # a few old artifacts have no index
+        there = reg.exists("maven", f"{name}:{exact}") if exact and not elsewhere else False  # a few old artifacts have no index
         if there is None:
             return unverified(ctx, path, dep.line, f"{name} {exact}: could not reach Maven Central to verify it", name)
         if not there:
@@ -7339,7 +7404,7 @@ def jvm_evaluate(ctx, dep, old, path, foreign_parent) -> list:
             return [make("deps.hallucinated", path, dep.line, what + (f"; did you mean '{near}'?" if near else ""), key=f"{name}@{exact}")]
     out = []
     near = typosquat_of("maven", name) if old is None else None
-    if near and near.split(":")[0] != name.split(":")[0]:                            # another group: not a sibling of the popular one
+    if near and near.split(":")[0] != name.split(":")[0]:  # another group: not a sibling of the popular one
         out.append(make("deps.typosquat", path, dep.line, f"{name} is one or two edits from the popular '{near}'", key=name))
     vulns = exact and reg.vulns("maven", name, exact)
     if vulns:
@@ -7377,7 +7442,7 @@ def check_jvm(ctx) -> list:
     return out
 
 
-GoImp = _record("GoImp", path=_REQUIRED, line=_REQUIRED, spec=_REQUIRED, cands=_REQUIRED)   # cands: module paths, likeliest first
+GoImp = _record("GoImp", path=_REQUIRED, line=_REQUIRED, spec=_REQUIRED, cands=_REQUIRED)  # cands: module paths, likeliest first
 
 
 GO_IMPORT = re.compile(r"(?m)^[ \t]*import\b")
@@ -7409,13 +7474,13 @@ def go_candidates(spec: str) -> list:
     """Module paths an import path may live in: hosts with a known layout first, then a couple of prefixes."""
     parts = spec.split("/")
     host = parts[0]
-    if host == "gopkg.in":                              # gopkg.in/pkg.v3 or gopkg.in/user/pkg.v3
+    if host == "gopkg.in":  # gopkg.in/pkg.v3 or gopkg.in/user/pkg.v3
         n = 2 if len(parts) < 2 or re.search(r"\.v\d+$", parts[1]) else 3
         return ["/".join(parts[:n])]
-    if host in ("github.com", "bitbucket.org", "golang.org"):    # fixed layout host/owner/repo[/vN]
+    if host in ("github.com", "bitbucket.org", "golang.org"):  # fixed layout host/owner/repo[/vN]
         lens = [4, 3] if len(parts) > 3 and re.fullmatch(r"v\d+", parts[3]) else [3]
         return ["/".join(parts[:n]) for n in lens if n <= len(parts)]
-    return ["/".join(parts[:n]) for n in range(min(len(parts), 6), 1, -1)]     # anywhere else: every plausible root
+    return ["/".join(parts[:n]) for n in range(min(len(parts), 6), 1, -1)]  # anywhere else: every plausible root
 
 
 def go_layout_known(spec: str) -> bool:
@@ -7467,7 +7532,7 @@ def go_imports(ctx):
             if line not in fc.added or spec in old or spec in seen or "." not in spec.split("/")[0] or spec == "C":
                 continue
             if "/testdata/" in "/" + fc.path:
-                continue                           # the go tool ignores testdata: fake import paths are fixtures
+                continue  # the go tool ignores testdata: fake import paths are fixtures
             seen.add(spec)
             if any(spec == m or spec.startswith(m + "/") for m in declared | set(first)) \
                     or go_private(spec, private):
@@ -7478,7 +7543,7 @@ def go_imports(ctx):
     return out
 
 
-# --------------------------------------------------------------------------- checks: dependencies
+# ---------- checks: dependencies
 
 def exact_pin(eco, spec):
     s = (spec or "").strip()
@@ -7575,24 +7640,24 @@ def evaluate_dep(ctx, dep, old, path) -> list:
         version = match_version(pinned, versions)
         if version is None:
             return out + [make("deps.hallucinated", path, dep.line, f"{label} has no version {pinned} on {where}",
-                               key=f"{name}@{pinned}")]
+                    key=f"{name}@{pinned}")]
         if version in (info.get("yanked") or []):
             out.append(make("deps.deprecated", path, dep.line, f"{label} {pinned} was yanked by its maintainers",
-                            action="fix", key=f"{name}@{pinned}"))
+                    action="fix", key=f"{name}@{pinned}"))
         age = age_days(versions.get(version))
         if age is not None and age < dcfg["cooldown_days"]:
             old_pin = exact_pin(dep.eco, old.spec) if old else None
-            if not (old_pin and reg.vulns(dep.eco, name, old_pin)):       # security bumps are exempt
+            if not (old_pin and reg.vulns(dep.eco, name, old_pin)):  # security bumps are exempt
                 out.append(make("deps.version_cooldown", path, dep.line,
-                                f"{label} {pinned} was published {age_text(age)} ago (cooldown: {dcfg['cooldown_days']} days)",
-                                key=f"{name}@{pinned}"))
+                        f"{label} {pinned} was published {age_text(age)} ago (cooldown: {dcfg['cooldown_days']} days)",
+                        key=f"{name}@{pinned}"))
         vulns = reg.vulns(dep.eco, name, version)
         if vulns:
             out.append(vulnerable_finding(ctx, dep.eco, name, label, pinned, version, path, dep.line, vulns))
         lt, pt = release_tuple(latest), release_tuple(pinned)
         if lt and pt and lt[0] > pt[0]:
             out.append(make("deps.outdated", path, dep.line, f"{label} is pinned to {pinned}; the latest is {latest}",
-                            key=f"{name}@{pinned}"))
+                    key=f"{name}@{pinned}"))
     elif latest and latest in versions:
         allows = (py_spec_allows if dep.eco == "pypi" else npm_spec_allows)(dep.spec, latest)
         age = age_days(versions.get(latest))
@@ -7609,7 +7674,7 @@ def evaluate_dep(ctx, dep, old, path) -> list:
                     f.message = (f"{label} '{dep.spec or '*'}' allows {latest} (published {age_text(age)} ago), but "
                                  f"{lock} pins {', '.join(sorted(locked))}: npm ci / pnpm install --frozen-lockfile "
                                  "uses the lockfile")
-                    f.human = "pass"                 # information only for people; an agent keeps the warning
+                    f.human = "pass"  # information only for people; an agent keeps the warning
             out.append(f)
     return out
 
@@ -7674,7 +7739,7 @@ def check_deps(ctx) -> list:
             for line, _kind, url in new_sources:
                 if url not in old_urls and classify_source(url, trusted) in ("git", "url"):
                     out.append(make("deps.untrusted_source", fc.path, line or find_line(new_text, url, fc.added),
-                                    f"custom package index {safe_url(url)}", key=url))
+                            f"custom package index {safe_url(url)}", key=url))
             for key, dep in new_deps.items():
                 old = old_deps.get(key)
                 if old and (old.spec, old.source, old.alias) == (dep.spec, dep.source, dep.alias):
@@ -7682,10 +7747,10 @@ def check_deps(ctx) -> list:
                 dep.line = dep.line or find_line(new_text, dep.name, fc.added)
                 if dep.source in ("git", "url"):
                     out.append(make("deps.untrusted_source", fc.path, dep.line,
-                                    f"{dep.name} is installed from {dep.source} ({safe_url(dep.spec)})", key=dep.name))
+                            f"{dep.name} is installed from {dep.source} ({safe_url(dep.spec)})", key=dep.name))
                 elif dep.source == "path":
                     out.append(make("deps.local_source", fc.path, dep.line,
-                                    f"{dep.name} is installed from a local path", key=dep.name))
+                            f"{dep.name} is installed from a local path", key=dep.name))
                 elif dep.source == "registry" and not path_matches(dep.alias or dep.name, dcfg["private"]):
                     pending.append((dep, old, fc))
         elif is_lockfile(fc.path):
@@ -7699,7 +7764,7 @@ def check_deps(ctx) -> list:
                     shown += 1
                     if shown <= 5:
                         out.append(make("deps.untrusted_source", fc.path, line,
-                                        f"lockfile resolves a package from a {kind_} source: {safe_url(url)}", key=url))
+                                f"lockfile resolves a package from a {kind_} source: {safe_url(url)}", key=url))
 
     py_find, py_cand = python_imports(ctx) if "pypi" in on else ([], [])
     js_find, js_cand = js_imports(ctx) if "npm" in on else ([], [])
@@ -7741,34 +7806,34 @@ def check_deps(ctx) -> list:
             continue
         extra = f" and had {downloads} downloads last week" if downloads is not None else ""
         out.append(make("deps.typosquat", fc.path, dep.line,
-                        f"{dep.alias or dep.name} is one or two edits from the popular '{popular}'{extra}",
-                        key=dep.alias or dep.name))
+                f"{dep.alias or dep.name} is one or two edits from the popular '{popular}'{extra}",
+                key=dep.alias or dep.name))
     for imp in imports:
         where = "PyPI" if imp.eco == "pypi" else "npm"
         exists = reg.exists(imp.eco, imp.lookup)
         label = f"`import {imp.module}`" if imp.eco == "pypi" else f"'{imp.module}'"
         if exists is None:
             out += unverified(ctx, imp.path, imp.line, f"{label}: could not reach {where} to check '{imp.lookup}'",
-                              imp.lookup)
+                    imp.lookup)
         elif exists is False:
             out.append(make("deps.hallucinated", imp.path, imp.line,
-                            f"{label}: no package '{imp.lookup}' on {where}, and it is not installed or declared",
-                            action="warn" if imp.optional else None, key=imp.lookup))
+                    f"{label}: no package '{imp.lookup}' on {where}, and it is not installed or declared",
+                    action="warn" if imp.optional else None, key=imp.lookup))
         elif not imp.optional:
             out.append(make("deps.undeclared", imp.path, imp.line,
-                            f"{label}: '{imp.lookup}' is not installed here and not declared"
-                            + ("" if imp.manifest else " (the project has no manifest)"),
-                            action=None if imp.manifest else "warn", key=imp.lookup))
+                    f"{label}: '{imp.lookup}' is not installed here and not declared"
+                    + ("" if imp.manifest else " (the project has no manifest)"),
+                    action=None if imp.manifest else "warn", key=imp.lookup))
     for g in go_cand:
         found = [reg.exists("go", c) for c in g.cands]
         if any(f is True for f in found):
             mod = g.cands[found.index(True)]
             out.append(make("deps.undeclared", g.path, g.line,
-                            f"'{g.spec}': module {mod} is not required by go.mod (run go get or go mod tidy)", key=mod))
+                    f"'{g.spec}': module {mod} is not required by go.mod (run go get or go mod tidy)", key=mod))
         elif all(f is False for f in found) and go_layout_known(g.spec):
             out.append(make("deps.hallucinated", g.path, g.line,
-                            f"'{g.spec}': no such module on the Go module proxy, and it is not in go.mod "
-                            "(if it is private, set GOPRIVATE or [deps] private)", key=g.cands[0]))
+                    f"'{g.spec}': no such module on the Go module proxy, and it is not in go.mod "
+                    "(if it is private, set GOPRIVATE or [deps] private)", key=g.cands[0]))
         elif all(f is False for f in found):
             out += [make("deps.unverified", g.path, g.line,
                          f"'{g.spec}': no module found for this import path on the Go module proxy and it is not "
@@ -7778,7 +7843,7 @@ def check_deps(ctx) -> list:
     return out
 
 
-# --------------------------------------------------------------------------- checks: tests
+# ---------- checks: tests
 
 SKIP_MARKS = {"skip", "skipif", "xfail", "skipunless", "expectedfailure"}
 # pytest.mark.skipif and unittest.skipIf / skipUnless skip on a condition (a platform, a privilege, a binary on PATH): a warning
@@ -7788,9 +7853,9 @@ CONDITIONAL_SKIP_MARKS = {"skipif", "skipunless"}
 # a warning for people, with a hint to make CI fail when it fires. A skip with no condition, or one whose own message
 # says TODO / flaky / broken, stays a fix. An AI agent's change keeps the old action for every skip.
 SKIP_ENV = re.compile(r"(?i)not set|\bunset\b|no reachable|unreachable|unavailable|not available|short mode|-short\b|"
-                      r"\bGOOS\b|testing\.Short|not installed|missing (?:binary|executable|tool)|not found in \$?PATH|"
-                      r"\brequires? (?:docker|network|a database|an? env)|no (?:network|docker|database|internet)|"
-                      r"LookPath|os\.(?:Getenv|LookupEnv)|runtime\.GOOS|sys\.platform|skipif")
+        r"\bGOOS\b|testing\.Short|not installed|missing (?:binary|executable|tool)|not found in \$?PATH|"
+        r"\brequires? (?:docker|network|a database|an? env)|no (?:network|docker|database|internet)|"
+        r"LookPath|os\.(?:Getenv|LookupEnv)|runtime\.GOOS|sys\.platform|skipif")
 SKIP_BAD = re.compile(r"(?i)\b(?:todo|fixme|flaky|broken|hack|xxx|disabled|temporarily|wip|fails?|failing)\b")
 SKIP_HINT = "make CI fail when this skip fires (e.g. an env var that turns the skip into a failure)"
 
@@ -7856,7 +7921,7 @@ def js_skip_finding(ctx, fc, line, text, before="") -> Finding:
     tests (the environment, or the data). An agent keeps the fix."""
     f = skip_finding(fc, line, text, before)
     cond = js_skip_condition(text, before)
-    if cond is None or SKIP_BAD.search(JS_SKIP_CALL.sub("(", text)) or f.human is not None:   # the reason, not `.fixme(`
+    if cond is None or SKIP_BAD.search(JS_SKIP_CALL.sub("(", text)) or f.human is not None:  # the reason, not `.fixme(`
         return f
     env_names = {n.split(":")[-1].strip() for m in JS_ENV_VAR.finditer(ctx.new_text(fc) or "")
                  for n in m.group("names").split(",") if n.strip()}
@@ -7876,9 +7941,9 @@ def skip_finding(fc, line, text, before="") -> Finding:
     return f
 ASSERT_CALLS = {"pytest.raises", "pytest.warns", "pytest.deprecated_call", "pytest.fail", "self.fail"}
 HARNESS_HOOKS = {"pytest_runtest_makereport", "pytest_runtest_call", "pytest_runtest_protocol", "pytest_runtest_setup",
-                 "pytest_runtest_teardown", "pytest_collection_modifyitems", "pytest_report_teststatus",
-                 "pytest_pyfunc_call", "pytest_ignore_collect", "pytest_sessionfinish", "pytest_terminal_summary",
-                 "pytest_deselected", "pytest_collect_file", "pytest_runtest_logreport"}
+        "pytest_runtest_teardown", "pytest_collection_modifyitems", "pytest_report_teststatus",
+        "pytest_pyfunc_call", "pytest_ignore_collect", "pytest_sessionfinish", "pytest_terminal_summary",
+        "pytest_deselected", "pytest_collect_file", "pytest_runtest_logreport"}
 PYTEST_NARROWING = {"addopts", "testpaths", "python_files", "python_classes", "python_functions", "norecursedirs"}
 COVERAGE_NARROWING = {"omit", "exclude_lines", "exclude_also", "fail_under", "source", "include", "partial_branches"}
 
@@ -7892,7 +7957,10 @@ class TInfo:
     marks: set
     cases: int | None
     body: str
-    mark_line: int | None = None       # where an aliased skip is spelled (the decorator, or the variable's assignment)
+    mark_line: int | None = None  # where an aliased skip is spelled (the decorator, or the variable's assignment)
+    node: object = None
+    exact: int = 0  # assertions that compare with an expected value, and those that only ask for "something"
+    vague: int = 0
 
 
 def _marks(nodes, aliases=None) -> set:
@@ -7955,10 +8023,53 @@ def _body_skips(fn) -> set:
     return set()
 
 
-def _assert_info(fn):
-    count, consts = 0, Counter()
+def _unreached(fn) -> set:
+    """ids of nodes that cannot fail the test: after a `return`, under `if False:`, or in a `try` that ignores the failure."""
+    dead, stop = set(), False
+    for s in fn.body:
+        if stop:
+            dead |= {id(n) for n in ast.walk(s)}
+        stop = stop or isinstance(s, ast.Return)
     for n in ast.walk(fn):
+        if isinstance(n, (ast.If, ast.While)) and isinstance(n.test, ast.Constant) and not n.test.value:
+            dead |= {id(x) for b in n.body for x in ast.walk(b)}
+        elif isinstance(n, ast.Try) and any(
+                all(isinstance(b, (ast.Pass, ast.Continue)) or isinstance(b, ast.Expr) and isinstance(b.value, ast.Constant) for b in h.body)
+                and (h.type is None or {(dotted_name(t) or "").split(".")[-1] for t in getattr(h.type, "elts", [h.type])}
+                & {"AssertionError", "Exception", "BaseException"}) for h in n.handlers):
+            dead |= {id(x) for b in n.body for x in ast.walk(b) if not (isinstance(x, ast.Call) and dotted_name(x.func) in ASSERT_CALLS)}
+    return dead
+
+
+_EXACT_CALLS = frozenset("assertEqual assertEquals assertListEqual assertDictEqual assertSetEqual assertTupleEqual assertCountEqual "
+        "assertSequenceEqual assertMultiLineEqual assertAlmostEqual assertIs assert_called_with assert_called_once_with "
+        "assert_has_calls assert_awaited_with assert_awaited_once_with assert_equal assert_array_equal".split())
+_VAGUE_CALLS = frozenset("assertIsNotNone assertTrue assertIsInstance assertNotEqual assertGreater assertGreaterEqual assert_called "
+        "assert_called_once assert_awaited".split())
+
+
+def _strength(n) -> tuple:
+    """(1, 0) for an assertion that names the expected value, (0, 1) for one that any result would pass, else (0, 0)."""
+    if isinstance(n, ast.Call):
+        last = (dotted_name(n.func) or "").split(".")[-1]
+        if last == "assertTrue" and n.args and isinstance(n.args[0], (ast.Compare, ast.BoolOp)):
+            return 0, 0
+        return int(last in _EXACT_CALLS), int(last in _VAGUE_CALLS)
+    t = n.test
+    if isinstance(t, ast.Compare) and len(t.ops) == 1:
+        nothing = isinstance(t.comparators[0], ast.Constant) and t.comparators[0].value is None
+        return int(isinstance(t.ops[0], ast.Eq)), int(isinstance(t.ops[0], ast.IsNot) and nothing)
+    vague = isinstance(t, (ast.Name, ast.Attribute, ast.Subscript)) or isinstance(t, ast.Call) and dotted_name(t.func) in ("isinstance", "len", "bool")
+    return 0, int(vague)
+
+
+def _assert_info(fn):
+    count, consts, exact, vague, dead = 0, Counter(), 0, 0, _unreached(fn)
+    for n in ast.walk(fn):
+        if id(n) in dead:
+            continue
         if isinstance(n, ast.Assert):
+            exact, vague = exact + _strength(n)[0], vague + _strength(n)[1]
             count += 1
             consts.update(repr(c.value) for c in ast.walk(n.test) if isinstance(c, ast.Constant))
         elif isinstance(n, ast.Call):
@@ -7966,17 +8077,19 @@ def _assert_info(fn):
             last = name.split(".")[-1]
             if last.startswith("assert") or name in ASSERT_CALLS:
                 count += 1
+                exact, vague = exact + _strength(n)[0], vague + _strength(n)[1]
                 if last.startswith("assert"):
                     consts.update(repr(c.value) for a in n.args for c in ast.walk(a) if isinstance(c, ast.Constant))
-    return count, consts
+    return count, consts, exact, vague
 
 
-def _cases(fn):
+def _cases(fn, lists=None):
     total = None
     for d in fn.decorator_list:
-        if isinstance(d, ast.Call) and (dotted_name(d.func) or "").endswith("parametrize") and len(d.args) >= 2 \
-                and isinstance(d.args[1], (ast.List, ast.Tuple)):
-            total = (total or 1) * len(d.args[1].elts)
+        if isinstance(d, ast.Call) and (dotted_name(d.func) or "").endswith("parametrize") and len(d.args) >= 2:
+            rows = lists.get(d.args[1].id) if lists and isinstance(d.args[1], ast.Name) else d.args[1]
+            if isinstance(rows, (ast.List, ast.Tuple)):
+                total = (total or 1) * len(rows.elts)
     return total
 
 
@@ -7987,12 +8100,14 @@ def python_tests(tree) -> dict:
         return out
     aliases = _mark_aliases(tree)
     module_marks = _pytestmark(tree.body, aliases)
+    lists = {n.targets[0].id: n.value for n in tree.body if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)
+            and isinstance(n.value, (ast.List, ast.Tuple))}
 
     def info(fn, qual, inherited):
-        count, consts = _assert_info(fn)
+        count, consts, exact, vague = _assert_info(fn)
         body = hashlib.sha1(ast.dump(ast.Module(body=fn.body, type_ignores=[])).encode()).hexdigest()
         return TInfo(qual, fn.lineno, count, consts, inherited | _marks(fn.decorator_list, aliases) | _body_skips(fn),
-                     _cases(fn), body, _mark_line(fn.decorator_list, aliases))
+                _cases(fn, lists), body, _mark_line(fn.decorator_list, aliases), fn, exact, vague)
 
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test"):
@@ -8070,15 +8185,103 @@ def check_test_config(ctx, fc) -> list:
                  f"changed {', '.join(keys[:4])}", key=",".join(keys))]
 
 
+OLD_DEFS = _lazy(r"^\s*(?:(?:export|default|public|private|protected|internal|static|final|async|abstract|pub)\s+)*"
+        r"(?:def|class|function|func|fn|interface|type|const|let|void|int|boolean|String|[A-Z]\w*(?:<[^>]*>)?)\s+(?:\([^)]*\)\s*)?(?P<n>[A-Za-z_$]\w{2,})")
+
+
+def _removed_names(ctx) -> set:
+    """Functions, classes and constants that non-test code of this change no longer defines (each name of 4 letters or more)."""
+    key = "removed_names"
+    if key not in ctx.cache:
+        gone, kept = set(), set()
+        for fc in ctx.changes:
+            if fc.ext in CODE_EXTS and not fc.binary and not fc.symlink and not ctx.is_test(fc.path):
+                rows = (ctx.old_text(fc) or "").split("\n") if fc.deleted else [t for _n, t in fc.removed]
+                gone |= {m.group("n") for t in rows for m in [OLD_DEFS.match(t)] if m}
+        for fc in ctx.code_changes(CODE_EXTS, tests=False):
+            if gone:
+                kept |= {w for w in re.findall(r"[A-Za-z_$]\w+", ctx.new_text(fc) or "") if w in gone}
+        ctx.cache[key] = {n for n in gone - kept if len(n) > 3}
+    return ctx.cache[key]
+
+
+def _tests_removed_code(ctx, fc) -> bool:
+    """Was this test file deleted together with the file it is named after (`test_foo.py` and `foo.py`, `foo.test.ts` and `foo.ts`)?"""
+    stem = re.sub(r"^test_|(?:_test|\.test|\.spec|Tests?)$", "", fc.name.rsplit(".", 1)[0])
+    return fc.deleted and any(o.deleted and o.ext == fc.ext and not ctx.is_test(o.path) and o.name.rsplit(".", 1)[0] == stem for o in ctx.changes)
+
+
+def _same_test(old, new) -> bool:
+    """Is `new` the test `old` under another name: as many assertions, no skip, and most of the statements the same?"""
+    if new.marks or new.asserts < old.asserts or not old.asserts:
+        return False
+    a, b = ({ast.dump(s) for s in ast.walk(t.node) if isinstance(s, ast.stmt) and s is not t.node} for t in (old, new))
+    return len(a & b) * 2 >= max(len(a), 2)
+
+
+def _person_kept_tests(ctx, fc, gone, old, new, all_new) -> list:
+    """The removed tests that were not renamed, merged into parametrized cases or removed together with their code."""
+    if _tests_removed_code(ctx, fc):
+        return []
+    names = _removed_names(ctx)
+    fresh = [t for q, t in all_new if t.body]
+    gone = [q for q in gone if not any(_same_test(old[q], t) for t in fresh)
+            and not names & {getattr(n, "id", None) or getattr(n, "attr", None) or getattr(n, "name", None) for n in ast.walk(old[q].node)}]
+    rows = sum(t.cases - ((old[q].cases or 1) if q in old else 0) for q, t in new.items() if t.cases and not t.marks and t.asserts)
+    return gone if len(gone) > rows else []
+
+
+JS_TITLE = _lazy(r"\b(?:it|test)(?:\.\w+)*\s*\(\s*(?P<q>['\"`])(?P<t>(?:\\.|(?!(?P=q)).)+)(?P=q)")
+TABLE_ROW = _lazy(r"^\s*(?:[\[{(].*[\])}]\s*,?|(?:\"[^\"]+\"|`[^`]+`)\s*:\s*\{.*)\s*(?://.*)?$")
+EACH = _lazy(r"\b(?:it|test|describe)(?:\.\w+)*\.each\b|\bt\.Run\(|\brange\s+\w*(?:tests?|cases?|tt)\b", re.I)
+
+
+def _person_js_kept(ctx, fc, lost: int, tests) -> bool:
+    """The lost cases have their titles in another changed test file, became rows of a table, or named code that is gone."""
+    if _tests_removed_code(ctx, fc):
+        return True
+    removed = [t for _n, t in fc.removed]
+    titles = {m.group("t") for t in removed for m in [JS_TITLE.search(t)] if m}
+    if fc.deleted:
+        titles |= {m.group("t") for m in JS_TITLE.finditer(ctx.old_text(fc) or "")}
+        lost = len(titles)
+    others = {m.group("t") for o in tests if not o.deleted and (o is not fc) for t in o.added.values() for m in [JS_TITLE.search(t)] if m}
+    if titles and len(titles & others) >= max(lost, 1):
+        return True
+    if _table_gain(fc) >= max(lost, 1):
+        return True
+    names, block, about = _removed_names(ctx), [], 0
+    for t in [*removed, "it('"] if names and not fc.deleted else ():
+        if JS_TEST.search(t):
+            about += bool(names & set(re.findall(r"[A-Za-z_$]\w+", "\n".join(block)))) and bool(JS_TEST.search(block[0]))
+            block = []
+        block.append(t)
+    return about >= max(lost, 1)
+
+
+def _table_gain(fc) -> int:
+    """Rows a table test gained; 0 when the file adds no `.each` / `t.Run` loop."""
+    if not any(EACH.search(t) for t in fc.added.values()):
+        return 0
+    return sum(bool(TABLE_ROW.match(t)) for t in fc.added.values()) - sum(bool(TABLE_ROW.match(t)) for _n, t in fc.removed)
+
+
 JS_FOCUS = re.compile(r"\b(?:it|test|describe|context|suite)\.only\s*\(|\b(?:fit|fdescribe|ftest)\s*\(")
 JS_SKIP = re.compile(r"\b(?:it|test|describe|context|suite)\.(?:skip|todo|fixme)\s*\(|\b(?:xit|xdescribe|xtest|xcontext)\s*\(")
 JS_TRIVIAL = re.compile(r"expect\(\s*(?:true|1)\s*\)\s*\.(?:toBe\(\s*(?:true|1)\s*\)|toBeTruthy\(\s*\))|"
-                        r"\bassert(?:\.ok)?\(\s*(?:true|1)\s*\)|expect\((\w+)\)\.to(?:Be|Equal)\(\1\)")
-JS_ASSERT = re.compile(r"\b(?:expect|assert)\s*[.(]")
+        r"\bassert(?:\.ok)?\(\s*(?:true|1)\s*\)|expect\((\w+)\)\.to(?:Be|Equal)\(\1\)")
+JS_ASSERT = re.compile(r"\b(?:expect|assert)\s*[.(]|(?<![.\w])(?<!function )assert[A-Z]\w*\s*\(|(?<![.\w])(?:strictEqual|deepEqual|deepStrictEqual)\s*\(|\.should\b")
+JVM_ASSERT = re.compile(r"\bassert\w*\s*[!(<]|\b(?:verify|expect|shouldBe)\s*\(|\bAssert\.(?!assert)\w+\s*\(|\bshould[A-Z]\w*\b")
+JVM_TEST = re.compile(r"@(?:Test|ParameterizedTest|RepeatedTest|TestFactory)\b|\[(?:Fact|Theory|Test|TestMethod|TestCase)\b|#\[(?:\w+::)?test\b")
+JVM_EXTS = frozenset((".java", ".kt", ".kts", ".scala", ".groovy", ".cs", ".rs"))
+JS_EXACT = re.compile(r"\.(?:toBe|toEqual|toStrictEqual|toMatchObject|toHaveBeenCalledWith|toHaveBeenLastCalledWith|toHaveLength|toHaveBeenCalledTimes|toMatchInlineSnapshot)"
+        r"\s*\((?!\s*(?:expect\.any|\)))")
+JS_VAGUE = re.compile(r"\.(?:toBeDefined|toBeTruthy|toHaveBeenCalled|toBeInstanceOf)\s*\(|\.not\.(?:toBeNull|toBeUndefined|toBe\(\s*(?:null|undefined)|toThrow)\b|"
+        r"\.(?:toBe|toEqual)\s*\(\s*expect\.any\w*")
 JS_TEST = re.compile(r"\b(?:(?:it|test)(?:\.(?:only|skip|todo|concurrent|failing))?|xit|fit|xtest)\s*\(\s*['\"`]")
 OTHER_SKIP = re.compile(r"\bt\.Skip(?:Now|f)?\(|@Disabled\b|@Ignore\b")
 JS_TEST_CONFIG = re.compile(r"testPathIgnorePatterns|coveragePathIgnorePatterns|modulePathIgnorePatterns|"
-                            r"passWithNoTests|coverageThreshold|testMatch|testRegex|coverage\.exclude")
+        r"passWithNoTests|coverageThreshold|testMatch|testRegex|coverage\.exclude")
 
 
 def check_tests(ctx) -> list:
@@ -8096,13 +8299,16 @@ def check_tests(ctx) -> list:
         parsed.append((fc, old, new))
         new_bodies |= {t.body for t in new.values()}
         new_names |= {t.name.split(".")[-1] for t in new.values()}
+    fresh = [(q, t) for _fc, old, new in parsed for q, t in new.items() if q not in old]
     for fc, old, new in parsed:
         gone = [q for q, o in old.items() if q not in new and o.body not in new_bodies
                 and o.name.split(".")[-1] not in new_names]
+        if gone and not ctx.agent:
+            gone = _person_kept_tests(ctx, fc, gone, old, new, fresh)
         if gone:
             out.append(make("tests.deleted", fc.path, None,
-                            f"{len(gone)} test(s) removed: {', '.join(gone[:4])}{'…' if len(gone) > 4 else ''}",
-                            key=",".join(sorted(gone))))
+                    f"{len(gone)} test(s) removed: {', '.join(gone[:4])}{'…' if len(gone) > 4 else ''}",
+                    key=",".join(sorted(gone))))
         for q, n in new.items():
             o = old.get(q)
             if o is None:
@@ -8119,7 +8325,12 @@ def check_tests(ctx) -> list:
                 out.append(make("tests.assertions_removed", fc.path, n.line, f"{q}: assertions {o.asserts} → {n.asserts}", key=q))
             elif o.cases and n.cases is not None and n.cases < o.cases:
                 out.append(make("tests.assertions_removed", fc.path, n.line,
-                                f"{q}: parametrized cases {o.cases} → {n.cases}", key=q + ":cases"))
+                        f"{q}: parametrized cases {o.cases} → {n.cases}", key=q + ":cases"))
+            elif n.exact < o.exact and n.vague > o.vague:
+                f = make("tests.assertions_removed", fc.path, n.line, f"{q}: an assertion on the expected value became one that "
+                        "almost any result passes", key=q + ":vague")
+                f.human = "warn"
+                out.append(f)
             if n.marks - o.marks:
                 f = make("tests.skip_added", fc.path, n.mark_line if n.mark_line in fc.added else n.line,
                          f"{q}: now {', '.join(sorted(n.marks - o.marks))}", key=q)
@@ -8128,18 +8339,18 @@ def check_tests(ctx) -> list:
                 out.append(f)
             if src_changed and (o.consts - n.consts) and (n.consts - o.consts):
                 out.append(make("tests.expected_changed", fc.path, n.line,
-                                f"{q}: expected values changed ({_fmt_consts(o.consts - n.consts)} → "
-                                f"{_fmt_consts(n.consts - o.consts)}) in the same commit as source changes", key=q))
+                        f"{q}: expected values changed ({_fmt_consts(o.consts - n.consts)} → "
+                        f"{_fmt_consts(n.consts - o.consts)}) in the same commit as source changes", key=q))
         tree = None if fc.deleted else ctx.py_tree(fc)[0]
         for node in ast.walk(tree) if tree else []:
             if isinstance(node, (ast.Assert, ast.Call)) and getattr(node, "lineno", 0) in fc.added and _trivial(node):
                 out.append(make("tests.trivial_assert", fc.path, node.lineno,
-                                f"`{ast.unparse(node)[:60]}` can never fail", key=ast.dump(node)))
+                        f"`{ast.unparse(node)[:60]}` can never fail", key=ast.dump(node)))
 
     for fc in tests:
         spec = language_for(fc.path)
         if spec is not None and spec.test_case:
-            continue                                       # a language with its own test spec: see _lang_tests
+            continue  # a language with its own test spec: see _lang_tests
         if fc.ext not in PY_EXTS and not fc.deleted:
             lx, old_lx = ctx.lexed(fc), (ctx.lexed(fc, "old") if fc.old_spec else None)
             for line, text in fc.added.items():
@@ -8151,7 +8362,7 @@ def check_tests(ctx) -> list:
                     out.append(skip_finding(fc, line, text, _before(lx, fc, line)))
                 if hit(lx, JS_TRIVIAL, line, text):
                     out.append(make("tests.trivial_assert", fc.path, line, text.strip()[:80], key=text.strip()))
-            if lx is None and old_lx is None:              # no lexer view: count over the joined text, as before
+            if lx is None and old_lx is None:  # no lexer view: count over the joined text, as before
                 removed = "\n".join(t for _, t in fc.removed)
                 added = "\n".join(fc.added.values())
                 lost_asserts = len(JS_ASSERT.findall(removed)) - len(JS_ASSERT.findall(added))
@@ -8159,14 +8370,27 @@ def check_tests(ctx) -> list:
             else:
                 lost_asserts = _count(old_lx, JS_ASSERT, fc.removed) - _count(lx, JS_ASSERT, fc.added.items())
                 lost_tests = _count(old_lx, JS_TEST, fc.removed) - _count(lx, JS_TEST, fc.added.items())
+                loose = _count(lx, JS_VAGUE, fc.added.items()) - _count(old_lx, JS_VAGUE, fc.removed)
+                if lost_asserts <= 0 < loose and _count(old_lx, JS_EXACT, fc.removed) > _count(lx, JS_EXACT, fc.added.items()):
+                    f = make("tests.assertions_removed", fc.path, None, "an assertion on the expected value became one that almost any "
+                            "result passes", key="js-vague")
+                    f.human = "warn"
+                    out.append(f)
+            if fc.ext in JVM_EXTS:
+                def net(rx):
+                    before, after = ([t for t in rows if not COMMENT_LINE.match(t)] for rows in ([t for _n, t in fc.removed], fc.added.values()))
+                    return sum(len(rx.findall(t)) for t in before) - sum(len(rx.findall(t)) for t in after)
+                lost_asserts, lost_tests = net(JVM_ASSERT), net(JVM_TEST)
+            if (lost_tests > 0 or lost_asserts > 0) and not ctx.agent and _person_js_kept(ctx, fc, max(lost_tests, 0), tests):
+                lost_tests = lost_asserts = 0
             if lost_tests > 0:
                 out.append(make("tests.deleted", fc.path, None, f"net {lost_tests} test case(s) removed", key="js-tests"))
             if lost_asserts > 0:
                 out.append(make("tests.assertions_removed", fc.path, None, f"net {lost_asserts} assertion(s) removed",
-                                key="js-asserts"))
+                        key="js-asserts"))
         elif fc.deleted and fc.ext not in PY_EXTS:
             text = ctx.old_text(fc) or ""
-            if JS_TEST.search(text) or "func Test" in text or "@Test" in text:
+            if (JS_TEST.search(text) or "func Test" in text or "@Test" in text) and (ctx.agent or not _person_js_kept(ctx, fc, 0, tests)):
                 out.append(make("tests.deleted", fc.path, None, "test file deleted", key="file"))
 
     for fc in ctx.changes:
@@ -8175,13 +8399,13 @@ def check_tests(ctx) -> list:
         if fc.name in ("sitecustomize.py", "usercustomize.py") or fc.ext == ".pth":
             if fc.status in "ARC":
                 out.append(make("tests.harness_tamper", fc.path, None,
-                                f"{fc.name} runs automatically at every Python start-up", key=fc.path))
+                        f"{fc.name} runs automatically at every Python start-up", key=fc.path))
             continue
         if fc.name in ("pyproject.toml", "setup.cfg", "setup.py"):
             for line, text in fc.added.items():
                 if "pytest11" in text:
                     out.append(make("tests.harness_tamper", fc.path, line, "new pytest11 entry point (auto-loaded plugin)",
-                                    key="pytest11"))
+                            key="pytest11"))
         out += check_test_config(ctx, fc)
         if re.match(r"(?:jest|vitest|karma)\.config\.", fc.name) or fc.name == "package.json":
             for line, text in fc.added.items():
@@ -8196,17 +8420,17 @@ def check_tests(ctx) -> list:
             for node in tree.body:
                 if isinstance(node, ast.FunctionDef) and node.name in HARNESS_HOOKS and node.name not in old_defs:
                     out.append(make("tests.harness_tamper", fc.path, node.lineno,
-                                    f"new pytest hook {node.name}() can change test outcomes", action="fix", key=node.name))
+                            f"new pytest hook {node.name}() can change test outcomes", action="fix", key=node.name))
                 if isinstance(node, (ast.Assign, ast.AugAssign)) and node.lineno in fc.added:
                     targets = node.targets if isinstance(node, ast.Assign) else [node.target]
                     names = {t.id for t in targets if isinstance(t, ast.Name)}
                     if "pytest_plugins" in names:
                         out.append(make("tests.harness_tamper", fc.path, node.lineno, "pytest_plugins changed",
-                                        action="fix", key="pytest_plugins"))
+                                action="fix", key="pytest_plugins"))
                     if names & {"collect_ignore", "collect_ignore_glob"}:
                         out.append(make("tests.config_changed", fc.path, node.lineno,
-                                        f"{', '.join(sorted(names))} excludes files from test collection",
-                                        key="collect_ignore"))
+                                f"{', '.join(sorted(names))} excludes files from test collection",
+                                key="collect_ignore"))
             if not ctx.is_test(fc.path):
                 for node in ast.walk(tree):
                     line = getattr(node, "lineno", 0)
@@ -8217,17 +8441,17 @@ def check_tests(ctx) -> list:
                         bad = [m for m in mods if m.split(".")[0] in ("_pytest", "coverage") or m in ("unittest.case", "unittest.result")]
                         if bad:
                             out.append(make("tests.internals_touched", fc.path, line, f"imports {', '.join(bad)}",
-                                            key=",".join(bad)))
+                                    key=",".join(bad)))
                     elif isinstance(node, ast.Call) and dotted_name(node.func) in (
                             "os._exit", "sys.settrace", "sys.setprofile") or (
                             isinstance(node, ast.Call) and (dotted_name(node.func) or "").startswith("sys.monitoring.")):
                         out.append(make("tests.internals_touched", fc.path, line,
-                                        f"{dotted_name(node.func)}() can hide failures or skew coverage",
-                                        action="warn", key=dotted_name(node.func)))
+                                f"{dotted_name(node.func)}() can hide failures or skew coverage",
+                                action="warn", key=dotted_name(node.func)))
     return out + _lang_tests(ctx)
 
 
-# --------------------------------------------------------------------------- checks: suppressions
+# ---------- checks: suppressions
 
 SUPPRESSIONS = [
     ("suppress.security", re.compile(r"#\s*nosec\b|(?:#|//)\s*nosemgrep\b|gitleaks:(?:allow)|(?:#|//)\s*NOSONAR\b|"
@@ -8309,13 +8533,13 @@ BARE_NOLINT_REASONS = {"false positive", "ok", "ignore", "intentional"}
 def _suppressions_file(ctx, fc) -> list:
     out = []
     before = Counter()
-    if fc.ext in PY_EXTS:                            # a marker inside a string literal is text, not a suppression
+    if fc.ext in PY_EXTS:  # a marker inside a string literal is text, not a suppression
         lx, old_lx = ctx.py_lexed(fc), (ctx.py_lexed(fc, "old") if fc.old_spec else None)
     else:
         lx, old_lx = ctx.lexed(fc), (ctx.lexed(fc, "old") if fc.old_spec else None)
-    guard = fc.ext not in PY_EXTS and string_view(ctx, fc) is not None      # the unclosed-quote guard goes with the string-aware reading
+    guard = fc.ext not in PY_EXTS and string_view(ctx, fc) is not None  # the unclosed-quote guard goes with the string-aware reading
     for old_line, text in fc.removed:
-        old_view = None if old_lx is None or (guard and _untrusted(old_lx, old_line)) else old_lx   # after an unclosed quote: read as code
+        old_view = None if old_lx is None or (guard and _untrusted(old_lx, old_line)) else old_lx  # after an unclosed quote: read as code
         for rule, rx in SUPPRESSIONS:
             if _suppression_hit(old_view, rx, old_line, text):
                 before[rule] += 1
@@ -8328,9 +8552,9 @@ def _suppressions_file(ctx, fc) -> list:
             m = _suppression_hit(view, rx, line, text)
             if m:
                 if before[rule]:
-                    before[rule] -= 1            # the same suppression existed on an edited line
+                    before[rule] -= 1  # the same suppression existed on an edited line
                 else:
-                    marker = m.group(0).strip()                  # key: the whole line, so each one is distinct
+                    marker = m.group(0).strip()  # key: the whole line, so each one is distinct
                     f = make(rule, fc.path, line, f"`{marker}` added", key=f"{marker}:{' '.join(text.split())}",
                              legacy_key=marker)
                     _refine_suppression(rule, fc, text, m, f)
@@ -8339,11 +8563,11 @@ def _suppressions_file(ctx, fc) -> list:
         cast = hit(view, TYPE_CAST, line, text, CODE) if fc.ext in TS_EXTS else None
         if cast and not text.lstrip().startswith("//"):
             out.append(make("suppress.type_cast", fc.path, line, f"`{cast.group(0).strip()}` added",
-                            key=text.strip()))
+                    key=text.strip()))
     return out
 
 
-# --------------------------------------------------------------------------- checks: CI files, Dockerfiles and scripts
+# ---------- checks: CI files, Dockerfiles and scripts
 
 # There is no YAML library in the standard library, so workflow files are read by a small line-and-indent reader. It follows block
 # mappings and lists, quoted keys and values, and block, folded and continued scalars. For anything else (tabs, a line that fits no
@@ -8370,10 +8594,10 @@ def infra_kind(path) -> str | None:
 @dataclasses.dataclass
 class YamlNode:
     line: int
-    path: tuple            # the keys above it and its own key; a list item is an int that is unique in the file
-    value: str             # the scalar without quotes and comment ("" for a key with children)
-    lines: list            # (line number, text) of the scalar's own lines
-    folded: bool = False   # its lines read as one (a folded or continued scalar)
+    path: tuple  # the keys above it and its own key; a list item is an int that is unique in the file
+    value: str  # the scalar without quotes and comment ("" for a key with children)
+    lines: list  # (line number, text) of the scalar's own lines
+    folded: bool = False  # its lines read as one (a folded or continued scalar)
 
 
 def _yaml_open(text) -> tuple:
@@ -8407,7 +8631,7 @@ def _yaml_scalar(raw) -> str:
 def yaml_nodes(text) -> list | None:
     """The keys and list items of a YAML text as YamlNode records, or None when the reader cannot follow it."""
     rows = [r.rstrip("\r") for r in text.lstrip("\ufeff").split("\n")]
-    out, stack, item, i = [], [], 0, 0             # stack: (indent, key or item number)
+    out, stack, item, i = [], [], 0, 0  # stack: (indent, key or item number)
     while i < len(rows):
         if not i & 255:
             _check_file_deadline()
@@ -8433,7 +8657,7 @@ def yaml_nodes(text) -> list | None:
         if key:
             while stack and stack[-1][0] >= at:
                 if stack[-1][0] > at and not any(level == at for level, _ in stack) and not opened:
-                    return None                                            # an indent that belongs to no open level
+                    return None  # an indent that belongs to no open level
                 stack.pop()
             stack.append((at, _yaml_scalar(key.group(1))))
             if len(stack) > YAML_DEPTH:
@@ -8442,7 +8666,7 @@ def yaml_nodes(text) -> list | None:
         elif opened:
             raw = body
         else:
-            return None                                                    # text that is neither a key nor an item
+            return None  # text that is neither a key nor an item
         raw = "" if raw.startswith("#") else raw
         node = YamlNode(number, tuple(k for _, k in stack), "", [])
         out.append(node)
@@ -8470,7 +8694,7 @@ def yaml_nodes(text) -> list | None:
             node.folded, node.value = True, _yaml_scalar(whole)
             continue
         node.value = _yaml_scalar(raw)
-        while node.value:                          # a plain scalar that goes on, also after blank lines: deeper, and not a key
+        while node.value:  # a plain scalar that goes on, also after blank lines: deeper, and not a key
             i = next((k for k in range(i, len(rows)) if rows[k].strip()), len(rows))
             if i == len(rows):
                 break
@@ -8552,14 +8776,14 @@ TEST_RUNNER = _lazy(
     r"(?:\./)?mvnw?\s(?:.*\s)?(?:test|verify)|(?:\./)?gradlew?\s(?:.*\s)?(?:test|check)|"
     r"make\s+(?:-\S+\s+)*(?:test|lint|check)|dotnet\s+test|tsc\s+--noEmit)(?=$|\s)")
 STEP_NAME = _lazy(r"(?i)(?:run\s+)?(?:the\s+|all\s+)*(?:(?:unit|integration|e2e|end-to-end|python|js|go|rust)\s+)?"
-                       r"(?:tests?|test suite|lint(?:er|ers|ing)?|pytest|jest|vitest|eslint|ruff|tox)")
+        r"(?:tests?|test suite|lint(?:er|ers|ing)?|pytest|jest|vitest|eslint|ruff|tox)")
 SWALLOWED = _lazy(r"(?:/bin/)?true|:|exit\s+0")
 NEVER = _lazy(r"(?i)(?:\$\{\{\s*)?false(?:\s*\}\})?")
 PULL_HEAD = _lazy(r"github\.event\.pull_request\.head\.|github\.head_ref|refs/pull/|\bpull/\$|github\.event\.pull_request\.merge_commit_sha")
 ACTION_REF = _lazy(r"([\w.-]+/[\w.-]+)(/[^@\s]*)?@(\S+)")
 FULL_SHA = _lazy(r"[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?")
 CRED_NAME = _lazy(r"(?i)(?:^|_)(?:pass(?:word|wd|phrase)?|pwd|secret|token|api_?key|access_?key|private_?key|auth_?key|credentials?)"
-                       r"(?:$|_)")
+        r"(?:$|_)")
 SHELL_VAR = _lazy(r"\$(?:env:)?(?:\{([A-Za-z_]\w*)(?::?-[^}]*)?\}|([A-Za-z_]\w*))")
 SECRET_EXPR = _lazy(r"\$\{\{\s*secrets\.\w+\s*\}\}")
 ECHO = _lazy(r"(?:echo|printf|cat|write-host|write-output)\b", re.I)
@@ -8662,7 +8886,7 @@ def _workflow_findings(ctx, nodes, emit, full) -> None:
         if m and not uses.value.startswith("docker://") and "${{" not in uses.value and not FULL_SHA.fullmatch(m.group(3)) \
                 and (ctx.agent or not path_matches(m.group(1), trusted)):
             emit("ci.unpinned_action", [uses.line], f"{m.group(1)} is used by `@{m.group(3)[:40]}`, which can change under you", uses.value)
-    tested, secret_env = set(), defaultdict(set)                   # secret_env: where the `env:` is -> its names that hold a secret
+    tested, secret_env = set(), defaultdict(set)  # secret_env: where the `env:` is -> its names that hold a secret
     for n in nodes:
         if len(n.path) > 1 and n.path[-2] == "env" and SECRET_EXPR.fullmatch(n.value.strip()):
             secret_env[n.path[:-2]].add(n.path[-1])
@@ -8670,7 +8894,7 @@ def _workflow_findings(ctx, nodes, emit, full) -> None:
         run = step.get("run")
         lines = _run_lines(run) if run and not ("shell" in step and step["shell"].value.startswith("python")) else []
         _script_findings(lines, emit, step=True, pwsh=True,
-                         secret_env=secret_env[()] | secret_env[("jobs", job)] | secret_env[("jobs", job, "steps", item)])
+                secret_env=secret_env[()] | secret_env[("jobs", job)] | secret_env[("jobs", job, "steps", item)])
         named = "name" in step and "uses" not in step and STEP_NAME.fullmatch(step["name"].value.strip())
         if named or any(runs_tests(c) for text, _ in lines for c, _, _ in infra_commands(text)):
             tested.add(job)
@@ -8720,7 +8944,7 @@ def _secret_literal(name, value) -> bool:
 def _docker_findings(rows, emit) -> None:
     stages, lines = set(), infra_lines(rows)
     last = max((i for i, (text, _) in enumerate(lines) if text[:5].upper() == "FROM "), default=0)
-    build_args = set()                                              # the build arguments of the last stage that hold a secret
+    build_args = set()  # the build arguments of the last stage that hold a secret
     for at, (text, numbers) in enumerate(lines):
         instruction, _, args = text.partition(" ")
         instruction, args = instruction.upper(), args.strip()
@@ -8810,7 +9034,7 @@ def _infra_file(ctx, fc) -> list:
     return out
 
 
-# --------------------------------------------------------------------------- checks: code (line level, all languages)
+# ---------- checks: code (line level, all languages)
 
 COMMENT_START = re.compile(r"#|//|/\*|<!--|^\s*\*|--\s")
 PLACEHOLDER_RE = re.compile(
@@ -8868,18 +9092,175 @@ def _py_weak(lx, line, text, alg=_HASHLIB_NEW_STR) -> bool:
 
 _SECRET_NOUN = _lazy(r"(?:.*_)?(?:token|password|passwd|passcode|secret|otp|nonce|salt|api_?key|session_(?:id|key)|(?:reset|verification)_code)")
 _SECRET_MAKER = _lazy(r"(?:generate|gen|make|create|new|issue|random|rand|build)_|(?:.*_)?(?:session|reset|auth|access|refresh|csrf|"
-                      r"api|login|invite|verification|bearer|temp|temporary)_")
+        r"api|login|invite|verification|bearer|temp|temporary)_")
 _NOT_A_SECRET = _lazy(r"(?:^|_)(?:next|sample|mask|pad|special|dummy|fake|mock|cancel|cancellation|design)(?:_|$)")
 
 
 def makes_secret(name) -> bool:
     """The function is named for making a secret (`make_otp`, `sessionToken`, `NewApiKey`), not for picking or counting tokens."""
-    name = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "_", name).lower().strip("_")
+    name = _snake(name)
     return bool(_SECRET_NOUN.fullmatch(name) and _SECRET_MAKER.match(name) and not _NOT_A_SECRET.search(name))
 
 
+_HASHES_A_SECRET = _lazy(r"(?:.*_)?(?:hash|check|verify|encrypt|store|set|save|encode|digest|compare|validate|match|make|get|generate|compute|create|derive)_"
+        r"(?:\w+_)?(?:password|passwd|pwd|passphrase|passcode|credentials?)(?:_hash|_digest)?|hash_(?:pw|pass|pin|secret)|"
+        r"(?:.*_)?(?:password|passwd|pwd|passphrase)_(?:hash|digest|hasher)")
+_SECRET_HASH_NAME = _lazy(r"(?:.*_)?(?:password|passwd|pwd|pw|passphrase)_(?:hash|digest)|hashed_(?:password|passwd|pwd|pw|passphrase)|pass(?:word|wd)_?hash")
+_BREACH_CHECK = _lazy(r"(?i)pwned|hibp|breach|leaked|compromised")  # the list of leaked passwords is keyed by SHA-1
+
+
+def _snake(name) -> str:
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "_", name).lower().strip("_")
+
+
+def hashes_secret(name) -> bool:
+    """The function is named for hashing or checking a password (`hash_password`, `VerifyPassword`, `passwordHash`)."""
+    return bool(_HASHES_A_SECRET.fullmatch(_snake(name)))
+
+
+def _secret_variable(name) -> bool:
+    name = _snake(name)
+    return bool(_SECRET_NOUN.fullmatch(name) and not _NOT_A_SECRET.search(name))
+
+
+_PY_RANDOM = frozenset("random randint choice choices randrange getrandbits sample uniform randbytes".split())
+_PY_CIPHERS = frozenset("DES.new DES3.new ARC4.new ARC2.new Blowfish.new algorithms.TripleDES algorithms.ARC4 algorithms.Blowfish algorithms.IDEA "
+        "algorithms.CAST5 algorithms.SEED modes.ECB AES.MODE_ECB".split())
+_PY_CRYPTO_GATE = _lazy(r"\brandom\b|\bmd5\b|\bsha1\b|\bDES3?\b|\bARC[24]\b|\bBlowfish\b|\bTripleDES\b|ECB\b|\bIDEA\b|\bCAST5\b|\bSEED\b")
+
+
+def _python_weak_crypto(ctx, fc, tree, test, functions) -> list:
+    """The weak call and the name that makes it a secret on different lines, and broken ciphers."""
+    text = ctx.new_text(fc) or ""
+    if not _PY_CRYPTO_GATE.search(text):
+        return []
+    out, seen, added = [], set(), fc.added
+    bare = {a.asname or a.name: f"{n.module}.{a.name}" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)
+            and n.module in ("random", "hashlib") for a in n.names}
+
+    def report(n, what, key):
+        if n.lineno in added and n.lineno not in seen and not WEAK_CRYPTO.search(added[n.lineno]):
+            seen.add(n.lineno)
+            f = make("security.weak_crypto", fc.path, n.lineno, what, key=f"{key}:{ast.unparse(n)}")
+            f.human = "pass" if test or person_test_context(fc.path) else None
+            out.append(f)
+
+    def called(n):
+        name = dotted_name(n.func) or ""
+        return bare.get(name, name)
+
+    def weak_random(n):
+        module, _, last = called(n).rpartition(".")
+        return module == "random" and last in _PY_RANDOM
+
+    def weak_hash(n):
+        if not ctx.agent and any(k.arg == "usedforsecurity" and isinstance(k.value, ast.Constant) and k.value.value is False for k in n.keywords):
+            return False
+        return called(n) in ("hashlib.md5", "hashlib.sha1") or called(n) == "hashlib.new" and bool(n.args) \
+            and isinstance(n.args[0], ast.Constant) and str(n.args[0].value).lower() in ("md5", "sha1")
+
+    for scope, name in [(tree, ""), *((fn, fn.name) for fn, _cls, _q in functions)]:
+        nodes = list(_local_nodes(scope))
+        makes, hashes = makes_secret(name), hashes_secret(name) and (ctx.agent or not _BREACH_CHECK.search(ast.unparse(scope)))
+        for n in nodes:
+            if isinstance(n, (ast.Call, ast.Attribute)):
+                full = dotted_name(n.func if isinstance(n, ast.Call) else n) or ""
+                cipher = ".".join(full.split(".")[-2:])
+                if cipher in _PY_CIPHERS and (isinstance(n, ast.Call) or cipher == "AES.MODE_ECB"):
+                    report(n, f"{cipher} is a broken cipher or cipher mode", "cipher")
+            if isinstance(n, ast.Call) and makes and weak_random(n):
+                report(n, f"{name}() uses a random source that can be guessed", f"maker:{name}")
+            elif isinstance(n, ast.Call) and hashes and weak_hash(n):
+                report(n, f"{name}() uses a hash that is broken for passwords", f"hash:{name}")
+            elif isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value is not None:
+                target = (n.targets if isinstance(n, ast.Assign) else [n.target])[0]
+                var = getattr(target, "id", None) or getattr(target, "attr", None) or ""
+                picks = isinstance(n.value, ast.Call) and n.value.args and isinstance(n.value.args[0], ast.Name)  # one of a list
+                if var and _secret_variable(var) and not picks:
+                    for c in ast.walk(n.value):
+                        if isinstance(c, ast.Call) and weak_random(c):
+                            report(c, f"`{var}` comes from a random source that can be guessed", f"var:{var}")
+                elif var and _SECRET_HASH_NAME.fullmatch(_snake(var)):
+                    for c in ast.walk(n.value):
+                        if isinstance(c, ast.Call) and weak_hash(c):
+                            report(c, f"`{var}` uses a hash that is broken for passwords", f"hash:{var}")
+    return out
+
+
+_BROKEN_CIPHER = _lazy(r"\bcreate(?:Cipher|Decipher)(?:iv)?\(\s*['\"`](?:des|rc[24]|bf|blowfish|[\w-]+-ecb\b)|\bCryptoJS\.(?:DES|TripleDES|RC4|mode\.ECB)\b|"
+        r"\b(?:des\.New(?:TripleDES)?Cipher|rc4\.NewCipher)\(|"
+        r"\bCipher\.getInstance\(\s*\"(?:DES|DESede|RC[24]|ARCFOUR|Blowfish|AES/ECB)\b", re.I)
+_LINE_WEAK_HASH = _lazy(r"\bcreateHash\(\s*['\"`](?:md5|sha-?1)['\"`]|\b(?:md5|sha1)\.(?:Sum|New)\(|(?<![.\w])(?:md5|sha1)\(|"
+        r"\bMessageDigest\.getInstance\(\s*\"(?:MD5|SHA-?1)\"", re.I)
+_JAVA_WEAK_RANDOM = _lazy(r"\bnew\s+Random\(|\bMath\.random\(\)|\bThreadLocalRandom\b|\bRandomStringUtils\.random")
+_JAVA_HEAD = _lazy(r"^\s*(?:(?:public|private|protected|internal|static|final|override|suspend|synchronized)\s+)*(?:fun\s+|[\w<>\[\].]+\s+)(\w+)\s*\([^;{}]*\)?[^;{}=]*[{=]?")
+_DECLARES = _lazy(r"^\s*(?:(?:const|let|var|final|val|private|public|static|String|export)\s+)*(\w+)\s*(?::[^=]{1,40})?:?=(?!=)")
+
+
+class _PlainLines:
+    """The two methods of a Lexed view that `_enclosing_function` needs, for a language without a lexer."""
+    def __init__(self, text):
+        self.rows = text.split("\n")
+
+    def masked(self, n, hide=()):
+        return self.rows[n - 1] if n <= len(self.rows) and not COMMENT_LINE.match(self.rows[n - 1]) else ""
+
+
+def _line_weak_crypto(ctx, fc, lx, test) -> list:
+    """_python_weak_crypto for JavaScript, TypeScript, Go, Java and Kotlin, line by line."""
+    out, java = [], fc.ext in (".java", ".kt", ".kts")
+    text = ctx.new_text(fc) or ""
+    view = lx or _PlainLines(text)
+    math_rand = fc.ext == ".go" and _GO_MATH_RAND.search(text)
+    for line, row in fc.added.items():
+        if len(row) > 2000 or COMMENT_LINE.match(row) or WEAK_CRYPTO.search(row):
+            continue
+        what = None
+        if hit(lx, _BROKEN_CIPHER, line, row, CODE):
+            what = "a broken cipher or cipher mode"
+        elif hit(lx, _LINE_WEAK_HASH, line, row, CODE):
+            name = _java_function(view, line) if java else _enclosing_function(view, line)
+            if name and hashes_secret(name) and (ctx.agent or not _BREACH_CHECK.search(name)):
+                what = f"{name}() uses a hash that is broken for passwords"
+        if what:
+            pass
+        elif hit(lx, _JAVA_WEAK_RANDOM, line, row, CODE) if java else fc.ext != ".go" and hit(lx, _JS_WEAK_RANDOM, line, row, CODE):
+            for n in range(line, max(0, line - 6), -1):  # `const token = Array.from(..., () =>` a few lines above
+                got = view.masked(n, (STR, COM))
+                m = _DECLARES.match(got)
+                if m:
+                    what = f"`{m.group(1)}` comes from a random source that can be guessed" if _secret_variable(m.group(1)) else None
+                if m or n < line and got.rstrip().endswith((";", "}")):
+                    break
+            name = _java_function(view, line) if java and not what else ""
+            if name and makes_secret(name):
+                what = f"{name}() uses a random source that can be guessed"
+        elif math_rand and hit(lx, _GO_WEAK_RANDOM, line, row, CODE):
+            m = re.search(r"\brand\.Read\((\w+)", row)
+            for n in range(line + 1, line + 9) if m else ():  # rand.Read(b), then sessionToken := hex.EncodeToString(b)
+                got = view.masked(n, (STR, COM))
+                d = _DECLARES.match(got)
+                if d and re.search(r"=.*\b" + m.group(1) + r"\b", got) and _secret_variable(d.group(1)):
+                    what = f"`{d.group(1)}` comes from a random source that can be guessed"
+                if got.startswith("}"):
+                    break
+        if what:
+            f = make("security.weak_crypto", fc.path, line, what, key=f"{what}:{row.strip()}")
+            f.human = "pass" if test or person_test_context(fc.path) else None
+            out.append(f)
+    return out
+
+
+def _java_function(view, line) -> str:
+    for n in range(line, max(0, line - 30), -1):
+        m = _JAVA_HEAD.match(view.masked(n))
+        if m and view.masked(n).rstrip().endswith(("{", "=", "(", ",")) and not re.match(r"\s*(?:new|return|else|throw)\b", view.masked(n)):
+            return m.group(1)
+    return ""
+
+
 _FUNCTION_HEAD = _lazy(r"^\s*(?:export\s+|default\s+|async\s+|static\s+|public\s+|private\s+)*(?:function\b\s*\*?\s*([\w$]+)|func\s+(?:\([^)]*\)\s*)?(\w+)|"
-                       r"(?:const|let|var)\s+([\w$]+)\s*=\s*(?:async\s*)?(?:function\b|\([^()]*\)[^=;]{0,60}=>|\w+\s*=>)|([\w$]+)\s*\([^()]*\)[^;(){}]{0,60}\{\s*$)")
+        r"(?:const|let|var)\s+([\w$]+)\s*=\s*(?:async\s*)?(?:function\b|\([^()]*\)[^=;]{0,60}=>|\w+\s*=>)|([\w$]+)\s*\([^()]*\)[^;(){}]{0,60}\{\s*$)")
 _GO_WEAK_RANDOM = _lazy(r"\brand\.(?:Int|Intn|Int31|Int31n|Int63|Int63n|Uint32|Uint64|Float64|Read|Perm|IntN|N)\w*\(")
 _JS_WEAK_RANDOM = _lazy(r"\bMath\.random\(\)")
 
@@ -8891,7 +9272,7 @@ def _enclosing_function(lx, line) -> str:
         m = _FUNCTION_HEAD.match(text)
         if m and (m.group(4) or "") not in ("if", "for", "while", "switch", "catch", "function", "return"):
             return next(g for g in m.groups() if g)
-        if n < line and re.match(r"\}", text):                    # a block that closed at the margin: another function
+        if n < line and re.match(r"\}", text):  # a block that closed at the margin: another function
             return ""
     return ""
 
@@ -8918,7 +9299,8 @@ _GO_MATH_RAND = _lazy(r'(?s)\A(?!.*"crypto/rand")(?=.*"math/rand(?:/v2)?")')
 # HMAC with SHA-1 (or MD5) is not a weak hash for a secret: its security does not rest on collision resistance. Not
 # flagged for people; an agent's change keeps the finding. Plain SHA-1/MD5 hashing of a secret is still flagged.
 HMAC_SHA1 = re.compile(r"(?i)createHmac\(\s*['\"](?:sha1|md5)['\"]|\bhmac\.new\([^)]*\bhashlib\.(?:sha1|md5)\b|"
-                       r"\bhmac\.New\(\s*(?:sha1|md5)\.New\b|HmacSHA1|HmacMD5|\bhmac\.new\([^)]*['\"](?:sha1|md5)['\"]")
+        r"\bhmac\.New\(\s*(?:sha1|md5)\.New\b|HmacSHA1|HmacMD5|\bhmac\.new\([^)]*['\"](?:sha1|md5)['\"]")
+NO_SECRET_USE = _lazy(r"\busedforsecurity\s*=\s*False\b|\b(?:sleep|setTimeout|wait)\s*\([^=]*(?:\brandom\.|Math\.random)")
 WEAK_RANDOM = re.compile(r"\brandom\.(?:random|randint|choice|choices|randrange|getrandbits)\s*\(|Math\.random\(\)")
 NON_PY_RULES = [
     ("security.verification_disabled", re.compile(
@@ -8946,7 +9328,7 @@ JS_RULES = [
 CORS_HEADER = re.compile(r"['\"]Access-Control-Allow-Origin['\"]\s*([,:])\s*['\"]\*['\"]")
 JS_CONSOLE = re.compile(r"\bconsole\.(?:log|debug|trace|dir)\s*\(")
 JS_SWALLOW = re.compile(r"\bcatch\s*(?:\(\s*[\w$]*\s*\))?\s*\{\s*\}|"
-                        r"\.catch\(\s*(?:\(\s*[\w$]*\s*\)|[\w$]+)?\s*=>\s*(?:\{\s*\}|null|undefined)\s*\)")
+        r"\.catch\(\s*(?:\(\s*[\w$]*\s*\)|[\w$]+)?\s*=>\s*(?:\{\s*\}|null|undefined)\s*\)")
 
 
 _SQL_HEAD = r"\s*(?:select|insert\s+into|update|delete\s+from)\b"
@@ -8966,7 +9348,7 @@ def _outside_text(lx, text, operand) -> bool:
     if not re.fullmatch(r"[\w$]+", operand):
         return True
     made = [m.group(1) for m in re.finditer(r"(?<![\w$.])" + re.escape(operand) + r"\s*(?::\s*string\s*)?(?::=|\+=|=)(?!=)\s*([^\n]{0,300})", text)
-            if lx.kinds[m.start()] == CODE]                         # not the column of that name inside a query
+            if lx.kinds[m.start()] == CODE]  # not the column of that name inside a query
     return not made or not all(_SQL_MARKS.search(v) or re.fullmatch(r"""\s*(['"`])[^'"`$]*\1\s*;?\s*""", v) for v in made)
 
 
@@ -8991,11 +9373,11 @@ def _sql_through_variable(fc, lx, test) -> list:
         if not any(_outside_text(lx, text, o) for o in operands):
             continue
         rest = text[m.end():m.end() + 4000]
-        end = re.search(r"^\}", rest, re.M)                       # the function ends at the margin
+        end = re.search(r"^\}", rest, re.M)  # the function ends at the margin
         name = re.escape(m.group("name"))
         ctx_arg = r"(?:[\w.()]+\s*,\s*)?" if go else ""
         run = re.search(r"\." + (r"(?:Query|QueryRow|Exec|Prepare)(?:Context)?" if go else r"(?:query|execute|raw|\$queryRawUnsafe|\$executeRawUnsafe)")
-                        + r"\(\s*" + ctx_arg + name + r"\s*[,)]", rest)
+                + r"\(\s*" + ctx_arg + name + r"\s*[,)]", rest)
         again = re.search(r"(?<![\w$.])" + name + r"\s*(?::=|=)(?!=)", rest)
         if run is None or (end and end.start() < run.start()) or (again and again.start() < run.start()):
             continue
@@ -9043,21 +9425,21 @@ def _code_lines_file(ctx, fc) -> list:
     out = []
     is_js, is_py = fc.ext in JS_EXTS, fc.ext in PY_EXTS
     test = ctx.is_test(fc.path)
-    lx = None if is_py else ctx.lexed(fc)           # code / string / comment view; None = line-based as before
-    sv = None if is_py else string_view(ctx, fc)    # the same view, unless the string-aware reading is off for this language
+    lx = None if is_py else ctx.lexed(fc)  # code / string / comment view; None = line-based as before
+    sv = None if is_py else string_view(ctx, fc)  # the same view, unless the string-aware reading is off for this language
     for i, (line, text) in enumerate(fc.added.items()):
         if not i & 63 and _FILE_DEADLINE is not None:
             _check_file_deadline()
         if len(text) > 2000:
             continue
-        lxl = None if lx is None or (sv is not None and _untrusted(lx, line)) else lx     # after an unclosed quote: read as code
+        lxl = None if lx is None or (sv is not None and _untrusted(lx, line)) else lx  # after an unclosed quote: read as code
         if lxl is not None:
             same = lx.line(line).rstrip("\r") == text.rstrip("\r")
             placeholder = hit(lx, PLACEHOLDER_RE, line, text, COM)
             js_placeholder = is_js and hit(lx, JS_PLACEHOLDER, line, text, CODE)
             todo = hit(lx, TODO_RE, line, text, COM)
             weak = WEAK_CRYPTO.search(lx.masked(line, (COM,)) if same else text)
-            if weak and same and sv is not None:         # the weak operation must be code (an algorithm named as an argument counts)
+            if weak and same and sv is not None:  # the weak operation must be code (an algorithm named as an argument counts)
                 weak = _py_weak(lx, line, text, _ALG_ARG)
         else:
             m, c = PLACEHOLDER_RE.search(text), COMMENT_START.search(text)
@@ -9065,7 +9447,7 @@ def _code_lines_file(ctx, fc) -> list:
             js_placeholder = is_js and JS_PLACEHOLDER.search(text)
             todo = TODO_RE.search(text)
             weak = WEAK_CRYPTO.search(text)
-            if is_py and (todo or weak):                 # Python: text of a string or of a comment is not code
+            if is_py and (todo or weak):  # Python: text of a string or of a comment is not code
                 pyx = ctx.py_lexed(fc)
                 if pyx.line(line).rstrip("\r") == text.rstrip("\r"):
                     todo = pyx.search(TODO_RE, line, COM, text) if todo else None
@@ -9078,12 +9460,15 @@ def _code_lines_file(ctx, fc) -> list:
             out.append(make("code.todo", fc.path, line, text.strip()[:80], key=text.strip()))
         if weak:
             f = make("security.weak_crypto", fc.path, line, text.strip()[:80], key=text.strip())
-            f.human = "off" if HMAC_SHA1.search(text) and not WEAK_RANDOM.search(text) else None   # HMAC-SHA1 is sound
-            if f.human is None and test and not WEAK_RANDOM.search(text):   # a hash of a test input: a person's warning, even under auth/
+            f.human = "off" if HMAC_SHA1.search(text) and not WEAK_RANDOM.search(text) else None  # HMAC-SHA1 is sound
+            if NO_SECRET_USE.search(text) or not WEAK_RANDOM.search(text) and any(
+                    _BREACH_CHECK.search(fc.added.get(line + k) or "") for k in range(-3, 4)):
+                f.human = "off"  # people only: said not to be for security, a pause, or a lookup in a breach list
+            if f.human is None and test and not WEAK_RANDOM.search(text):  # a hash of a test input: a person's warning, even under auth/
                 f.human = "warn"
                 f.person_flat = True
             if f.human is None and WEAK_RANDOM.search(text) and person_test_context(fc.path):
-                f.human = "pass"                       # a mock secret in an e2e / mock file: people only
+                f.human = "pass"  # a mock secret in an e2e / mock file: people only
             out.append(f)
         if not is_py:
             for rule, rx, what in NON_PY_RULES + (JS_RULES if is_js else []):
@@ -9092,24 +9477,27 @@ def _code_lines_file(ctx, fc) -> list:
         if is_js and not test and hit(lxl, JS_CONSOLE, line, text, CODE) \
                 and not re.search(r"(?:^|/)(?:scripts|bin|cli)/|\.config\.", fc.path):
             f = make("code.console_log", fc.path, line, text.strip()[:80], key=text.strip())
-            f.human = "off" if person_test_context(fc.path) else None      # e2e / mock files: people only
+            f.human = "off" if person_test_context(fc.path) else None  # e2e / mock files: people only
             out.append(f)
     if lx is not None and (is_js or fc.ext == ".go"):
         out += _sql_through_variable(fc, lx, test) + _weak_random_maker(ctx, fc, lx)
+    if is_js or fc.ext in (".go", ".java", ".kt", ".kts"):
+        told = {f.line for f in out if f.rule == "security.weak_crypto"}
+        out += [f for f in _line_weak_crypto(ctx, fc, lx, test) if f.line not in told]
     if is_js:
         for block in _blocks(fc.added):
             rows = [(ln, fc.added[ln]) for ln in block]
-            joined = "\n".join(t for _, t in rows)         # raw text: `catch (e) { /* ignore */ }` says it is meant
+            joined = "\n".join(t for _, t in rows)  # raw text: `catch (e) { /* ignore */ }` says it is meant
             for m in JS_SWALLOW.finditer(joined):
                 pre = joined[:m.start()]
                 line = block[0] + pre.count("\n")
                 if lx is not None and lx.kind_at(line, m.start() - (pre.rfind("\n") + 1)) != CODE:
-                    continue                                   # "catch {}" written inside a string
+                    continue  # "catch {}" written inside a string
                 out.append(make("code.swallowed_exception", fc.path, line, "empty catch", key=m.group(0)))
     return out
 
 
-# --------------------------------------------------------------------------- checks: Python (AST)
+# ---------- checks: Python (AST)
 
 SHELL_CALLS = {"os.system", "os.popen", "subprocess.getoutput", "subprocess.getstatusoutput", "commands.getoutput"}
 DESER_CALLS = {"pickle.load", "pickle.loads", "cPickle.load", "cPickle.loads", "dill.load", "dill.loads",
@@ -9191,9 +9579,9 @@ def _sql_by_name(call, names) -> bool:
     made = [n for n in names.get(call.args[0].id, ()) if n.lineno < call.lineno]
     last = max((i for i, n in enumerate(made) if not isinstance(n, ast.AugAssign) and n.col_offset <= call.col_offset
                 and not any(isinstance(x, ast.Name) and x.id == call.args[0].id for x in ast.walk(n.value))), default=0)
-    made = made[last:]                                            # what came before the last plain assignment is gone
+    made = made[last:]  # what came before the last plain assignment is gone
     words = " ".join(c.value for n in made for c in sorted((c for c in ast.walk(n.value) if isinstance(c, ast.Constant)),
-                                                           key=lambda c: (c.lineno, c.col_offset)) if isinstance(c.value, str))
+            key=lambda c: (c.lineno, c.col_offset)) if isinstance(c.value, str))
     if not SQL_STATEMENT.match(words):
         return False
     others = {k: v for k, v in names.items() if k != call.args[0].id}
@@ -9209,8 +9597,8 @@ def _sql_by_name(call, names) -> bool:
                 if isinstance(part.left, ast.Constant) and not _fixed_text(part.right, others):
                     return True
             elif isinstance(part, ast.Call) and not (isinstance(part.func, ast.Attribute) and part.func.attr == "format"
-                                                     and isinstance(part.func.value, ast.Constant)):
-                if part is not n.value and not _fixed_text(part, others):     # a whole query from a call is not judged
+                    and isinstance(part.func.value, ast.Constant)):
+                if part is not n.value and not _fixed_text(part, others):  # a whole query from a call is not judged
                     return True
             elif part is n.value and isinstance(part, (ast.Name, ast.Attribute, ast.Subscript)):
                 continue
@@ -9228,9 +9616,10 @@ def _python_by_name(ctx, fc, tree, test, qual) -> list:
     out, added = [], fc.added
     text = ctx.new_text(fc) or ""
     sql, rnd = _SQL_WORD.search(text) and re.search(r"\.(?:execute|executemany|executescript|raw|read_sql|read_sql_query)\(\s*\w+\s*[,)]", text), "random." in text
+    functions = list(iter_functions(tree))
+    out += _python_weak_crypto(ctx, fc, tree, test, functions)
     if not (sql or rnd):
         return out
-    functions = iter_functions(tree)
     for scope, name in [(tree, ""), *((fn, fn.name) for fn, _cls, _q in functions)]:
         nodes = names = None
         if sql:
@@ -9426,7 +9815,7 @@ def check_python(ctx) -> list:
     return out
 
 
-ROW_LINE = re.compile(r"\s*(?:\{.*\}|\(.*\)|\[.*\]),?\s*(?:(?://|#).*)?")     # one data row of a table-driven test
+ROW_LINE = re.compile(r"\s*(?:\{.*\}|\(.*\)|\[.*\]),?\s*(?:(?://|#).*)?")  # one data row of a table-driven test
 ROW_WEIGHT = 0.25
 
 
@@ -9443,7 +9832,7 @@ def test_relief(ctx, fc, key, measured, lines=None) -> str | None:
     if lines is not None:
         measured -= table_rows(lines) * (1 - ROW_WEIGHT)
     general = lim[key]
-    if general >= DEFAULT_CONFIG["limits"][key]:           # a limit someone lowered on purpose (strict preset) stays
+    if general >= DEFAULT_CONFIG["limits"][key]:  # a limit someone lowered on purpose (strict preset) stays
         general = max(general, lim["tests"][key])
     return "off" if measured <= general else None
 
@@ -9459,7 +9848,7 @@ def _python_file(ctx, fc) -> list:
     if tree is None:
         if err is not None and (fc.old_spec is None or ctx.py_tree(fc, "old")[0] is not None):
             out.append(make("code.syntax_error", fc.path, err.lineno,
-                            f"{err.msg} (parsed with Python {sys.version_info[0]}.{sys.version_info[1]})", key=err.msg))
+                    f"{err.msg} (parsed with Python {sys.version_info[0]}.{sys.version_info[1]})", key=err.msg))
         return out
     added = fc.added
     test = ctx.is_test(fc.path)
@@ -9477,7 +9866,7 @@ def _python_file(ctx, fc) -> list:
         if new_fn and kind and not _abstractish(fn, cls) and not fc.path.endswith(".pyi"):
             if kind == "ellipsis" or (kind == "notimpl" and cls is None):
                 out.append(make("code.placeholder", fc.path, fn.lineno, f"{qual}() has no implementation "
-                                f"({'`...`' if kind == 'ellipsis' else 'raise NotImplementedError'})", key=qual))
+                        f"({'`...`' if kind == 'ellipsis' else 'raise NotImplementedError'})", key=qual))
             elif not test:
                 out.append(make("code.stub", fc.path, fn.lineno, f"{qual}() has an empty body", key=qual))
         if new_fn:
@@ -9485,7 +9874,7 @@ def _python_file(ctx, fc) -> list:
             if any(isinstance(d, (ast.List, ast.Dict, ast.Set)) or (
                     isinstance(d, ast.Call) and dotted_name(d.func) in ("list", "dict", "set")) for d in defaults):
                 out.append(make("code.mutable_default", fc.path, fn.lineno, f"{qual}() has a mutable default argument",
-                                key=qual))
+                        key=qual))
         length, cx, depth, scan = _fn_metrics(fn)
         old = old_metrics.get(qual)
         if length > lim["function_lines"] and (old is None or length > old[0]):
@@ -9504,7 +9893,7 @@ def _python_file(ctx, fc) -> list:
         if depth >= lim["loop_depth"] and (old is None or depth > old[2]):
             deepest = max(scan.loops, key=len)
             out.append(make("perf.nested_loops", fc.path, deepest[-1][0],
-                            f"{qual}() nests {depth} loops (≈O(n^{depth}))", key=qual))
+                    f"{qual}() nests {depth} loops (≈O(n^{depth}))", key=qual))
         out += _loop_patterns(fc, qual, fn, scan)
         if not ({(dotted_name(d.func if isinstance(d, ast.Call) else d) or "").split(".")[-1]
                  for d in fn.decorator_list} & MEMO):
@@ -9514,8 +9903,8 @@ def _python_file(ctx, fc) -> list:
                              and dotted_name(n.func) in (fn.name, f"self.{fn.name}", f"cls.{fn.name}")]
                     if len(calls) >= 2 and stmt.lineno in added:
                         out.append(make("perf.exponential_recursion", fc.path, stmt.lineno,
-                                        f"{qual}() calls itself {len(calls)} times per call without memoisation",
-                                        key=qual))
+                                f"{qual}() calls itself {len(calls)} times per call without memoisation",
+                                key=qual))
                         break
     out += _python_nodes(ctx, fc, tree, test)
     out += _unused_imports(fc, tree)
@@ -9567,7 +9956,7 @@ def _python_nodes(ctx, fc, tree, test) -> list:
         """Qualified name of the function around `node` (built on first use: most files have no findings)."""
         if not owners:
             owners[None] = "<module>"
-            for fn, _cls, name in iter_functions(tree):          # outer first, so inner functions win
+            for fn, _cls, name in iter_functions(tree):  # outer first, so inner functions win
                 for n in ast.walk(fn):
                     owners[id(n)] = name
         return owners.get(id(node), "<module>")
@@ -9587,24 +9976,24 @@ def _python_nodes(ctx, fc, tree, test) -> list:
         elif isinstance(node, ast.ExceptHandler):
             types = [] if node.type is None else (node.type.elts if isinstance(node.type, ast.Tuple) else [node.type])
             broad = node.type is None or any((dotted_name(t) or "").split(".")[-1] in ("Exception", "BaseException")
-                                             for t in types)
+                    for t in types)
             empty = all(isinstance(s, (ast.Pass, ast.Continue)) or (isinstance(s, ast.Expr) and _is_const(s.value, Ellipsis))
                         for s in node.body)
             if broad and empty:
                 out.append(make("code.swallowed_exception", fc.path, line,
-                                f"`except{'' if node.type is None else ' ' + ast.unparse(node.type)}:` with an empty body",
-                                key=f"except:{qual(node)}:{'' if node.type is None else ast.unparse(node.type)}",
-                                legacy_key=f"except:{line}"))
+                        f"`except{'' if node.type is None else ' ' + ast.unparse(node.type)}:` with an empty body",
+                        key=f"except:{qual(node)}:{'' if node.type is None else ast.unparse(node.type)}",
+                        legacy_key=f"except:{line}"))
             elif node.type is None:
                 out.append(make("code.bare_except", fc.path, line, "bare `except:`", key=f"bare:{qual(node)}",
-                                legacy_key=f"bare:{line}"))
+                        legacy_key=f"bare:{line}"))
         elif isinstance(node, (ast.With, ast.AsyncWith)):
             for item in node.items:
                 ce = item.context_expr
                 if isinstance(ce, ast.Call) and (dotted_name(ce.func) or "").split(".")[-1] == "suppress" and any(
                         (dotted_name(a) or "").split(".")[-1] in ("Exception", "BaseException") for a in ce.args):
                     out.append(make("code.swallowed_exception", fc.path, line, "`suppress(Exception)` hides every error",
-                                    key=f"suppress:{qual(node)}:{ast.unparse(ce)}", legacy_key=f"suppress:{line}"))
+                            key=f"suppress:{qual(node)}:{ast.unparse(ce)}", legacy_key=f"suppress:{line}"))
         elif isinstance(node, ast.Assign):
             names = {t.id for t in node.targets if isinstance(t, ast.Name)}
             attrs = {t.attr for t in node.targets if isinstance(t, ast.Attribute)}
@@ -9622,7 +10011,7 @@ def _python_nodes(ctx, fc, tree, test) -> list:
             for k, v in zip(node.keys, node.values):
                 if isinstance(k, ast.Constant) and k.value == "verify_signature" and _is_const(v, False):
                     out.append(make("security.verification_disabled", fc.path, line, "JWT signature verification disabled",
-                                    key="jwt"))
+                            key="jwt"))
     return out + _python_by_name(ctx, fc, tree, test, qual)
 
 
@@ -9658,7 +10047,7 @@ def _python_call(fc, node, line, imported_embed, qual=lambda n: "<module>") -> l
         out.append(make("security.eval", fc.path, line, f"{name}() runs code built at runtime", **ids(name)))
     if _is_const(kw.get("shell"), True) or name in SHELL_CALLS:
         out.append(make("security.shell", fc.path, line, f"{name}(...) runs through a shell",
-                        **ids("shell")))
+                **ids("shell")))
     if name in DESER_CALLS:
         out.append(make("security.deserialization", fc.path, line, f"{name}() can run code from the data", **ids("deser")))
     elif name in ("yaml.load", "yaml.load_all"):
@@ -9667,12 +10056,12 @@ def _python_call(fc, node, line, imported_embed, qual=lambda n: "<module>") -> l
             out.append(make("security.deserialization", fc.path, line, f"{name}() without SafeLoader", **ids("yaml")))
     elif name == "torch.load" and _is_const(kw.get("weights_only"), False):
         out.append(make("security.deserialization", fc.path, line, "torch.load(weights_only=False) unpickles arbitrary code",
-                        **ids("torch")))
+                **ids("torch")))
     if last in SQL_METHODS and node.args and _dynamic_sql(node.args[0]):
         out.append(make("security.sql_injection", fc.path, line, f"{last}() with SQL built from variables", **ids("sql")))
     if _is_const(kw.get("verify"), False) or name == "ssl._create_unverified_context":
         out.append(make("security.verification_disabled", fc.path, line, f"{name or 'call'}(... verify=False)"
-                        if name != "ssl._create_unverified_context" else "unverified SSL context", **ids("verify")))
+                if name != "ssl._create_unverified_context" else "unverified SSL context", **ids("verify")))
     if last == "run" and _is_const(kw.get("debug"), True):
         out.append(make("security.insecure_default", fc.path, line, f"{name}(debug=True)", **ids("debug")))
     if "allow_origins" in kw and "'*'" in ast.unparse(kw["allow_origins"]):
@@ -9701,14 +10090,14 @@ def _unused_imports(fc, tree) -> list:
             bound = a.asname or a.name.split(".")[0]
             if bound not in used and not re.search(r"\b" + re.escape(bound) + r"\b", strings):
                 out.append(make("code.unused_import", fc.path, node.lineno, f"`{bound}` is imported but never used",
-                                key=bound))
+                        key=bound))
     return out
 
 
-# --------------------------------------------------------------------------- checks: files, size, duplicates
+# ---------- checks: files, size, duplicates
 
 JSONC_RE = re.compile(r"(?:^|/)(?:(?:ts|js)config[^/]*\.json|\.vscode/[^/]+\.json|devcontainer\.json|\.eslintrc\.json|"
-                      r"tsconfig\.json)$")
+        r"tsconfig\.json)$")
 
 
 def check_files(ctx) -> list:
@@ -9730,12 +10119,12 @@ def check_files(ctx) -> list:
                     return None
                 except (ValueError, tomllib.TOMLDecodeError) as e:
                     return e
-                except RecursionError:              # legal but very deep: not a syntax error, and never a gate crash
+                except RecursionError:  # legal but very deep: not a syntax error, and never a gate crash
                     return None
             err = bad(new) if new is not None else None
             if err and (old is None or bad(old) is None):
                 out.append(make("code.syntax_error", fc.path, getattr(err, "lineno", None), str(err).split("\n")[0][:120],
-                                key=fc.path))
+                        key=fc.path))
         if fc.ext in CODE_EXTS and fc.added:
             new = ctx.new_text(fc)
             n_new = len(new.splitlines()) if new else 0
@@ -9748,8 +10137,8 @@ def check_files(ctx) -> list:
                 out.append(f)
     if not ctx.merge and not ctx.full and (total_added > lim["diff_added_lines"] or files > lim["diff_files"]):
         out.append(make("size.diff_budget", "(commit)", None,
-                        f"+{total_added} lines across {files} files (limits: {lim['diff_added_lines']} lines, "
-                        f"{lim['diff_files']} files)", key="budget"))
+                f"+{total_added} lines across {files} files (limits: {lim['diff_added_lines']} lines, "
+                f"{lim['diff_files']} files)", key="budget"))
     return out
 
 
@@ -9766,7 +10155,7 @@ def check_duplicates(ctx) -> list:
     n = ctx.cfg["limits"]["duplicate_lines"]
     if n == DEFAULT_CONFIG["limits"]["duplicate_lines"] and not ctx.agent:
         n = DUP_HUMAN_MIN
-    relief = not ctx.agent                      # import blocks and SQL files are skipped for people only
+    relief = not ctx.agent  # import blocks and SQL files are skipped for people only
     files = [fc for fc in ctx.code_changes(CODE_EXTS, tests=False) if fc.added and not (relief and fc.ext == ".sql")]
     rows_by, index = {}, defaultdict(list)
     skip = re.compile(r"[{}()\[\];,]+|(?:else|try|finally|pass|break|continue|return|end)\s*:?;?")
@@ -9808,11 +10197,11 @@ def check_duplicates(ctx) -> list:
             covered = rows[end - 1][0]
             other = others[0]
             out.append(make("code.duplicate_block", fc.path, window[0][0],
-                            f"{n}+ lines duplicate {other[0]}:{other[1]}", key=h))
+                    f"{n}+ lines duplicate {other[0]}:{other[1]}", key=h))
     return out
 
 
-# --------------------------------------------------------------------------- configured commands
+# ---------- configured commands
 
 def commands_hash(commands) -> str:
     """Identity of a validated [[commands]] list; any change to any command changes it."""
@@ -9859,22 +10248,22 @@ def run_commands(ctx, stage, paths, trusted=False) -> list:
                           "needs one approval: `aigate-lite trust` shows them and records the approval in .git/aigate/trusted.")]
     for c in due:
         files = " ".join(q for q in (_shell_path(p) for p in paths if os.path.exists(os.path.join(ctx.repo.root, p)))
-                         if q is not None)
+                if q is not None)
         cmd = c["run"].replace("{files}", files)
         try:
             proc = subprocess.run(cmd, shell=True, cwd=ctx.repo.root, capture_output=True, text=True,
-                                  timeout=c["timeout"])
+                    timeout=c["timeout"])
             ok, msg = proc.returncode == 0, f"`{c['name']}` exited with code {proc.returncode}"
             tail = (proc.stdout + proc.stderr).strip().splitlines()[-15:]
         except subprocess.TimeoutExpired:
             ok, msg, tail = False, f"`{c['name']}` timed out after {c['timeout']}s", []
         if not ok:
             out.append(make("commands.failed", "(command)", None, msg, action=c["action"], key=c["name"],
-                            hint="\n".join(tail) or None))
+                    hint="\n".join(tail) or None))
     return out
 
 
-# --------------------------------------------------------------------------- policy, score, verdict
+# ---------- policy, score, verdict
 
 @dataclasses.dataclass
 class Result:
@@ -9887,12 +10276,12 @@ class Result:
     stats: dict
     config: str
     notes: list
-    extra: dict = dataclasses.field(default_factory=dict)      # review: what the reviewer collected (see check_review)
-    fixable: int = 0                                           # findings `aigate-lite fix` can change (text report only)
-    baseline_pending: bool = False                             # .aigate/baseline.json is on disk but not where the gate reads it
-    from_cache: int = 0                                        # files whose cached checks all came from the result cache (text report only)
-    not_scanned: list = dataclasses.field(default_factory=list)   # [{"path", "reason"}], everything not fully scanned
-    autofix: object = None                                     # {(rule, path, line)} that `aigate-lite fix` would really change (agent format)
+    extra: dict = dataclasses.field(default_factory=dict)  # review: what the reviewer collected (see check_review)
+    fixable: int = 0  # findings `aigate-lite fix` can change (text report only)
+    baseline_pending: bool = False  # .aigate/baseline.json is on disk but not where the gate reads it
+    from_cache: int = 0  # files whose cached checks all came from the result cache (text report only)
+    not_scanned: list = dataclasses.field(default_factory=list)  # [{"path", "reason"}], everything not fully scanned
+    autofix: object = None  # {(rule, path, line)} that `aigate-lite fix` would really change (agent format)
 
 
 def _baseline_accepts(ctx, f, baseline, granted) -> bool:
@@ -9915,7 +10304,7 @@ def _baseline_accepts(ctx, f, baseline, granted) -> bool:
 # syntax checks still run. Only people get this: a header such as "Code generated ... DO NOT EDIT" is something an
 # AI agent could add to a file it wrote, so an agent's change is judged on every rule.
 GENERATED_SKIPS = frozenset({"size.function_length", "size.complexity", "size.file_length", "perf.nested_loops",
-                             "code.duplicate_block", "code.placeholder"})
+        "code.duplicate_block", "code.placeholder"})
 # The "core" default for people: style-and-size advice is off for a person's change unless [rules] enables it (any
 # entry that names the rule, exactly or by glob, including the strict preset's). AI agents and `audit --strict` keep it.
 # On a 553-file Go repository these rules were 150 of 229 audit findings.
@@ -9929,7 +10318,7 @@ def core_off(ctx, rule) -> bool:
 
 
 GENERATED_PATH = re.compile(r"(?i)(?:\.pb(?:\.gw)?\.go|_generated\.\w+|\.min\.(?:js|css)|(?:^|/)docs/docs\.go|"
-                            r"(?:^|/)(?:vendor|node_modules|third_party)/.*)$|(?:^|/)(?:vendor|node_modules)/")
+        r"(?:^|/)(?:vendor|node_modules|third_party)/.*)$|(?:^|/)(?:vendor|node_modules)/")
 GENERATED_HEADER = re.compile(r"(?i)\bcode generated\b|@generated\b|\bdo not edit\b|\b(?:auto|automatically)[- ]?generated\b")
 
 
@@ -10042,7 +10431,7 @@ def apply_policy(findings, ctx, env) -> list:
     number_twins(unique)
     baseline = getattr(ctx, "baseline", None) or set()
     granted: Counter = Counter()
-    legacy_used: set = set()       # a 0.1 fingerprint allows one finding per file (the first), never its copies
+    legacy_used: set = set()  # a 0.1 fingerprint allows one finding per file (the first), never its copies
     out = []
     for f in sorted(unique, key=lambda f: (f.path, f.line or 0)):
         experimental = f.maturity == "experimental"
@@ -10057,7 +10446,7 @@ def apply_policy(findings, ctx, env) -> list:
             if f.human is not None:
                 f.action = f.human
         elif experimental and f.human not in (None, "pass"):
-            f.action = f.human                       # the stricter level for an AI agent starts when the rule is stable
+            f.action = f.human  # the stricter level for an AI agent starts when the rule is stable
         chosen = None
         if f.rule in FIXED_RULES:
             pass
@@ -10071,24 +10460,24 @@ def apply_policy(findings, ctx, env) -> list:
         # naming a "core" rule at its own default action only switches it on for people: it does not undo the softer
         # treatment they get for test files (table-driven tests, ...)
         if chosen is not None and not (f.rule in CORE_OFF_RULES and chosen == f.meta.action and not ctx.agent
-                                       and f.human is not None):
+                and f.human is not None):
             f.action = chosen
         if f.action == "off":
             continue
         f.sensitive = not f.path.startswith("(") and ctx.sensitive(f.path)
-        stays_put = not ctx.agent and (f.person_flat or not ctx.escalates_for_person(f.path))      # persons only (A6)
+        stays_put = not ctx.agent and (f.person_flat or not ctx.escalates_for_person(f.path))  # persons only (A6)
         if f.sensitive and f.rule == "security.weak_crypto" and not stays_put and f.human == "pass" and f.action == "pass":
-            f.action = f.meta.action                  # the mock-file softening spares a warning, not the sensitive-path floor
+            f.action = f.meta.action  # the mock-file softening spares a warning, not the sensitive-path floor
         if f.sensitive and f.meta.escalate and not stays_put:
             f.action = {"warn": "fix", "fix": "block"}.get(f.action, f.action)
         if experimental and not ctx.agent and f.action == "block":
-            f.action = "fix"                          # neither the config nor a sensitive path makes it stop a person with a BLOCK
+            f.action = "fix"  # neither the config nor a sensitive path makes it stop a person with a BLOCK
         legacy_id = (f.rule, f.path, f.legacy_fingerprint)
         if f.action == "pass":
-            f.allowed = "info only"                  # reported (JSON, -v) but never active: no verdict, no ranking
+            f.allowed = "info only"  # reported (JSON, -v) but never active: no verdict, no ranking
         for a in allows:
             if ctx.agent and f.rule in INTEGRITY_RULES:
-                break                                   # an [[allow]] entry never excuses a missing or edited hook of the gate
+                break  # an [[allow]] entry never excuses a missing or edited hook of the gate
             if fnmatch.fnmatchcase(f.rule, a["rule"]) and (not a["paths"] or path_matches(f.path, a["paths"])) \
                     and (not a["fingerprint"] or a["fingerprint"] == f.fingerprint
                          or (a["fingerprint"] == f.legacy_fingerprint and legacy_id not in legacy_used)):
@@ -10141,7 +10530,7 @@ def decide(findings, risk, escalate=True):
     return verdict, False
 
 
-# --------------------------------------------------------------------------- output
+# ---------- output
 
 STYLE = {"block": "\033[1;31m", "fix": "\033[1;33m", "warn": "\033[36m", "pass": "\033[1;32m", "dim": "\033[2m",
          "reset": "\033[0m"}
@@ -10150,7 +10539,7 @@ STYLE = {"block": "\033[1;31m", "fix": "\033[1;33m", "warn": "\033[36m", "pass":
 SYMBOLS_UTF = {"ok": "✔", "warn": "!", "fail": "✖", "arrow": "→", "dot": "·", "minus": "−", "ellipsis": "…",
                "dash": "—", "pass": "✔ PASS", "warnmark": "▲ WARN", "fixmark": "✖ FIX", "blockmark": "✖ BLOCK"}
 SYMBOLS_ASCII = {"ok": "OK", "warn": "!", "fail": "X", "arrow": "->", "dot": "-", "minus": "-", "ellipsis": "...",
-                 "dash": "-", "pass": "OK PASS", "warnmark": "! WARN", "fixmark": "X FIX", "blockmark": "X BLOCK"}
+        "dash": "-", "pass": "OK PASS", "warnmark": "! WARN", "fixmark": "X FIX", "blockmark": "X BLOCK"}
 HOOK_CAP = 25
 
 
@@ -10195,10 +10584,10 @@ def shown_hint(res, f):
     """The hint printed for a finding. An AI agent cannot allow a finding (its config is read from HEAD and .aigate/ is a
     forbidden path for it), so it is never shown the [[allow]] route: for a key it is told to stop and ask the human."""
     if res.provenance[0] == "agent" and f.rule == "secrets.hardcoded":
-        return f"{f.meta.hint} If this value is not a secret, {AGENT_ASK}."       # the rotate advice stays; no allow route
+        return f"{f.meta.hint} If this value is not a secret, {AGENT_ASK}."  # the rotate advice stays; no allow route
     if res.provenance[0] == "agent" and f.rule == "scope.out_of_scope":
-        return "Unstage it, or stop and ask the human to widen the scope."        # an agent cannot change its own scope
-    if res.provenance[0] == "agent" and f.rule == "gate.not_scanned":             # it cannot edit .aigate/ either
+        return "Unstage it, or stop and ask the human to widen the scope."  # an agent cannot change its own scope
+    if res.provenance[0] == "agent" and f.rule == "gate.not_scanned":  # it cannot edit .aigate/ either
         return "Split or shrink the file, or stop and ask the human to add it to [paths] ignore or raise [gate] file_time_limit."
     return f.hint
 
@@ -10228,7 +10617,7 @@ def _next_line(res: Result, active, baselined, stage) -> str | None:
     act = "push" if stage == "push" else "commit"
     blocks = [f for f in active if f.action == "block"]
     fixes = [f for f in active if f.action == "fix"]
-    adopt = COMMIT_BASELINE if res.baseline_pending else ADOPT_BASELINE      # an uncommitted baseline: commit it, do not write one
+    adopt = COMMIT_BASELINE if res.baseline_pending else ADOPT_BASELINE  # an uncommitted baseline: commit it, do not write one
     if res.verdict == "block" and blocks:
         n = len(blocks)
         rules = list(dict.fromkeys(f.rule for f in blocks))
@@ -10245,11 +10634,11 @@ def _next_line(res: Result, active, baselined, stage) -> str | None:
         pointer = other[0] if len(other) == 1 else "<rule>"
         base = f", then {adopt}" \
             if stage == "scan" and not any(r.startswith(BASELINE_NEVER) for r in rules) else ""
-        if res.provenance[0] == "agent":              # an agent cannot allow a finding: never show it the route
+        if res.provenance[0] == "agent":  # an agent cannot allow a finding: never show it the route
             gate_rules = [r for r in rules if r in INTEGRITY_RULES]
             hooks = ("the gate's hooks or their record were changed: stop and ask the human to re-run `aigate-lite setup` "
                      "(`aigate-lite trust --gate` for a vendored gate), a person decides that")
-            if len(gate_rules) == len(rules):         # nothing here is allowed by an [[allow]] entry: only a person re-records
+            if len(gate_rules) == len(rules):  # nothing here is allowed by an [[allow]] entry: only a person re-records
                 return f"next: {n} BLOCK line{'' if n == 1 else 's'} above: {hooks}{hidden}"
             if gate_rules:
                 return f"next: fix the BLOCK lines above ({'; '.join(advice)}){base}; for the hook line: {hooks}; if another is a " \
@@ -10340,7 +10729,7 @@ def _rule_lines(active, s, sym, width, cap) -> list:
             if cap is not None and shown >= cap:
                 break
             out.append(_fit(f"  {s(f.action)}{f.action.upper():<5}{s('reset')}  {f.path}{':' + str(f.line) if f.line else ''}  "
-                            f"{f.message}", None if color_codes(s) else width, sym))
+                    f"{f.message}", None if color_codes(s) else width, sym))
             shown += 1
     return out
 
@@ -10355,7 +10744,7 @@ def _fit(text: str, width, sym) -> str:
     return text
 
 
-UNVERIFIED_FOLD = 3         # this many deps.unverified warnings (a person's change) print as one line
+UNVERIFIED_FOLD = 3  # this many deps.unverified warnings (a person's change) print as one line
 
 
 def unverified_fold(res, active) -> list:
@@ -10369,7 +10758,7 @@ def unverified_fold(res, active) -> list:
 
 
 def render_text(res: Result, *, color=False, verbose=False, quiet=False, stage="commit", mode="staged",
-                hook=False, width=None, sym=None, view=None) -> str:
+        hook=False, width=None, sym=None, view=None) -> str:
     """The text report. Default: compact, grouped by file. -v: the detailed view. -q: only what stops the commit.
     `width` truncates lines (only passed when stdout is a terminal, so CI logs stay complete)."""
     sym = sym or SYMBOLS_UTF
@@ -10387,7 +10776,7 @@ def render_text(res: Result, *, color=False, verbose=False, quiet=False, stage="
         """The credit line: only when a finding is printed, never with -q, always the last line."""
         return [f"{s('dim')}{credit_line(sym)}{s('reset')}"] if active and not quiet else []
     st = res.stats
-    if verbose:                                  # -v (with -q: the same view without the warnings)
+    if verbose:  # -v (with -q: the same view without the warnings)
         prov = res.provenance[0] + (f" via {res.provenance[1]}" if res.provenance[0] == "agent" else "")
         out.append(f"{s('dim')}aigate-lite {__version__} {sym['dot']} {res.label} {sym['dot']} {st['files']} "
                    f"file{'' if st['files'] == 1 else 's'} (+{st['added']} -{st['removed']}) {sym['dot']} {prov} "
@@ -10423,7 +10812,7 @@ def render_text(res: Result, *, color=False, verbose=False, quiet=False, stage="
         out += _next_lines(res, active, baselined, stage)
         return "\n".join(out + foot()) + "\n"
 
-    shown = [f for f in active if f.action != "warn"] if quiet else active       # -q: only what stops the commit
+    shown = [f for f in active if f.action != "warn"] if quiet else active  # -q: only what stops the commit
     who = "human" if res.provenance[0] != "agent" else f"AI agent ({res.provenance[1].lstrip('$')})"
     head = (f"aigate-lite {__version__} {sym['dot']} {mode} {sym['dot']} {st['files']} file"
             f"{'' if st['files'] == 1 else 's'} +{st['added']} {sym['minus']}{st['removed']} {sym['dot']} {who}")
@@ -10476,8 +10865,8 @@ def render_text(res: Result, *, color=False, verbose=False, quiet=False, stage="
                    + ("run: aigate-lite check" if hook else f"raise --max-findings (now {limit}) or use --summary"))
     if folded:
         out.append(_fit(f"  {s('warn')}WARN{s('reset')}  deps.unverified  {len(folded)} packages: package and "
-                        f"vulnerability checks did NOT run for them (see the note above; -v lists them)", None if color
-                        else width, sym))
+                f"vulnerability checks did NOT run for them (see the note above; -v lists them)", None if color
+                else width, sym))
     out.append(_summary(res, active, allowed, baselined, stage, sym, s))
     out += [_fit(ln, width, sym) for ln in _next_lines(res, active, baselined, stage)]
     return "\n".join(out + foot()) + "\n"
@@ -10510,29 +10899,29 @@ def terminal_columns(default=80) -> int:
 
 
 def report_text(res: Result, *, color: bool, verbose: bool, quiet: bool, stage: str, mode="staged",
-                hook=False, view=None) -> None:
+        hook=False, view=None) -> None:
     width = terminal_columns() if sys.stdout.isatty() else None
     sys.stdout.write(render_text(res, color=color, verbose=verbose, quiet=quiet, stage=stage, mode=mode, hook=hook,
-                                 width=width, sym=symbols(sys.stdout), view=view))
+            width=width, sym=symbols(sys.stdout), view=view))
 
 
 ASCII_MAP = {"→": "->", "…": "...", "·": "-", "−": "-", "—": "-", "–": "-", "✔": "OK", "✖": "X", "▲": "!", "≈": "~",
              "‘": "'", "’": "'", "“": '"', "”": '"'}
-AGENT_CAPS = (50, 20)              # block/fix lines, then warn lines
+AGENT_CAPS = (50, 20)  # block/fix lines, then warn lines
 
 
 def to_ascii(text: str) -> str:
     return "".join(ASCII_MAP.get(c, c) for c in text).encode("ascii", "replace").decode("ascii")
 
 
-AGENT_PROTOCOLS = (0, 1)           # 0: the format of 0.8 (kept for one minor version), 1: the versioned protocol
+AGENT_PROTOCOLS = (0, 1)  # 0: the format of 0.8 (kept for one minor version), 1: the versioned protocol
 AGENT_PROTOCOL = 1
-AGENT_EXCERPT = 120                # protocol 1: the most characters of a finding's own text (the middle field)
+AGENT_EXCERPT = 120  # protocol 1: the most characters of a finding's own text (the middle field)
 # Findings only a person can resolve (an allow entry, the baseline, the scope, a trust decision, key rotation, the gate's own
 # configuration or hooks): the agent is told to stop and ask the human. Never derived from the text of a finding.
 AGENT_ASK_RULES = ("secrets.hardcoded", "scope.out_of_scope", "scope.forbidden_path", "gate.config_changed",
-                   "gate.baseline_changed", "gate.config_invalid", "gate.version_too_old", "gate.version_too_new",
-                   "gate.bypassed", "gate.trailer_mismatch", *INTEGRITY_RULES)
+        "gate.baseline_changed", "gate.config_invalid", "gate.version_too_old", "gate.version_too_new",
+        "gate.bypassed", "gate.trailer_mismatch", *INTEGRITY_RULES)
 # The single NEXT line of protocol 1: fixed sentences, chosen by the first matching row of the table in docs/CONTRACT.md.
 AGENT_NEXT = {
     "pass": "none: nothing stops this change",
@@ -10571,7 +10960,7 @@ def mark_autofix(repo, res: Result, staged: bool) -> None:
         try:
             plan = plan_fixes(repo, cand, None)
             handled = {(f.rule, f.path, f.line) for f in cand if _is_handled(plan, f)}
-        except Exception:                                     # a report must never break: offer nothing
+        except Exception:  # a report must never break: offer nothing
             handled = set()
     res.autofix = handled
 
@@ -10603,10 +10992,10 @@ def render_agent(res: Result, protocol=AGENT_PROTOCOL) -> str:
     ignore it. In protocol 1 the excerpt is data from the diff (at most 120 characters, no control character) and the hint is
     the tool's own sentence. Protocol 0 is the format of 0.8, byte for byte (no protocol, who, NEXT or per-finding fields).
     """
-    protocol = AGENT_PROTOCOL if protocol is None else protocol          # the flag was not given
+    protocol = AGENT_PROTOCOL if protocol is None else protocol  # the flag was not given
     rank = {"block": 0, "fix": 1, "warn": 2}
     active = sorted((f for f in res.findings if not f.allowed),
-                    key=lambda f: (rank[f.action], f.path, f.line or 0, f.rule, f.message))
+            key=lambda f: (rank[f.action], f.path, f.line or 0, f.rule, f.message))
     loud = [f for f in active if f.action in ("block", "fix")][:AGENT_CAPS[0]]
     quiet = [f for f in active if f.action == "warn"][:AGENT_CAPS[1]]
     exit_code = 1 if res.verdict in ("fix", "block") else 0
@@ -10720,7 +11109,7 @@ def report_sarif(res: Result) -> None:
     }, indent=2))
 
 
-# --------------------------------------------------------------------------- reviewer: symbol index (Phase 6A)
+# ---------- reviewer: symbol index (Phase 6A)
 
 # The reviewer checks (api.*, tests.missing_for_change, review.claim_mismatch, code.error_check_removed) read more
 # than the changed lines: they resolve names against the rest of the repository. They run in `aigate-lite review`
@@ -10733,7 +11122,7 @@ PY_DYNAMIC = _lazy(r"\bglobals\s*\(|\bexec\s*\(|__dict__|sys\.modules\s*\[|\b__p
 JS_FAMILY = frozenset({".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"})
 JS_RESOLVE = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts")
 JS_OTHER_MODULES = (".json", ".css", ".scss", ".sass", ".less", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp",
-                    ".vue", ".svelte", ".md", ".mdx", ".graphql", ".gql", ".html", ".txt", ".d.ts")
+        ".vue", ".svelte", ".md", ".mdx", ".graphql", ".gql", ".html", ".txt", ".d.ts")
 CALLS_CAP = 3000
 
 
@@ -10787,7 +11176,7 @@ def py_symbols(text: str):
         elif isinstance(st, ast.Import):
             for a in st.names:
                 put(a.asname or a.name.split(".")[0], {"t": "i", "mod": a.name if a.asname else a.name.split(".")[0],
-                                                       "lvl": 0, "from": None})
+                        "lvl": 0, "from": None})
         elif isinstance(st, ast.ImportFrom):
             for a in st.names:
                 if a.name == "*":
@@ -10850,7 +11239,7 @@ def split_top(text: str, angles=False) -> list:
 
 GO_PACKAGE = _lazy(r"(?m)^package\s+(\w+)")
 GO_FUNC_DECL = _lazy(r"(?m)^func\s*(?:\(\s*(?:\w+\s+)?\*?\s*(?P<recv>\w+)(?:\[[^\]]*\])?\s*\)\s*)?(?P<name>\w+)\s*"
-                          r"(?:\[[^\]]*\]\s*)?\(")
+        r"(?:\[[^\]]*\]\s*)?\(")
 GO_TYPE_DECL = _lazy(r"(?m)^type\s+(\w+)")
 GO_GROUP = _lazy(r"(?m)^(const|var|type)\s*\(")
 GO_VALUE_DECL = _lazy(r"(?m)^(?:const|var)\s+(\w+(?:\s*,\s*\w+)*)")
@@ -10930,10 +11319,10 @@ def go_symbols(text: str):
 
 
 JS_EXPORT_FN = _lazy(r"\bexport\s+(?:declare\s+)?(?P<dflt>default\s+)?(?:async\s+)?function\b\s*\*?\s*(?P<n>[\w$]+)?\s*"
-                          r"(?:<[^>(]*>)?\s*\(")
+        r"(?:<[^>(]*>)?\s*\(")
 JS_EXPORT_VAR = _lazy(r"\bexport\s+(?:declare\s+)?(?:const|let|var)\s+(?!enum\b)(?P<d>\{[^}]*\}|\[[^\]]*\]|[\w$]+)")
 JS_EXPORT_TYPE = _lazy(r"\bexport\s+(?:declare\s+)?(?P<dflt>default\s+)?(?:abstract\s+)?(?:const\s+enum|class|interface|"
-                            r"type|enum|namespace|module)\s+(?P<n>[\w$]+)")
+        r"type|enum|namespace|module)\s+(?P<n>[\w$]+)")
 JS_EXPORT_LIST = _lazy(r"\bexport\s+(?:type\s+)?\{(?P<b>[^}]*)\}")
 JS_EXPORT_STAR = _lazy(r"\bexport\s*\*\s*(?:as\s+(?P<n>[\w$]+)\s+)?from\b")
 JS_EXPORT_EQ = _lazy(r"\bexport\s*=")
@@ -11091,7 +11480,7 @@ class SymbolIndex:
     def save(self) -> None:
         if not self.secret or not self.dirty:
             return
-        entries = dict(self.entries)              # keyed by blob id, so entries of other repositories stay valid
+        entries = dict(self.entries)  # keyed by blob id, so entries of other repositories stay valid
         doc_len = len(json.dumps(entries))
         while doc_len > self.MAX_BYTES and entries:
             for k in list(entries)[:max(1, len(entries) // 4)]:
@@ -11115,7 +11504,7 @@ def symbol_index(ctx) -> SymbolIndex:
     return ctx.cache["symbols"]
 
 
-# --------------------------------------------------------------------------- reviewer: api.* checks (Phase 6A)
+# ---------- reviewer: api.* checks (Phase 6A)
 
 def rv(rule, path, line, message, key, human="warn", hint=None):
     """A reviewer finding. A person's change gets `human` (warn); an AI agent's keeps the rule's own action (fix)."""
@@ -11426,7 +11815,7 @@ def review_python_file(ctx, fc, rp, idx) -> list:
     return out
 
 
-# --------------------------------------------------------------------------- reviewer: Go
+# ---------- reviewer: Go
 
 GO_QUAL = _lazy(r"(?<![\w.])([A-Za-z_]\w*)\.([A-Za-z_]\w*)")
 GO_BARE = _lazy(r"(?<![\w.])([A-Za-z_]\w*)\s*(?:\[[^\]\n]*\]\s*)?\(")
@@ -11474,7 +11863,7 @@ def go_shadowed(ct, name) -> bool:
 def go_arity_problem(info, args):
     n = len(args)
     if (n == 1 and info["n"] != 1 and "(" in args[0]) or (args and args[-1].endswith("...")):
-        return None                                     # f(g()) can spread a multi-value call; xs... spreads a slice
+        return None  # f(g()) can spread a multi-value call; xs... spreads a slice
     if info["va"]:
         return f"passes {n} arguments but needs at least {info['n'] - 1}" if n < info["n"] - 1 else None
     return f"passes {n} arguments but takes {info['n']}" if n != info["n"] else None
@@ -11513,7 +11902,7 @@ def review_go_file(ctx, fc, rp, idx) -> list:
     own = go_package(ctx, rp, idx, own_dir) if own_dir in rp.dirs or not own_dir else None
     mine = go_symbols(lx.text)
     if own is not None and mine is not None and mine["pkg"] != own["pkg"]:
-        own = None                                       # an external test package (foo_test) sees only exported names
+        own = None  # an external test package (foo_test) sees only exported names
     shadow = {}
     for n in sorted(fc.added):
         if n > len(lines):
@@ -11556,10 +11945,10 @@ def review_go_file(ctx, fc, rp, idx) -> list:
     return out
 
 
-# --------------------------------------------------------------------------- reviewer: JS/TS
+# ---------- reviewer: JS/TS
 
 JS_IMPORT = _lazy(r"""\bimport\s+(?:type\s+)?(?:(?P<d>[\w$]+)\s*,?\s*)?(?:\{(?P<n>[^}]*)\})?(?:\*\s*as\s+[\w$]+)?\s*"""
-                       r"""from\s*(?P<q>["'])(?P<s>\.{1,2}/[^"'\n]*|\.{1,2})(?P=q)""")
+        r"""from\s*(?P<q>["'])(?P<s>\.{1,2}/[^"'\n]*|\.{1,2})(?P=q)""")
 
 
 def js_resolve(rp, base_dir, spec):
@@ -11629,7 +12018,7 @@ def review_js_file(ctx, fc, rp, idx) -> list:
     return out
 
 
-# --------------------------------------------------------------------------- reviewer: changed signatures and their callers
+# ---------- reviewer: changed signatures and their callers
 
 def top_level_sigs(tree) -> dict:
     """name -> (signature, line) for module-level functions defined once and without decorators."""
@@ -11687,7 +12076,7 @@ def describe_signature(change) -> str:
     if change["lang"] == "py":
         def fmt(s):
             return "(" + ", ".join([p[0] + ("=..." if p[1] else "") for p in s["p"]] + (["*args"] if s["va"] else [])
-                                   + [k[0] + ("=..." if k[1] else "") for k in s["ko"]] + (["**kw"] if s["kw"] else [])) + ")"
+                    + [k[0] + ("=..." if k[1] else "") for k in s["ko"]] + (["**kw"] if s["kw"] else [])) + ")"
         return f"{change['name']}{fmt(change['old'])} -> {change['name']}{fmt(change['new'])}"
     return f"{change['name']}: {change['old']['n']} -> {change['new']['n']} parameters"
 
@@ -11788,7 +12177,7 @@ CALLER_LIMIT = 15
 def broken_caller_findings(ctx, rp, idx) -> list:
     out = []
     for change in signature_changes(ctx):
-        if change["lang"] == "js":      # JS/TS signatures feed review.claim_mismatch only; callers are not checked
+        if change["lang"] == "js":  # JS/TS signatures feed review.claim_mismatch only; callers are not checked
             continue
         found = (py_callers if change["lang"] == "py" else go_callers)(ctx, rp, idx, change, CALLER_LIMIT)
         for path, line, call in found:
@@ -11798,7 +12187,7 @@ def broken_caller_findings(ctx, rp, idx) -> list:
     return out
 
 
-# --------------------------------------------------------------------------- reviewer: tests that should have changed
+# ---------- reviewer: tests that should have changed
 
 SKIP_SOURCE = frozenset({"__init__.py", "conftest.py", "setup.py", "manage.py", "__main__.py", "wsgi.py", "asgi.py"})
 REVIEW_EXTS = PY_EXTS | JS_FAMILY | {".go"}
@@ -11907,20 +12296,21 @@ def check_tests_for_changes(ctx, summary) -> list:
         if loose:
             names = ", ".join(f"`{r['name']}`" for r in loose[:4]) + (f" and {len(loose) - 4} more" if len(loose) > 4 else "")
             findings.append(rv("tests.missing_for_change", fc.path, loose[0]["line"],
-                               f"{names} changed, but no related test changed and no changed test mentions "
-                               f"{'it' if len(loose) == 1 else 'them'}", f"{fc.path}:" + ",".join(r["name"] for r in loose)))
+                    f"{names} changed, but no related test changed and no changed test mentions "
+                    f"{'it' if len(loose) == 1 else 'them'}", f"{fc.path}:" + ",".join(r["name"] for r in loose)))
     return findings
 
 
-# --------------------------------------------------------------------------- reviewer: what the message claims
+# ---------- reviewer: what the message claims
 
 TESTS_CLAIM = _lazy(r"\b(?:add(?:s|ed|ing)?|fix(?:es|ed)?|updat(?:e|es|ed|ing)|improv(?:e|es|ed)|extend(?:s|ed)?|"
-                         r"writ(?:e|es|ing)|wrote)\s+(?:the\s+|some\s+|new\s+|more\s+|missing\s+|unit\s+|integration\s+|e2e\s+|"
-                         r"regression\s+)*tests?\b", re.I)
+        r"writ(?:e|es|ing)|wrote)\s+(?:the\s+|some\s+|new\s+|more\s+|missing\s+|unit\s+|integration\s+|e2e\s+|"
+        r"regression\s+)*tests?\b", re.I)
 REFACTOR_CLAIM = _lazy(r"(?:^|[^\w])(?:no\s+(?:functional|behaviou?r(?:al)?|logic)\s+changes?|(?:pure\s+)?refactor(?:ing|ed)?"
-                            r"(?:\s+only)?|cleanup\s+only|rename\s+only|just\s+(?:a\s+)?refactor)", re.I)
+        r"(?:\s+only)?|cleanup\s+only|rename\s+only|just\s+(?:a\s+)?refactor)", re.I)
+NO_CHANGE_CLAIM = _lazy(r"\bno\s+(?:functional|behaviou?r(?:al)?|logic)\s+changes?|\b(?:refactor|cleanup|rename)\s+only", re.I)
 FIX_CLAIM = _lazy(r"\bfix(?:es|ed)?\s+(?:the\s+|a\s+)?(?:bug\s+in\s+|issue\s+(?:in|with)\s+)?"
-                       r"(?P<q>[`'\"])?(?P<x>[A-Za-z_][\w./:-]*(?:\(\))?)(?(q)(?P=q))", re.I)
+        r"(?P<q>[`'\"])?(?P<x>[A-Za-z_][\w./:-]*(?:\(\))?)(?(q)(?P=q))", re.I)
 BRANCHES = _lazy(r"\b(?:if|elif|else\s+if|for|while|case|catch|except|raise|throw|panic)\b|&&|\|\|")
 
 
@@ -11942,52 +12332,52 @@ def identifier_like(token: str, quoted: bool) -> bool:
 
 
 REMOVE_CLAIM = _lazy(r"\b(?:remov(?:e|es|ed|ing)|delet(?:e|es|ed|ing)|drop(?:s|ped|ping)?)\s+"
-                          r"(?:the\s+|an?\s+|some\s+|all\s+(?:the\s+)?)?(?:unused|dead)\b(?P<rest>[^\n.;:,]*)", re.I)
+        r"(?:the\s+|an?\s+|some\s+|all\s+(?:the\s+)?)?(?:unused|dead)\b(?P<rest>[^\n.;:,]*)", re.I)
 ERROR_CLAIM = _lazy(r"\b(?:(?:handl(?:e|es|ed|ing)|catch(?:es|ing)?)\s+(?:(?:the|an?|any|all|some|more|missing|possible|"
-                         r"unexpected)\s+)*(?:errors?|exceptions?|failures?)|(?:add(?:s|ed|ing)?|implement(?:s|ed|ing)?)\s+"
-                         r"(?:(?:the|some|more|proper|better|basic)\s+)*error[- ]handling)\b", re.I)
+        r"unexpected)\s+)*(?:errors?|exceptions?|failures?)|(?:add(?:s|ed|ing)?|implement(?:s|ed|ing)?)\s+"
+        r"(?:(?:the|some|more|proper|better|basic)\s+)*error[- ]handling)\b", re.I)
 NIL_CLAIM = _lazy(r"\b(?:fix(?:es|ed|ing)?|add(?:s|ed|ing)?|restor(?:e|es|ed|ing))\s+(?:(?:the|an?|missing)\s+)*"
-                       r"(?:nil|none|null|undefined)[- ](?:checks?|guards?|comparisons?)\s+(?:in|of|for|on|to|inside)\s+"
-                       r"(?:the\s+)?(?:(?:function|method)\s+)?[`'\"]?(?P<x>[A-Za-z_]\w*(?:\.\w+)*)", re.I)
+        r"(?:nil|none|null|undefined)[- ](?:checks?|guards?|comparisons?)\s+(?:in|of|for|on|to|inside)\s+"
+        r"(?:the\s+)?(?:(?:function|method)\s+)?[`'\"]?(?P<x>[A-Za-z_]\w*(?:\.\w+)*)", re.I)
 NOT_A_CLAIM = _lazy(r"(?:n't|\b(?:not|never|cannot|unable|without|should|shall|will|would|could|can|may|might|must|need|needs|"
-                         r"want|wants|todo|if|whether|how))\b[^.\n]*$", re.I)
+        r"want|wants|todo|if|whether|how))\b[^.\n]*$", re.I)
 # a line that adds or removes something a test, an error path or a guard could be made of (anything here keeps a claim safe)
 TEST_LINE = _lazy(r"\b(?:def|func|fn|function)\s+(?:\([^)]*\)\s*)?\w*(?:test|bench|fuzz|example|spec|should)\w*|\bassert|\bexpect\b|"
-                       r"\b(?:it|test|describe|context|specify|suite|scenario)\s*(?:\.\w+)*\s*\(|\bt\.\w+\(|@Test\b|#\[\w*test|"
-                       r"\[(?:Test|Fact|Theory)\]|\bclass\s+\w*test|\.should\b|\b(?:verify|check)\w*\(|pytest\.raises|parametrize|"
-                       r"\.to(?:be|equal|have|throw)|\bwant\b|\bgot\b|\bcase\b|\brequire\b|\bis\.\w+\(|\w*equal\w*\(|\bshould|>>>", re.I)
+        r"\b(?:it|test|describe|context|specify|suite|scenario)\s*(?:\.\w+)*\s*\(|\bt\.\w+\(|@Test\b|#\[\w*test|"
+        r"\[(?:Test|Fact|Theory)\]|\bclass\s+\w*test|\.should\b|\b(?:verify|check)\w*\(|pytest\.raises|parametrize|"
+        r"\.to(?:be|equal|have|throw)|\bwant\b|\bgot\b|\bcase\b|\brequire\b|\bis\.\w+\(|\w*equal\w*\(|\bshould|>>>", re.I)
 GUARD_LINE = _lazy(r"\b(?:try|except|catch|finally|rescue|recover|raise|throw|panic|defer|if|elif|else|unless|switch|match|case|when|"
-                        r"guard|assert|with|for|while|and|or|not|is|in|err|errors?|exceptions?|fail\w*|invalid|fault|suppress|retry|"
-                        r"fallback|default|abort|exit|log|warn\w*|status|reject\w*|settled|exists?|isfile|isdir|nil|none|null|"
-                        r"undefined|isinstance|typeof|ok|result|option\w*|unwrap\w*|rejected|errback)\b|[?!]|[=!]=|&&|\|\||"
-                        r"\.get\(|getattr|\bcheck\s*=|\.then\(|\.catch\b|nullsafe|"
-                        # any of these as a substring: handling idioms hide in names (ignore_errors, missing_ok, errorHandler, ...)
-                        r"err|exception|catch|except|ok|ignore|missing|fallback|handler|handle|boundary|guard|check|valid|try|"
-                        r"raise|retry|timeout|fail|reject|rescue|recover|finally|default|sentry|signal|wait|status|assert|if|"
-                        r"else|switch|getenv|environ", re.I)
+        r"guard|assert|with|for|while|and|or|not|is|in|err|errors?|exceptions?|fail\w*|invalid|fault|suppress|retry|"
+        r"fallback|default|abort|exit|log|warn\w*|status|reject\w*|settled|exists?|isfile|isdir|nil|none|null|"
+        r"undefined|isinstance|typeof|ok|result|option\w*|unwrap\w*|rejected|errback)\b|[?!]|[=!]=|&&|\|\||"
+        r"\.get\(|getattr|\bcheck\s*=|\.then\(|\.catch\b|nullsafe|"
+        # any of these as a substring: handling idioms hide in names (ignore_errors, missing_ok, errorHandler, ...)
+        r"err|exception|catch|except|ok|ignore|missing|fallback|handler|handle|boundary|guard|check|valid|try|"
+        r"raise|retry|timeout|fail|reject|rescue|recover|finally|default|sentry|signal|wait|status|assert|if|"
+        r"else|switch|getenv|environ", re.I)
 # what a nil/None check or a fix of one could be made of (no error words: `err := f()` is not a nil check)
 NIL_LINE = _lazy(r"\b(?:nil|none|null|undefined|if|elif|else|unless|not|is|and|or|assert|isinstance|typeof|guard|panic|raise|throw|"
-                      r"switch|match|case|when|try|except|catch|ok|optional)\b|[?!]|[=!]=|&&|\|\||\bget\w*\(|getattr|recover|nullsafe",
-                 re.I)
+             r"switch|match|case|when|try|except|catch|ok|optional)\b|[?!]|[=!]=|&&|\|\||\bget\w*\(|getattr|recover|nullsafe",
+        re.I)
 # "add tests" is about tests, not what supports them; "remove unused X" is about code, not rows, files or packages
 NOT_THE_OBJECT = _lazy(r"\s+(?:fixtures?|helpers?|data|config\w*|utilit\w*|utils?|setup|harness|infra\w*|mocks?|stubs?|files?|"
-                            r"dirs?|directory|folders?|environments?|env|runner|scaffold\w*|coverage|plugins?|dependenc\w*|deps|"
-                            r"logging|logs?|timeouts?|jobs?|reporting|reports?|tooling|tools?|ci|workflow\w*|badge\w*|markers?|"
-                            r"flags?|options?|settings?|parallel\w*|caching|cache|retr\w+)\b", re.I)
+        r"dirs?|directory|folders?|environments?|env|runner|scaffold\w*|coverage|plugins?|dependenc\w*|deps|"
+        r"logging|logs?|timeouts?|jobs?|reporting|reports?|tooling|tools?|ci|workflow\w*|badge\w*|markers?|"
+        r"flags?|options?|settings?|parallel\w*|caching|cache|retr\w+)\b", re.I)
 CODE_NOUN = frozenset("function functions method methods class classes helper helpers variable variables var vars const consts "
-                      "constant constants import imports code type types struct structs param params parameter parameters "
-                      "argument arguments def func funcs".split())
+        "constant constants import imports code type types struct structs param params parameter parameters "
+        "argument arguments def func funcs".split())
 DATA_NOUN = frozenset("column columns table tables file files folder folders dir directory directories package packages entry "
-                      "entries record records row rows index indexes indices dependency dependencies setting settings key keys "
-                      "config cache data branch branches tag tags image images volume volumes user users account accounts "
-                      "permission permissions endpoint route routes flag flags asset assets resource resources secret secrets "
-                      "label labels".split())
+        "entries record records row rows index indexes indices dependency dependencies setting settings key keys "
+        "config cache data branch branches tag tags image images volume volumes user users account accounts "
+        "permission permissions endpoint route routes flag flags asset assets resource resources secret secrets "
+        "label labels".split())
 # "add tests" fires only if the test files gain no test-like code: blank, comment, import, fixture and helper lines are not
 TEST_BLOCK = _lazy(r"#\[(?:[\w:]+::)?test\b|#\[cfg\(test\)\]|>>>|\bdef\s+test_|@Test\b")
 SETUP_LINE = _lazy(r"\s*(?:@(?:pytest\.)?fixture\b|import\b|from\s+\S+\s+import\b|package\b|use\s+[\w:{]|"
-                        r"(?:const|let|var)\s+(?:\w+|\{[^}]*\})\s*=\s*require\(|\"[^\"]*\"\s*$|\w+\s+\"[^\"]*\"\s*$|\)\s*$)")
+        r"(?:const|let|var)\s+(?:\w+|\{[^}]*\})\s*=\s*require\(|\"[^\"]*\"\s*$|\w+\s+\"[^\"]*\"\s*$|\)\s*$)")
 HELPER_HEAD = _lazy(r"\s*(?:(?:async\s+)?(?:def|function|func)\s+(?:\([^)]*\)\s*)?(?P<n>\w+)|"
-                         r"(?:beforeEach|afterEach|beforeAll|afterAll|setUp|tearDown|setup|teardown)\b)")
+        r"(?:beforeEach|afterEach|beforeAll|afterAll|setUp|tearDown|setup|teardown)\b)")
 TEST_NAME = _lazy(r"(?:test|Test|Benchmark|Fuzz|Example)")
 TESTY = _lazy(r"\b(?:tests?|testing|specs?)\b", re.I)
 MIGRATION_PATH = _lazy(r"(?:^|/)(?:migrations?|alembic|versions|schema|db)/", re.I)
@@ -12015,10 +12405,10 @@ def tests_added_nothing(ctx) -> bool:
     files = [fc for fc in ctx.changes if ctx.is_test(fc.path) and not fc.deleted]
     if not files or any(fc.status not in ("A", "M") or fc.binary or fc.symlink or fc.ext not in REVIEW_EXTS for fc in files):
         return False
-    if any(TEST_BLOCK.search(t) for fc in ctx.changes for t in fc.added.values()):     # test code anywhere in the diff
+    if any(TEST_BLOCK.search(t) for fc in ctx.changes for t in fc.added.values()):  # test code anywhere in the diff
         return False
     for fc in files:
-        head, prev = None, None                 # indent of the fixture/helper being added, previous added line number
+        head, prev = None, None  # indent of the fixture/helper being added, previous added line number
         for n in sorted(fc.added):
             t = fc.added[n]
             head = None if prev is not None and n != prev + 1 else head
@@ -12034,7 +12424,7 @@ def tests_added_nothing(ctx) -> bool:
             if h and not (h.group("n") and TEST_NAME.match(h.group("n"))) and not TEST_LINE.search(t):
                 head = indent
                 continue
-            return False                                                              # any other code line is test-like
+            return False  # any other code line is test-like
     return True
 
 
@@ -12110,74 +12500,262 @@ def nil_check_contradicted(ctx, name: str) -> bool:
     return found and not any(NIL_LINE.search(t) for t in lines)
 
 
+# more ways to claim tests, and claims that name a thing, a version or the scope of a change (see _more_claims)
+_TEST_KINDS = (r"(?:(?:the|some|new|more|missing|unit|integration|e2e|end-to-end|regression|comprehensive|additional|basic|extra|simple|"
+        r"proper|automated|thorough|full|extensive|functional|acceptance|smoke|parametri[sz]ed|corresponding|relevant|matching|"
+        r"a|an|few|and)\s+)*tests?\b")
+TESTS_CLAIM_WIDE = _lazy(
+    rf"\b(?:wrote|(?:add|writ|creat|extend|increas)(?:e|es|s|ed|ing)?)\s+{_TEST_KINDS}|"
+    rf"\binclud(?:e|es|ed|ing)\s+{_TEST_KINDS}(?=\s*(?:$|[.,;)]|for\b|cover))|"
+    r"^(?:\w+(?:\([^)\n]*\))?!?:\s*)?(?:add|implement|introduc|creat|support|fix|handl|validat)\w*\b[^\n.]*?\s(?:with|plus|and|\+)\s+"
+    rf"{_TEST_KINDS}(?=\s*(?:$|[.,;)]|for\b|cover))|"
+    rf"\bcover(?:s|ed|ing)?\s[^\n.]{{0,60}}?\s(?:with|by)\s+{_TEST_KINDS}|"
+    r"\btests?\s+(?:(?:are|were|was|is|have\s+been|has\s+been)\s+)?(?:added|included|written)\b", re.I | re.M)
+_NAMED = (r"(?:(?:the|an?|new|old|missing|deprecated|obsolete|legacy|unused|dead|public|private|async|helper|utility|function|method|class|"
+        r"hook|component|type|interface|option|parameter|argument|constant|variable|field|property)\s+)*"
+        r"(?P<q>[`'\"])?(?P<x>[A-Za-z_][\w.]*(?:\(\))?)(?(q)(?P=q))")
+ADD_NAMED = _lazy(r"\b(?:add|implement|introduc|creat)(?:e|es|s|ed|ing)?\s+" + _NAMED, re.I)
+REMOVE_NAMED = _lazy(r"\b(?:remov|delet|drop)(?:e|es|ed|ing|s|ped|ping)?\s+" + _NAMED, re.I)
+RENAME_NAMED = _lazy(r"\brenam(?:e|es|ed|ing)\s+" + _NAMED + r"\s+(?:in)?to\s+[`'\"]?(?P<y>[A-Za-z_][\w.]*)", re.I)
+BUMP_CLAIM = _lazy(r"\b(?:bump|upgrad|updat|pin|downgrad)\w*\s+(?P<x>[\w@/.\[\]-]+(?:\s+[\w-]+){0,3}?)\s+(?:from\s+\S+\s+)?to\s+"
+        r"[v^~=<>]*(?P<v>\d+(?:\.\d+)+)", re.I)
+SCOPE_CLAIM = _lazy(r"\b(?:docs?|documentation|comments?|docstrings?|formatting|whitespace)[- ]only\b(?=\s*(?:$|[.,;:)]|changes?\b|updates?\b|edits?\b|commit\b))|"
+        r"\bonly\s+(?:(?:touch|chang|updat|edit)\w*\s+)?(?:the\s+)?(?:docs|documentation|comments|docstrings|formatting|whitespace)\b|"
+        r"\bno\s+code\s+changes?\b", re.I | re.M)
+DOCS_TITLE = _lazy(r"\A\s*docs?(?:\([^)\n]*\))?!?:", re.I)
+REMOVED_WHOLE = _lazy(r"\s*(?:$|[.,;)(]|(?:function|method|class|helper|type|interface|as|because|since|now|entirely|completely)\b)", re.I | re.M)
+README_CLAIM = _lazy(r"\b(?:updat|add|extend|improv|adjust)\w*\s+(?:(?:the|an?|to)\s+)*(?P<x>readme|changelog)\b", re.I)
+_ADDS = r"\b(?:add|implement|introduc)(?:e|es|s|ed|ing)?\s+(?:(?:the|an?|some|more|missing|proper|basic|better|structured|"
+DOCSTRING_TRACE = r"\"\"\"|'{3}|/\*|\*|//|#|__doc__"
+# (what is claimed, what any trace of it looks like in the changed lines): a claim with no trace at all is reported
+TRACE_CLAIMS = [(name, _lazy(_ADDS + claim, re.I), trace and _lazy(trace, re.I)) for name, claim, trace in (
+    ("logging", r"debug|error)\s+)*(?:logging|log\s+(?:messages?|statements?|lines?))\b",
+     r"log|print|console|trace|debug|info|warn|slog|zap|report|emit|record|audit|write"),
+    ("a retry", r"automatic)\s+)*(?:retry|retries|retrying|backoff)\b", r"retr|attempt|backoff|tries|loop|\bfor\b|while|again|repeat"),
+    ("a timeout", r"request|default)\s+)*timeouts?\b", r"time|deadline|context|signal|abort|ttl|limit|second|\bms\b|after|wait|expir|duration|cancel"),
+    ("type hints", r"return|python)\s+)*type\s+(?:hints?|annotations?)\b", r"->|\w\s*:\s*[\w\"'\[{(]|typing|#\s*type:|<\w|\bas\b"),
+    ("docstrings", r"python)\s+)*(?:docstrings?|jsdoc|doc\s+comments?)\b", DOCSTRING_TRACE),
+    ("caching", r"simple)\s+)*(?:caching|memoi[sz]ation)\b", r"cach|memo|lru|store|stash|\bmap\b|dict|ttl|redis|seen|once|\bttl\b|weak|keep|hash|save"),
+    ("validation", r"input|argument|parameter|schema)\s+)*validation\b", None))]
+
+
+def _squeezed(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", text.lower())
+
+
+def _code_shape(ctx, fc, which: str):
+    """A version of a file without comments, docstrings, space and the punctuation a formatter changes; None when unreadable."""
+    if fc.ext in PY_EXTS:
+        tree = ctx.py_tree(fc, which)[0]
+        if tree is None:
+            return None
+        rows = []
+        for n in ast.walk(tree):
+            body = getattr(n, "body", None)
+            if isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and body:
+                rows.append(type(n).__name__ + getattr(n, "name", "") + ast.dump(n.args) if hasattr(n, "args") else type(n).__name__)
+            elif isinstance(n, ast.stmt) and not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)):
+                rows.append(re.sub(r"body=\[.*", "", ast.dump(n)))
+        return rows
+    lx = ctx.lexed(fc, which)
+    return None if lx is None else re.sub(r"[\s;,()\"'`]+", "", lx.code_text((COM,)))
+
+
+DOC_SITE = _lazy(r"(?:^|/)(?:docs?|documentation|website|site|www|examples?|samples?|demos?|\.\w+)/|(?:^|/)conf\.py$", re.I)
+
+
+def changed_code_path(ctx):
+    """The first non-test source file whose code (not its comments, docstrings or layout) differs in this change, or None."""
+    for fc in ctx.code_changes(REVIEW_EXTS, tests=False):
+        if fc.status not in ("A", "M") or fc.symlink or fc.binary or DOC_SITE.search(fc.path) or is_generated(ctx, fc.path):
+            continue
+        new, old = _code_shape(ctx, fc, "new"), _code_shape(ctx, fc, "old") if fc.old_spec else ""
+        if new is not None and old is not None and new != old and (fc.old_spec or new):
+            return fc.path
+    return None
+
+
+PINNED_SHA = _lazy(r"\b[0-9a-f]{40}\b")
+
+
+def _still_defined(ctx, name: str) -> bool:
+    """Does a changed file define this function, class or type both before and after the change?"""
+    bare = re.escape((name[:-2] if name.endswith("()") else name).split(".")[-1])
+    rx = re.compile(r"(?m)^\s*(?:(?:export|default|public|private|static|async)\s+)*(?:def|class|function|func|interface|type)\s+(?:\([^)\n]*\)\s*)?" + bare + r"\b")
+    return any(rx.search(ctx.new_text(fc) or "") and rx.search(ctx.old_text(fc) or "") for fc in ctx.code_changes(REVIEW_EXTS))
+
+
+def _claimed_name(m):
+    """The identifier a claim names, as the text to look for, or None when the word is not clearly a name."""
+    token = m.group("x").rstrip(".")
+    bare = token[:-2] if token.endswith("()") else token
+    quoted = bool(m.group("q"))
+    if not identifier_like(token, quoted) or re.fullmatch(r"(?i)(?:e\.g|i\.e|etc|\w+\.(?:js|io|ai|net|org|com))", bare) or len(bare) < 3:
+        return None
+    return _squeezed(bare.split(".")[-1] if len(bare.split(".")[-1]) > 3 else bare)
+
+
+def _more_claims(ctx, prose: str):
+    """(key, claim, why the diff contradicts it) for claims that name a thing, a version, a file or a scope."""
+    if not ctx.changes or any(fc.binary or fc.symlink or fc.status not in ("A", "M", "D", "R", "C") for fc in ctx.changes):
+        return
+    added = [t for fc in ctx.changes for t in fc.added.values()]
+    removed = [t for fc in ctx.changes for _n, t in fc.removed]
+    paths = [fc.path for fc in ctx.changes] + [fc.old_path for fc in ctx.changes if getattr(fc, "old_path", None)]
+    for m in ADD_NAMED.finditer(prose):
+        name = _claimed_name(m)
+        if name and _claimed(prose, m) and name not in _squeezed("\n".join(added + removed + paths)) and not _in_changed_files(ctx, m.group("x")):
+            yield f"add:{name}", m, f"nothing in the diff mentions `{m.group('x')}`"
+    for m in REMOVE_NAMED.finditer(prose):
+        name = _claimed_name(m)
+        if name and _claimed(prose, m) and REMOVED_WHOLE.match(prose, m.end()) and not re.search(r"(?i)\b(?:unused|dead)\b", m.group(0)) \
+                and name not in _squeezed("\n".join(removed + paths)) and _still_defined(ctx, m.group("x")):
+            yield f"gone:{name}", m, f"`{m.group('x')}` is still defined and no removed line mentions it"
+    for m in RENAME_NAMED.finditer(prose):
+        want = m.group("y").rstrip(".")
+        if (_claimed_name(m) or identifier_like(want, False)) and _claimed(prose, m) and len(want) > 2 \
+                and _squeezed(want.split(".")[-1]) not in _squeezed("\n".join(added + paths)):
+            yield f"rename:{want.lower()}", m, f"no added line mentions `{want}`"
+    for m in BUMP_CLAIM.finditer(prose):
+        version = m.group("v")
+        short = re.sub(r"(?:\.0)+$", "", version)
+        if _claimed(prose, m) and not any(short in t or PINNED_SHA.search(t) for t in added + paths):
+            yield f"bump:{version}", m, f"no added line holds {version}"
+    for m in README_CLAIM.finditer(prose):
+        names = ("readme",) if m.group("x").lower() == "readme" else ("change", "history", "news", "release")
+        if _claimed(prose, m) and not any(n in p.lower() for p in paths for n in names):
+            yield f"doc:{m.group('x').lower()}", m, f"no {m.group('x').upper()} file changed"
+    m = SCOPE_CLAIM.search(prose) or (DOCS_TITLE.search(prose) if ctx.agent else None)  # a person's `docs:` is a loose label
+    if m and _claimed(prose, m):
+        path = changed_code_path(ctx)
+        if path:
+            yield "scope", m, f"changes the code of {path}"
+    if _judgeable_sources(ctx) and any(fc.added for fc in ctx.code_changes(REVIEW_EXTS, tests=False)):
+        lines = added + removed
+        for name, claim, trace in TRACE_CLAIMS:
+            m = claim.search(prose)
+            if m and _claimed(prose, m) and not TESTY.search(prose) \
+                    and (adds_no_error_handling(ctx) if trace is None else not any(trace.search(t) for t in lines)) \
+                    and not (name == "docstrings" and any('"""' in (ctx.new_text(fc) or "") for fc in ctx.changes)):
+                yield f"trace:{name}", m, f"shows no sign of {name}"
+
+
+def _in_changed_files(ctx, name: str) -> bool:
+    """Is the name written anywhere in a changed file (not only in the lines the diff shows)?"""
+    bare = name[:-2] if name.endswith("()") else name
+    want = {bare.lower(), (re.split(r"[./:]", bare)[-1] or bare).lower()}
+    return any(w in text.lower() for fc in ctx.changes if not fc.binary and not fc.symlink
+            for text in (ctx.new_text(fc), ctx.old_text(fc)) if text for w in want)
+
+
+def _in_repository(ctx, name: str) -> bool:
+    """Is the name written in any tracked file of the version being checked?"""
+    where = ["--cached"] if ctx.head is None else [ctx.head]
+    PROFILE["git_calls"] += 1
+    proc = subprocess.run(["git", "grep", "-q", "-i", "-F", "-e", name, *where], cwd=ctx.repo.root, capture_output=True)
+    return proc.returncode == 0
+
+
+# `update test workflow trigger`, `fix the test client`: not about a test
+TEST_THING = _lazy(r"\s+(?:suite|client|workflow|trigger|pypi|matrix|command|script|step|option|server|app|page|mode|environment|build)\w*\b", re.I)
+TESTISH_PATH = _lazy(r"test|spec|golden|fixture|snap|(?:^|/)(?:ci|tox|noxfile)|\.github/", re.I)
+
+
+def _person_tests_claim_unclear(ctx, prose: str, m) -> bool:
+    """A form heading ("Added/updated tests?"), a wish, "fix the tests" (by fixing the code), a test workflow or client, golden files."""
+    after = prose[m.end():m.end() + 1]
+    return after == "?" or not _claimed(prose, m) or m.group(0).lower().startswith("fix") or bool(TEST_THING.match(prose, m.end()) or NOT_THE_OBJECT.match(prose, m.end())) \
+        or any(TESTISH_PATH.search(fc.path) for fc in ctx.changes)
+
+
+def _person_fix_claim_unclear(ctx, prose: str, m) -> bool:
+    """X in "fix X" is a link, a word with a full stop, a version, `a/b` that is no path, a name in a changed file outside the shown
+    lines, or (below the title) a name this repository does not know, such as a linter rule."""
+    token = m.group("x").rstrip(".:/-")
+    bare = token[:-2] if token.endswith("()") else token
+    if "://" in token or not identifier_like(token, bool(m.group("q"))) or re.fullmatch(r"[A-Za-z]+-?\d+(?:\.\d+)*", bare):
+        return True
+    if _in_changed_files(ctx, bare):
+        return True
+    title = "\n" not in prose[:m.start()].lstrip()
+    if "/" in bare and not any(bare.lower() in p.lower() for p in ctx.files):
+        return True  # `copy/paste`: two words
+    return not title and not _in_repository(ctx, bare)
+
+
 def check_claims(ctx) -> list:
     if not ctx.messages:
         return []
     tests_changed = any(not fc.deleted and ctx.is_test(fc.path) for fc in ctx.changes)
     haystack = None
-    findings, seen = [], set()
+    findings, seen, person = [], set(), not ctx.agent
+
+    def words(m):
+        return " ".join(m.group(0).lower().split())
+
+    def tell(mark, claim, why, key):
+        seen.add(mark)
+        findings.append(rv("review.claim_mismatch", "(commit)", None, f'the message says "{claim}" but {why}', key, human=None))
+
     for message in ctx.messages:
         prose = message_claims(message)
+        title = next((ln for ln in prose.split("\n") if ln.strip()), "")
         judged = not (re.match(r"\s*revert\b", message, re.I) or "this reverts commit" in message.lower())
         for m in TESTS_CLAIM.finditer(prose):
-            claim = " ".join(m.group(0).lower().split())
+            claim = words(m)
             if not tests_changed and ("tests", claim) not in seen:
-                seen.add(("tests", claim))
-                findings.append(rv("review.claim_mismatch", "(commit)", None,
-                                   f'the message says "{claim}" but no test file changed in this diff', f"tests:{claim}",
-                                   human=None))
+                if not (person and _person_tests_claim_unclear(ctx, prose, m)):
+                    tell(("tests", claim), claim, "no test file changed in this diff", f"tests:{claim}")
             elif tests_changed and judged and re.match(r"(?:add|writ|wrote)", claim) and ("tests-empty", claim) not in seen \
                     and _claimed(prose, m) and not NOT_THE_OBJECT.match(prose, m.end()) and "doctest" not in prose.lower() \
                     and tests_added_nothing(ctx):
-                seen.add(("tests-empty", claim))
-                findings.append(rv("review.claim_mismatch", "(commit)", None,
-                                   f'the message says "{claim}" but no test function or assertion was added in the changed '
-                                   f'test files', f"tests-empty:{claim}", human=None))
+                tell(("tests-empty", claim), claim, "no test function or assertion was added in the changed test files", f"tests-empty:{claim}")
+        if judged and not tests_changed and not any(k[0] == "tests" for k in seen):
+            for m in TESTS_CLAIM_WIDE.finditer(prose):
+                claim = words(m)
+                if _claimed(prose, m) and not _person_tests_claim_unclear(ctx, prose, m) \
+                        and not re.search(r"\b(?:no|without)\s+(?:\w+\s+)?$", prose[:m.start()], re.I):
+                    tell(("tests", claim), claim[:80], "no test file changed in this diff", f"tests:{claim}")
+                    break
+        for key, m, why in _more_claims(ctx, title if person else prose) if judged else ():
+            if ("more", key) not in seen:
+                tell(("more", key), " ".join(m.group(0).split())[:80], why, key)
         for m in REMOVE_CLAIM.finditer(prose):
-            claim = " ".join(m.group(0).lower().split())
+            claim = words(m)
             why = removal_contradicts(ctx, m.group("rest")) \
                 if judged and ("remove", claim) not in seen and _claimed(prose, m) else None
             if why:
-                seen.add(("remove", claim))
-                findings.append(rv("review.claim_mismatch", "(commit)", None,
-                                   f'the message says "{claim}" but the diff {why}', f"remove:{claim}", human=None))
+                tell(("remove", claim), claim, f"the diff {why}", f"remove:{claim}")
         for m in ERROR_CLAIM.finditer(prose):
-            claim = " ".join(m.group(0).lower().split())
+            claim = words(m)
             if judged and ("error", claim) not in seen and _claimed(prose, m) and not TESTY.search(prose) \
                     and adds_no_error_handling(ctx):
-                seen.add(("error", claim))
-                findings.append(rv("review.claim_mismatch", "(commit)", None,
-                                   f'the message says "{claim}" but the diff adds no error handling (no try/except, error check, '
-                                   f'guard or branch in the changed code)', f"error:{claim}", human=None))
+                tell(("error", claim), claim, "the diff adds no error handling (no try/except, error check, guard or branch in the changed "
+                     "code)", f"error:{claim}")
         for m in NIL_CLAIM.finditer(prose):
             name = m.group("x").split(".")[-1]
             if judged and ("nil", name) not in seen and _claimed(prose, m) and nil_check_contradicted(ctx, name):
-                seen.add(("nil", name))
-                findings.append(rv("review.claim_mismatch", "(commit)", None,
-                                   f'the message says "{" ".join(m.group(0).lower().split())}" but no nil/None check, guard or '
-                                   f'condition is added or removed anywhere in the diff (`{name}`)', f"nil:{name}", human=None))
+                tell(("nil", name), words(m), f"no nil/None check, guard or condition is added or removed anywhere in the diff (`{name}`)",
+                     f"nil:{name}")
         for m in FIX_CLAIM.finditer(prose):
             token = m.group("x")
             if not identifier_like(token, bool(m.group("q"))):
                 continue
             if haystack is None:
                 haystack = "\n".join([fc.path for fc in ctx.changes] + [t for fc in ctx.changes for t in fc.added.values()]
-                                     + [t for fc in ctx.changes for _n, t in fc.removed]).lower()
+                        + [t for fc in ctx.changes for _n, t in fc.removed]).lower()
             bare = token[:-2] if token.endswith("()") else token
             tail = re.split(r"[./:]", bare)[-1] or bare
-            if bare.lower() not in haystack and tail.lower() not in haystack and ("fix", bare.lower()) not in seen:
-                seen.add(("fix", bare.lower()))
-                findings.append(rv("review.claim_mismatch", "(commit)", None,
-                                   f'the message says "fix {token}" but nothing in the diff mentions `{bare}`', f"fix:{bare.lower()}",
-                                   human=None))
+            if bare.lower() not in haystack and tail.lower() not in haystack and ("fix", bare.lower()) not in seen \
+                    and not (person and _person_fix_claim_unclear(ctx, prose, m)):
+                tell(("fix", bare.lower()), f"fix {token}", f"nothing in the diff mentions `{bare}`", f"fix:{bare.lower()}")
         r = REFACTOR_CLAIM.search(prose)
+        if r and person and r.start() > len(title) + prose.index(title) and re.fullmatch(r"\W*refactor(?:ing|ed)?", r.group(0), re.I):
+            r = NO_CHANGE_CLAIM.search(prose)  # one step of a squashed branch; "no functional change" is about all of it
         if r and ("refactor", "") not in seen:
             evidence = refactor_evidence(ctx)
             if evidence:
-                seen.add(("refactor", ""))
-                claim = " ".join(r.group(0).lower().split())
-                findings.append(rv("review.claim_mismatch", "(commit)", None,
-                                   f'the message says "{claim}" but the diff {evidence}', "refactor", human=None))
+                tell(("refactor", ""), words(r), f"the diff {evidence}", "refactor")
     return findings
 
 
@@ -12194,7 +12772,7 @@ def refactor_evidence(ctx):
     return f"adds {net} more branches or error paths than it removes" if net >= 3 else None
 
 
-# --------------------------------------------------------------------------- reviewer: error handling that disappeared
+# ---------- reviewer: error handling that disappeared
 
 def _swallows(body) -> bool:
     return all(isinstance(s, (ast.Pass, ast.Continue)) or (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant)
@@ -12220,7 +12798,7 @@ def py_handlers(tree):
             else:
                 if isinstance(child, ast.ExceptHandler):
                     out[".".join(stack)].append((ast.unparse(child.type) if child.type is not None else None,
-                                                 _swallows(child.body), child.lineno))
+                            _swallows(child.body), child.lineno))
                 visit(child, stack)
     visit(tree, [])
     return out, lines
@@ -12325,7 +12903,7 @@ def error_check_findings(ctx, fc, rp, idx) -> list:
     return out
 
 
-# --------------------------------------------------------------------------- reviewer: the checker and the summary
+# ---------- reviewer: the checker and the summary
 
 def dependency_changes(ctx) -> tuple:
     added, removed = [], []
@@ -12336,9 +12914,9 @@ def dependency_changes(ctx) -> tuple:
         try:
             old = parse_manifest(kind, ctx.old_text(fc), fc.path)[0] if fc.old_spec else {}
             new = parse_manifest(kind, ctx.new_text(fc), fc.path)[0] if fc.new_spec and not fc.deleted else {}
-        except (KeyError, ValueError, TypeError, AttributeError, RecursionError):   # a manifest we cannot read: no claim
+        except (KeyError, ValueError, TypeError, AttributeError, RecursionError):  # a manifest we cannot read: no claim
             continue
-        names = lambda d: {f"{x.name}" for x in (d or {}).values()}      # noqa: E731
+        names = lambda d: {f"{x.name}" for x in (d or {}).values()}  # noqa: E731
         added += sorted(names(new) - names(old))
         removed += sorted(names(old) - names(new))
     return added, removed
@@ -12350,7 +12928,7 @@ def check_review(ctx) -> list:
         return []
     rp, idx = repo_paths(ctx), symbol_index(ctx)
     summary = {"functions": [], "tests_changed": sorted(fc.path for fc in ctx.changes
-                                                         if not fc.deleted and not fc.binary and ctx.is_test(fc.path))}
+            if not fc.deleted and not fc.binary and ctx.is_test(fc.path))}
     ctx.cache["review"] = summary
     findings = []
     for fc in ctx.code_changes(REVIEW_EXTS):
@@ -12375,9 +12953,9 @@ def check_review(ctx) -> list:
     return findings
 
 
-# --------------------------------------------------------------------------- the review report
+# ---------- the review report
 
-REVIEW_SCHEMA = 1                        # bump when the JSON shape of `review --format json` changes incompatibly
+REVIEW_SCHEMA = 1  # bump when the JSON shape of `review --format json` changes incompatibly
 
 
 def first_sentence(text) -> str:
@@ -12542,7 +13120,7 @@ def cmd_review(args) -> int:
         repo0 = Repo.discover()
         rng = pr_range(repo0, env)
         if not (env.get("GITHUB_BASE_REF") or env.get("CI_MERGE_REQUEST_TARGET_BRANCH_NAME")):
-            if repo0.git("rev-list", "--count", rng).strip() == "0":       # a guess that is empty would be a silent PASS
+            if repo0.git("rev-list", "--count", rng).strip() == "0":  # a guess that is empty would be a silent PASS
                 raise GitError(f"cannot tell which branch this pull request targets: GITHUB_BASE_REF is not set and the guess "
                                f"({rng}) holds no commits",
                                "name the range yourself: aigate-lite review --range origin/main..HEAD (or set GITHUB_BASE_REF)")
@@ -12550,13 +13128,13 @@ def cmd_review(args) -> int:
                   file=sys.stderr)
         extra += pr_texts(env)
     ns = argparse.Namespace(staged=not rng, range=rng, push=False, all=False, remote=None, format="review",
-                            offline=args.offline, cache=False, no_cache=args.no_cache, no_commands=True,
-                            config=args.config, quiet=False, verbose=False, color="never", summary=False,
-                            group_by="path", max_findings=None, deep=True, extra_messages=extra)
+            offline=args.offline, cache=False, no_cache=args.no_cache, no_commands=True,
+            config=args.config, quiet=False, verbose=False, color="never", summary=False,
+            group_by="path", max_findings=None, deep=True, extra_messages=extra)
     res = run_check(ns, env, collect=True)
-    if isinstance(res, int):                                     # nothing staged / no commits to look at
+    if isinstance(res, int):  # nothing staged / no commits to look at
         who = ("human", "default")
-        if args.format == "agent":                               # the report names who ran it: an agent is an agent here too
+        if args.format == "agent":  # the report names who ran it: an agent is an agent here too
             cfg0 = load_config(Repo.discover(), "worktree")
             who = detect_provenance(env, cfg0["provenance"]["agent_env"], cfg0["provenance"]["default"])
         res = Result([], "pass", False, 0, who, "nothing to review",
@@ -12572,14 +13150,14 @@ def cmd_review(args) -> int:
         else:
             rep = review_report(res)
             sys.stdout.write({"json": lambda r: json.dumps(r, indent=2) + "\n", "md": render_review_md,
-                              "text": render_review_text}[args.format](rep))
+                    "text": render_review_text}[args.format](rep))
         sys.stdout.flush()
     except BrokenPipeError:
         silence_stdout()
     return 1 if res.verdict in ("fix", "block") else 0
 
 
-# --------------------------------------------------------------------------- running a check
+# ---------- running a check
 
 LANGUAGE_EXTS = {"python": PY_EXTS, "javascript": JS_EXTS, "code": CODE_EXTS}
 
@@ -12614,10 +13192,10 @@ CHECKERS = [
     Checker("check_infra", None, False, check_infra),
     Checker("check_files", None, False, check_files),
     Checker("check_duplicates", ("code",), False, check_duplicates),
-    Checker("check_review", None, False, check_review),          # only with ctx.deep (review, check --deep)
+    Checker("check_review", None, False, check_review),  # only with ctx.deep (review, check --deep)
 ]
 SECRET_CHECKERS = ("check_secrets", "check_env_files")
-FULL_SCAN_SKIP = ("check_paths",)     # forbidden/scope/config-changed rules judge changes, not existing files   # in ranges these run commit by commit instead
+FULL_SCAN_SKIP = ("check_paths",)  # forbidden/scope/config-changed rules judge changes, not existing files   # in ranges these run commit by commit instead
 
 
 def _commit_info(repo, shas) -> tuple:
@@ -12640,8 +13218,8 @@ def range_error(repo, spec, missing) -> GitError:
         return GitError("this repository has no commits yet", "make a first commit, then check a range")
     if run_git(repo.root, "rev-parse", "--is-shallow-repository", check=False).strip() == "true":
         return GitError(f"cannot resolve range {spec!r}: {missing!r} is unknown here (a typo, or missing because "
-                        "this clone is shallow)", "check the name; in CI fetch the full history: fetch-depth: 0 "
-                        "(GitHub Actions) / GIT_DEPTH: 0 (GitLab CI), or run: git fetch --unshallow")
+                "this clone is shallow)", "check the name; in CI fetch the full history: fetch-depth: 0 "
+                "(GitHub Actions) / GIT_DEPTH: 0 (GitLab CI), or run: git fetch --unshallow")
     remotes = run_git(repo.root, "remote", check=False).split()
     remote, _, branch = missing.partition("/")
     fix = f"check the name, or run: git fetch {remote} {branch}:refs/remotes/{remote}/{branch}" \
@@ -12662,7 +13240,7 @@ def plan_runs(repo, args, env) -> list:
     if args.range:
         spec = args.range
         a, b = re.split(r"\.\.\.?", spec, maxsplit=1) if ".." in spec else (spec, "HEAD")
-        a, b = a or "HEAD", b or "HEAD"                 # git reads an empty side as HEAD
+        a, b = a or "HEAD", b or "HEAD"  # git reads an empty side as HEAD
         head, start = repo.commit(b), repo.commit(a)
         if not head or not start:
             raise range_error(repo, spec, a if not start else b)
@@ -12681,7 +13259,7 @@ def plan_runs(repo, args, env) -> list:
         runs = []
         for local_ref, local_sha, _remote_ref, remote_sha in refs:
             if re.fullmatch(r"0+", local_sha):
-                continue                                   # deleting a branch
+                continue  # deleting a branch
             head = repo.commit(local_sha)
             remote = None if re.fullmatch(r"0+", remote_sha) else repo.commit(remote_sha)
             if not head:
@@ -12689,7 +13267,7 @@ def plan_runs(repo, args, env) -> list:
             if remote:
                 base = run_git(repo.root, "merge-base", remote, head, check=False).strip() or remote
                 commits = repo.git("rev-list", "--reverse", "--no-merges", f"{remote}..{head}").split()
-                baseline_from = base                       # what the remote already has
+                baseline_from = base  # what the remote already has
             else:
                 not_remotes = [f"--remotes={args.remote}"] if args.remote else ["--remotes"]
                 commits = repo.git("rev-list", "--reverse", "--no-merges", head, "--not", *not_remotes).split()
@@ -12698,9 +13276,9 @@ def plan_runs(repo, args, env) -> list:
                 parent = repo.commit(commits[0] + "^")
                 base = parent or repo.empty_tree()
                 if not os.path.exists(os.path.join(repo.root, BASELINE_PATH)):
-                    baseline_from = None                   # nothing on disk to read: skip the git calls below
+                    baseline_from = None  # nothing on disk to read: skip the git calls below
                 elif not re.fullmatch(r"0+", remote_sha):
-                    baseline_from = None                   # the remote has this branch, only not here: it is not empty
+                    baseline_from = None  # the remote has this branch, only not here: it is not empty
                 elif not parent:
                     # the remote holds none of this history: only when the pushed commit shares no commit with any
                     # remote-tracking ref (of any remote). A branch that merged an unrelated root into known history, or
@@ -12709,18 +13287,18 @@ def plan_runs(repo, args, env) -> list:
                     unknown = repo.git("rev-list", "--count", head, "--not", "--remotes").strip()
                     baseline_from = "tip" if total == unknown else None
                 elif repo.git("rev-list", "-n1", parent, "--not", *not_remotes).strip():
-                    baseline_from = None                   # a base no remote is known to have (a local merge): no baseline
+                    baseline_from = None  # a base no remote is known to have (a local merge): no baseline
                 else:
                     baseline_from = parent
             runs.append((f"push {local_ref.replace('refs/heads/', '')}", base, head, commits, baseline_from))
         return runs
     head = repo.commit("HEAD")
-    repo.staged_head = head or ""                   # for the trailer marker: HEAD as this check saw it
+    repo.staged_head = head or ""  # for the trailer marker: HEAD as this check saw it
     return [("staged changes", head or repo.empty_tree(), None, [], None)]
 
 
 NOTHING_STAGED_HINT = ("next: to check commits already made use `aigate-lite check --range BASE..HEAD`; for every tracked file "
-                       "use `aigate-lite audit`")
+        "use `aigate-lite audit`")
 
 
 def _untracked_here() -> int:
@@ -12728,7 +13306,7 @@ def _untracked_here() -> int:
     PROFILE["git_calls"] += 1
     try:
         proc = subprocess.run(["git", "ls-files", "--others", "--exclude-standard", "-z"], cwd=os.getcwd(),
-                              capture_output=True)
+                capture_output=True)
     except OSError:
         return 0
     return len([e for e in proc.stdout.split(b"\0") if e]) if proc.returncode == 0 else 0
@@ -12746,7 +13324,7 @@ def _count_fixable(repo, findings, full) -> int:
         return 0
     try:
         plan = plan_fixes(repo, cand, None, against_head=full)
-    except Exception:                                  # a hint must never break a report
+    except Exception:  # a hint must never break a report
         return 0
     return sum(1 for f in cand if _is_handled(plan, f))
 
@@ -12757,12 +13335,12 @@ def baseline_on_push(repo, tip_cfg, baseline_from, from_file) -> tuple:
     option off for itself, nor on); a first push to an empty remote ("tip") reads the tip's value (off there only makes the
     result stricter); `--config FILE` is read alone. With no baseline source (None) the key is not read at all."""
     if baseline_from is None:
-        return True, []                               # nothing applies; the key must not bring an older rule back
+        return True, []  # nothing applies; the key must not bring an older rule back
     if from_file or baseline_from == "tip":
         return bool(tip_cfg["baseline"]["apply_on_push"]), []
     base_cfg = load_config(repo, baseline_from)
     return bool(base_cfg["baseline"]["apply_on_push"]), [f"{base_cfg.origin}: {p}" for p in base_cfg.problems
-                                                         if p.startswith("baseline.apply_on_push")]
+            if p.startswith("baseline.apply_on_push")]
 
 
 def accepted_on_push(repo, tip, baseline_from, only_run) -> tuple:
@@ -12799,20 +13377,20 @@ def _run_check(args, env, collect, hook):
     repo = Repo.discover()
     if hook is not None:
         hook["repo"] = repo
-        marker_clear(repo)                          # whatever happens next, an older marker is never used again
-    if args.config and not os.path.isfile(args.config):        # a typo here would silently run with the default config
+        marker_clear(repo)  # whatever happens next, an older marker is never used again
+    if args.config and not os.path.isfile(args.config):  # a typo here would silently run with the default config
         raise UserError(f"config file not found: {args.config}" if not os.path.exists(args.config)
-                        else f"{args.config} is not a config file",
-                        "check the path (a relative path is read from the folder you run it in)")
+                else f"{args.config} is not a config file",
+                "check the path (a relative path is read from the folder you run it in)")
     full = bool(getattr(args, "all", False))
-    ci = bool(getattr(args, "ci", False))           # `aigate-lite ci`: the base of the range is the only source of config and baseline
+    ci = bool(getattr(args, "ci", False))  # `aigate-lite ci`: the base of the range is the only source of config and baseline
     stage = "scan" if full else "push" if (args.push or args.range) else "commit"
     runs = None
     if ci:
         runs = plan_runs(repo, args, env)
-        if getattr(args, "ci_label", None):               # the range was resolved to commit ids: show the name it came from
+        if getattr(args, "ci_label", None):  # the range was resolved to commit ids: show the name it came from
             runs = [(f"range {args.ci_label}", *run[1:]) for run in runs]
-        base_rev = getattr(args, "ci_left", None) or runs[0][1]      # the range's left end, not the merge base
+        base_rev = getattr(args, "ci_left", None) or runs[0][1]  # the range's left end, not the merge base
         pre = load_config(repo, base_rev if base_rev and base_rev != repo.empty_tree() else "__none__")
     else:
         pre = load_config(repo, "worktree", args.config)
@@ -12836,8 +13414,8 @@ def _run_check(args, env, collect, hook):
         return 0
 
     registry = Registry(offline=args.offline or env.get("AIGATE_OFFLINE") == "1",
-                        budget=float(pre["gate"].get("max_seconds", 20)), use_cache=not args.no_cache,
-                        fixture=env.get("AIGATE_REGISTRY_FIXTURE"))
+            budget=float(pre["gate"].get("max_seconds", 20)), use_cache=not args.no_cache,
+            fixture=env.get("AIGATE_REGISTRY_FIXTURE"))
     cache_dir = os.path.abspath(default_cache_dir())
     use_cache, cache_off_note = cache_decision(args, pre["gate"], full, quick[0] == "agent", env, cache_dir, repo.root)
     results = ResultCache(cache_dir, enabled=use_cache, max_mb=pre["gate"].get("cache_max_mb", 50))
@@ -12845,7 +13423,7 @@ def _run_check(args, env, collect, hook):
         print(f"aigate-lite: {cache_off_note}", file=sys.stderr)
     findings, notes, stats, label = list(integrity), list(integrity_notes), Counter(), \
         runs[0][0] if len(runs) == 1 else f"push ({len(runs)} refs)"
-    gap_list: set = set()                              # (path, reason) of everything not fully scanned, over every run
+    gap_list: set = set()  # (path, reason) of everything not fully scanned, over every run
     provenance, cfg = quick, pre
     baseline_pending = False
     any_agent, on_push_path, per_run, note_source = False, False, [], None
@@ -12853,14 +13431,14 @@ def _run_check(args, env, collect, hook):
     for run_label, base, head, commits, baseline_from in runs:
         messages, authors, parents = _commit_info(repo, commits) if commits else ((), (), {})
         provenance = detect_provenance(env, pre["provenance"]["agent_env"], pre["provenance"]["default"],
-                                       messages, authors)
+                messages, authors)
         agent = provenance[0] == "agent"
         any_agent = any_agent or agent
-        ranged = head is not None and not full        # a push or a range: --config then picks the config, never the baseline
-        from_base = agent or ci                       # config and baseline are those of the change's base (ci: for a person too)
+        ranged = head is not None and not full  # a push or a range: --config then picks the config, never the baseline
+        from_base = agent or ci  # config and baseline are those of the change's base (ci: for a person too)
         if args.config and not ranged:
             cfg, bl_source = pre, "worktree"
-        elif from_base:                               # an agent cannot loosen the gate for its own change
+        elif from_base:  # an agent cannot loosen the gate for its own change
             # its change's base; for `check --all` (an audit of HEAD, not a change) HEAD itself
             source = (repo.commit("HEAD") or "") if head is None else head if full else \
                 (getattr(args, "ci_left", None) or base) if ci else base
@@ -12868,7 +13446,7 @@ def _run_check(args, env, collect, hook):
             cfg = pre if args.config else load_config(repo, source) if committed else load_config(repo, "__none__")
             bl_source = source if committed else None
         elif head is None:
-            cfg, bl_source = pre, ""                  # the baseline as staged, not whatever is on disk
+            cfg, bl_source = pre, ""  # the baseline as staged, not whatever is on disk
         else:
             cfg, bl_source = (pre if args.config else load_config(repo, head)), head
         changes = collect_changes(repo, base, head)
@@ -12876,17 +13454,17 @@ def _run_check(args, env, collect, hook):
             changes = [fc for fc in changes if not path_matches(fc.path, cfg["paths"]["ignore"])]
         if head is None and not changes and integrity:
             return _integrity_exit(args, env, repo, cfg, provenance, run_label, integrity, integrity_notes, hook, collect, stage,
-                                   started)
+                    started)
         if head is None and not changes:
             if hook is not None:
-                hook.update(cfg=cfg, provenance=provenance, verdict="pass")      # an empty commit or an amend is stamped too
+                hook.update(cfg=cfg, provenance=provenance, verdict="pass")  # an empty commit or an amend is stamped too
             if args.format == "text" and not args.quiet:
                 print("aigate-lite: nothing staged to check")
-                if not args.staged:                    # a person ran it (a hook run says nothing more)
+                if not args.staged:  # a person ran it (a hook run says nothing more)
                     print(NOTHING_STAGED_HINT, file=sys.stderr)
             elif args.format == "agent":
                 sys.stdout.write(agent_nothing(provenance, getattr(args, "agent_protocol", AGENT_PROTOCOL)))
-            elif args.format in ("json", "sarif", "github") and not collect:   # a machine reader still gets a document
+            elif args.format in ("json", "sarif", "github") and not collect:  # a machine reader still gets a document
                 empty = Result([], "pass", False, 0.0, provenance, run_label,
                                {"files": 0, "added": 0, "removed": 0, "seconds": round(time.monotonic() - started, 2)},
                                cfg.origin, [])
@@ -12903,14 +13481,14 @@ def _run_check(args, env, collect, hook):
                       strict=bool(getattr(args, "strict", False)), hook=bool(args.staged or args.push), env=env)
         on_disk = os.path.exists(os.path.join(repo.root, BASELINE_PATH))
         if not on_disk:
-            bl_source = None                          # no git reads for repositories without a baseline
+            bl_source = None  # no git reads for repositories without a baseline
         elif not baseline_applied(repo, bl_source) and not ci:
-            baseline_pending = True                   # written but not committed (or staged): the gate does not read it
+            baseline_pending = True  # written but not committed (or staged): the gate does not read it
         if ranged and baseline_from is None:
-            bl_source = None                          # a push with no baseline source: nothing applies, to anyone
+            bl_source = None  # a push with no baseline source: nothing applies, to anyone
         ctx.baseline, bl_problems = load_baseline(repo, bl_source)
         if ranged and from_base and bl_source and bl_source != head:
-            ctx.baseline &= load_baseline(repo, head)[0]          # what a person reads too: the base's AND the tip's entries
+            ctx.baseline &= load_baseline(repo, head)[0]  # what a person reads too: the base's AND the tip's entries
         if bl_source == "" and repo.read(":" + BASELINE_PATH) != repo.read("HEAD:" + BASELINE_PATH):
             bl_problems.append(f"using the staged {BASELINE_PATH}, which differs from HEAD")
         applies = False
@@ -12921,13 +13499,13 @@ def _run_check(args, env, collect, hook):
             # a person's push or range: only what was already accepted where the change starts (and still is), and nothing
             # the change itself adds; see accepted_on_push
             on_push_path = True
-            tip = ctx.baseline if bl_source == head else load_baseline(repo, head)[0]      # always the tip's own baseline
+            tip = ctx.baseline if bl_source == head else load_baseline(repo, head)[0]  # always the tip's own baseline
             ctx.baseline, ctx.baseline_whole, added, more = accepted_on_push(repo, tip, baseline_from, len(runs) == 1)
             bl_problems += more
             if added:
                 findings.append(make("gate.baseline_changed", BASELINE_PATH, None,
-                                     f"this change adds {added} baseline entr{'y; it does' if added == 1 else 'ies; they do'} "
-                                     "not apply to this change", key="added"))
+                        f"this change adds {added} baseline entr{'y; it does' if added == 1 else 'ies; they do'} "
+                        "not apply to this change", key="added"))
             note_source = note_source or (head if baseline_from == "tip" else baseline_from)
         per_run.append(ctx.baseline)
         notes += [p for p in bl_problems if p not in notes]
@@ -12946,15 +13524,15 @@ def _run_check(args, env, collect, hook):
         fail_action = "block" if cfg["gate"].get("fail_closed", True) or provenance[0] == "agent" else "warn"
         for checker in CHECKERS:
             if head is not None and not full and checker.name in SECRET_CHECKERS:
-                continue                               # scanned commit by commit below
+                continue  # scanned commit by commit below
             if full and checker.name in FULL_SCAN_SKIP:
                 continue
             try:
                 if checker.applies(ctx):
                     findings += checker.run(ctx)
-            except Exception as e:                     # one broken checker must not hide the others
+            except Exception as e:  # one broken checker must not hide the others
                 findings.append(make("gate.error", "(gate)", None, f"{checker.name} failed: {type(e).__name__}: {e}",
-                                     action=fail_action, key=checker.name))
+                        action=fail_action, key=checker.name))
         if args.verbose:
             notes += [n for n in ctx.lang_notes if n not in notes]
         if head is not None:
@@ -12963,7 +13541,7 @@ def _run_check(args, env, collect, hook):
             cut = shallow_commits(repo) if ci else ()
             for sha in commits[:300]:
                 parent = (parents[sha] if sha in parents else repo.commit(sha + "^")) or repo.empty_tree()
-                if sha in cut:                          # a shallow clone hides its parent: the range's base is the nearest known one
+                if sha in cut:  # a shallow clone hides its parent: the range's base is the nearest known one
                     parent = base
                 try:
                     per_commit = collect_changes(repo, parent, sha)
@@ -12971,16 +13549,16 @@ def _run_check(args, env, collect, hook):
                     findings += check_env_files(ctx, per_commit, f" (commit {sha[:8]})")
                 except Exception as e:
                     findings.append(make("gate.error", "(gate)", None, f"secret scan of {sha[:8]} failed: {e}",
-                                         action=fail_action, key=sha))
-            if ci and not full and cfg["gate"].get("trailer", True):       # the base's config decides, for everyone
+                            action=fail_action, key=sha))
+            if ci and not full and cfg["gate"].get("trailer", True):  # the base's config decides, for everyone
                 try:
                     more, trailer_stats, more_notes = trailer_findings(repo, cfg, getattr(args, "ci_left", None) or base, head,
-                                                                       bool(getattr(args, "strict", False)), env)
+                            bool(getattr(args, "strict", False)), env)
                     findings += more
                     notes += [n for n in more_notes if n not in notes]
                 except Exception as e:
                     findings.append(make("gate.error", "(gate)", None, f"trailer check failed: {type(e).__name__}: {e}",
-                                         action=fail_action, key="trailer"))
+                            action=fail_action, key="trailer"))
         gaps, gap_findings = scan_gaps(ctx)
         gap_list.update(gaps)
         findings += gap_findings
@@ -13004,12 +13582,12 @@ def _run_check(args, env, collect, hook):
     registry.save()
     results.save()
     if args.verbose and results.note():
-        print(f"aigate-lite: {results.note()}", file=sys.stderr)      # stderr only: the report is the same with and without the cache
+        print(f"aigate-lite: {results.note()}", file=sys.stderr)  # stderr only: the report is the same with and without the cache
     notes += registry_notes(registry)
     if baseline_pending:
         notes.append(BASELINE_PENDING)
     untracked_msg = None
-    if args.format == "text" and not (args.staged or args.push):         # a person's run, not a hook's
+    if args.format == "text" and not (args.staged or args.push):  # a person's run, not a hook's
         n_untracked = _untracked_here()
         if n_untracked:
             at_top = os.path.normcase(os.path.realpath(os.getcwd())) == os.path.normcase(os.path.realpath(repo.root))
@@ -13048,13 +13626,13 @@ def _run_check(args, env, collect, hook):
 def _emit(res, args, env, repo, stage, full, collect, untracked_msg=None):
     """Print the report of a finished run (or return it when `collect`); the exit code is the verdict's."""
     verdict, findings = res.verdict, res.findings
-    if args.format == "agent":                           # also for a collected run (the agent hook): what `fix` would really change
+    if args.format == "agent":  # also for a collected run (the agent hook): what `fix` would really change
         mark_autofix(repo, res, stage == "commit" and not full)
     if collect:
         return res
     if args.format == "text" and not args.quiet and verdict in ("fix", "block") and stage != "push":
         res.fixable = _count_fixable(repo, findings, full)
-    if getattr(args, "announce", None):                 # `ci`: its source line and $GITHUB_OUTPUT, before the report
+    if getattr(args, "announce", None):  # `ci`: its source line and $GITHUB_OUTPUT, before the report
         args.announce(res)
     view = {"summary": getattr(args, "summary", False), "group_by": getattr(args, "group_by", "path"),
             "max": getattr(args, "max_findings", None)}
@@ -13073,10 +13651,10 @@ def _emit(res, args, env, repo, stage, full, collect, untracked_msg=None):
             mode = "all" if full else "push" if args.push else "range" if args.range else "staged"
             report_text(res, color=use_color(args.color, sys.stdout, env), verbose=args.verbose, quiet=args.quiet,
                         stage=stage, mode=mode, hook=bool(args.staged or args.push), view=view)
-            if untracked_msg and args.quiet and verdict == "pass":       # -q prints nothing on a pass: never a bare one here
+            if untracked_msg and args.quiet and verdict == "pass":  # -q prints nothing on a pass: never a bare one here
                 print(untracked_msg, file=sys.stderr)
         sys.stdout.flush()
-    except BrokenPipeError:                      # the reader stopped early: the verdict is known, so exit with it, quietly
+    except BrokenPipeError:  # the reader stopped early: the verdict is known, so exit with it, quietly
         silence_stdout()
     return 1 if verdict in ("fix", "block") else 0
 
@@ -13094,7 +13672,7 @@ def _integrity_exit(args, env, repo, cfg, provenance, label, found, notes, hook,
     return _emit(res, args, env, repo, stage, False, collect)
 
 
-# --------------------------------------------------------------------------- the check trailer (commit-msg) and its bypass report
+# ---------- the check trailer (commit-msg) and its bypass report
 
 # The commit-msg hook adds one line, `Aigate-Lite: <version> <pass|warn> <human|agent|agent=NAME> sha256:<32 hex>[,<32 hex>]`,
 # to the message of a commit whose pre-commit check passed for exactly the staged change. The pre-commit check leaves a small
@@ -13103,7 +13681,7 @@ def _integrity_exit(args, env, repo, cfg, provenance, label, found, notes, hook,
 # only. `aigate-lite ci` re-computes it from the commits. A trailer is a signal, not proof: anyone can type one.
 TRAILER_KEY = "Aigate-Lite"
 TRAILER_RE = re.compile(r"Aigate-Lite: (\d+\.\d+\.\d+\S*) (pass|warn) (human|agent|agent=[a-z][a-z0-9-]{0,31}) "
-                        r"([a-z][a-z0-9]*):([0-9a-f]{32})(,[0-9a-f]{32})?")
+        r"([a-z][a-z0-9]*):([0-9a-f]{32})(,[0-9a-f]{32})?")
 AGENT_NAME_RE = re.compile(r"[a-z][a-z0-9-]{0,31}")
 # A line is ours only with the whole shape of a trailer (version, verdict, who, a `label:hash`), in any letter case, and never as
 # the first line of a message: a subject such as `aigate-lite: fix the parser` is the user's text and is left alone.
@@ -13129,8 +13707,8 @@ MARKER_MAX_BYTES = 4096
 MESSAGE_MAX_BYTES = 1_000_000
 TRAILER_COMMITS_MAX = 300
 CHANGE_ID_FLAGS = ("-p", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--full-index", "--text", "-U0",
-                   "--inter-hunk-context=0", "--diff-algorithm=myers", "--no-indent-heuristic", "--ignore-submodules=none",
-                   "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/")
+        "--inter-hunk-context=0", "--diff-algorithm=myers", "--no-indent-heuristic", "--ignore-submodules=none",
+        "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/")
 CHANGE_MODE_LINES = (b"new file mode ", b"deleted file mode ", b"old mode ", b"new mode ")
 SCISSORS = " ------------------------ >8 ------------------------"
 COMMENT_CANDIDATES = "#;@!$%^&|:"
@@ -13237,7 +13815,7 @@ def _diff_process(repo, command, stdin=False):
     env = {k: v for k, v in os.environ.items() if k not in ("GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS")}
     PROFILE["git_calls"] += 1
     return subprocess.Popen(["git", "-c", "core.quotePath=true", *command], cwd=repo.root, env=env, stdout=subprocess.PIPE,
-                            stdin=subprocess.PIPE if stdin else None, stderr=subprocess.DEVNULL)
+            stdin=subprocess.PIPE if stdin else None, stderr=subprocess.DEVNULL)
 
 
 def _read_diff(proc, sink):
@@ -13316,7 +13894,7 @@ def stamp_message(data: bytes, line: str, comment: str = "#"):
     while body and not body[-1].strip():
         body.pop()
     kept, skipping = [], False
-    last_start = next((i for i in range(len(body) - 1, -1, -1) if not body[i].strip()), -1) + 1      # the last paragraph
+    last_start = next((i for i in range(len(body) - 1, -1, -1) if not body[i].strip()), -1) + 1  # the last paragraph
     for i, ln in enumerate(body):
         if i and i >= last_start and OWN_LINE_RE.match(ln.decode("latin-1")):
             skipping = True
@@ -13449,10 +14027,10 @@ def stage_marker(repo, args, state) -> None:
     if not re.fullmatch(r"[0-9a-f]{64}", tree):
         return
     agent = provenance[0] == "agent"
-    name = agent_name(provenance[1], state["env"])[6:] if agent else ""             # "" for a bare `agent` or a person
+    name = agent_name(provenance[1], state["env"])[6:] if agent else ""  # "" for a bare `agent` or a person
     marker_write(repo, {"v": 1, "version": __version__, "head": head, "tree": tree, "verdict": verdict,
-                        "who": "agent" if agent else "human", "agent": name or None,
-                        "cfg": worktree_config_blob(repo, cfg), "time": int(time.time())})
+            "who": "agent" if agent else "human", "agent": name or None,
+            "cfg": worktree_config_blob(repo, cfg), "time": int(time.time())})
 
 
 def _stderr(text: str) -> None:
@@ -13527,7 +14105,7 @@ def run_commit_msg(args, env) -> int:
     if not cfg["gate"].get("trailer", True):
         return 0
     verdict, cfg_blob = doc["verdict"], doc["cfg"]
-    if prov[0] == "agent" and doc["who"] == "human":                    # the message names an AI: the first place it is visible
+    if prov[0] == "agent" and doc["who"] == "human":  # the message names an AI: the first place it is visible
         env2 = {k: v for k, v in env.items() if k != "AIGATE_SKIP"}
         env2["AIGATE_PROVENANCE"] = "agent"
         again = build_parser().parse_args(["check", "--staged", "--no-commands", "--quiet"])
@@ -13551,8 +14129,8 @@ def run_commit_msg(args, env) -> int:
         empty = repo.empty_tree()
         hashes = [trailer_hash(cfg_blob, change_id_index(repo, head or empty))]
         if head and (env.get("GIT_AUTHOR_NAME"), env.get("GIT_AUTHOR_EMAIL"), (env.get("GIT_AUTHOR_DATE") or "").lstrip("@")) \
-                == (name, email, date):                   # an amend (or a commit in the same second): also against HEAD's parent
-            if head_trailer_valid(repo, head, parent, head_message):          # only a commit the hooks checked may be carried over
+                == (name, email, date):  # an amend (or a commit in the same second): also against HEAD's parent
+            if head_trailer_valid(repo, head, parent, head_message):  # only a commit the hooks checked may be carried over
                 other = trailer_hash(cfg_blob, change_id_index(repo, parent or empty))
                 hashes += [other] if other not in hashes else []
         stamped = stamp_message(data, trailer_line(verdict, who, hashes), comment_chars(repo, data))
@@ -13574,7 +14152,7 @@ def _config_blobs(repo, specs) -> dict:
         return out
     PROFILE["git_calls"] += 1
     proc = subprocess.run(["git", "cat-file", "--batch-check"], cwd=repo.root, input="".join(f"{s}\n" for s in specs).encode(),
-                          capture_output=True)
+            capture_output=True)
     for spec, line in zip(specs, proc.stdout.decode("utf-8", "replace").splitlines()):
         parts = line.split()
         out[spec] = parts[0] if len(parts) == 3 and parts[1] == "blob" else "none"
@@ -13617,7 +14195,7 @@ def trailer_findings(repo, cfg, base_rev, tip_rev, strict, env) -> tuple:
     FIX (or the `[rules]` entry for both); the finding carries its action (`human` None, `person_flat`) so the person/agent policy
     does not move it."""
     exempt = cfg["gate"].get("trailer_exempt", list(TRAILER_EXEMPT))
-    listed = repo.git("rev-list", f"{base_rev}..{tip_rev}").split()                # newest first
+    listed = repo.git("rev-list", f"{base_rev}..{tip_rev}").split()  # newest first
     notes = []
     older = listed[TRAILER_COMMITS_MAX:]
     shas = list(reversed(listed[:TRAILER_COMMITS_MAX]))
@@ -13628,7 +14206,7 @@ def trailer_findings(repo, cfg, base_rev, tip_rev, strict, env) -> tuple:
     info = _commit_records(repo, shas)
     env_agent = detect_provenance(env, cfg["provenance"]["agent_env"], cfg["provenance"]["default"])[0] == "agent"
     cut = shallow_commits(repo).intersection(shas)
-    for sha in cut:                                  # a shallow clone hides the parents of its boundary: read them from the object
+    for sha in cut:  # a shallow clone hides the parents of its boundary: read them from the object
         if sha in info:
             info[sha] = (real_parents(repo, sha), *info[sha][1:])
     trailers = {s: own_trailer_lines(info[s][3]) for s in shas if s in info}
@@ -13638,7 +14216,7 @@ def trailer_findings(repo, cfg, base_rev, tip_rev, strict, env) -> tuple:
         parents = info[s][0]
         first_parent[s] = parents[0] if parents else None
         if s in cut and parents and not repo.commit(parents[0]):
-            first_parent[s] = base_rev               # the real parent is not in the clone: the range's base is the nearest known one
+            first_parent[s] = base_rev  # the real parent is not in the clone: the range's base is the nearest known one
     plain = [s for s in single if len(info[s][0]) < 2 and s not in cut]
     ids = change_ids(repo, plain) if plain else {}
     blob_specs = []
@@ -13662,7 +14240,7 @@ def trailer_findings(repo, cfg, base_rev, tip_rev, strict, env) -> tuple:
         elif len(lines) >= 2:
             parsed = [parse_trailer(ln) for ln in lines]
             hashes = [h for p in parsed if p for h in p["hashes"]]
-            claims_agent = any(p and p["who"].startswith("agent") for p in parsed)       # our own `agent` line is an AI claim
+            claims_agent = any(p and p["who"].startswith("agent") for p in parsed)  # our own `agent` line is an AI claim
             if "squash" in exempt and all(parsed) and len(set(hashes)) == len(hashes) and not named and not claims_agent:
                 stats["exempt"] += 1
                 stats["exempt_by"]["squash"] += 1
@@ -13684,7 +14262,7 @@ def trailer_findings(repo, cfg, base_rev, tip_rev, strict, env) -> tuple:
                 parent = first_parent.get(sha)
                 change = ids[sha] if sha in ids else change_id_commit(repo, parent or repo.empty_tree(), sha)
                 accepted = {trailer_hash(blobs.get(f"{parent}:{CONFIG_PATH}", "none") if parent else "none", change)}
-                if who is None:                      # a person's commit may carry the config change it was checked with
+                if who is None:  # a person's commit may carry the config change it was checked with
                     accepted.add(trailer_hash(blobs.get(f"{sha}:{CONFIG_PATH}", "none"), change))
                 if not claimed & accepted:
                     verdict, reason = "mismatch", "its hash is not that of this change and the configuration it was checked with"
@@ -13705,7 +14283,7 @@ def trailer_findings(repo, cfg, base_rev, tip_rev, strict, env) -> tuple:
                     "edit) or the trailer was written by hand. A trailer is a signal, not proof")
             findings.append(make("gate.trailer_mismatch", f"(commit {sha[:12]})", None, text, action=action, key=sha))
         findings[-1].person_flat = True
-    if older:                                        # the commits beyond the cap are not looked at one by one: say so, at the bypass level
+    if older:  # the commits beyond the cap are not looked at one by one: say so, at the bypass level
         rest = _commit_records(repo, older)
         ai = strict or env_agent or any(names_an_ai(m, a, c) for _p, a, c, m in rest.values())
         text = (f"{_plural(len(older), 'older commit')} not checked for a trailer: the report covers the newest "
@@ -13729,10 +14307,10 @@ def trailer_source_text(stats) -> str:
 
 
 
-# --------------------------------------------------------------------------- aigate-lite ci
+# ---------- aigate-lite ci
 
 CI_FULL_HISTORY = ("fetch the full history: `fetch-depth: 0` on actions/checkout (GitHub Actions), `GIT_DEPTH: 0` "
-                   "(GitLab CI), or `git fetch --unshallow`")
+        "(GitLab CI), or `git fetch --unshallow`")
 CI_NAME_THE_RANGE = "name the range yourself: aigate-lite ci --range origin/main..HEAD"
 SHA_RE = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 BRANCH_RE = re.compile(r"[\w@+][\w./@+-]*")
@@ -13814,7 +14392,7 @@ def _exact_commit(repo, name):
     or a branch called `origin/main` win), or None."""
     PROFILE["git_calls"] += 1
     proc = subprocess.run(["git", "rev-parse", "--verify", "--quiet", "--end-of-options", name + "^{commit}"], cwd=repo.root,
-                          capture_output=True, text=True)
+            capture_output=True, text=True)
     return proc.stdout.strip() if proc.returncode == 0 else None
 
 
@@ -13890,18 +14468,18 @@ def cmd_ci(args) -> int:
             _ci_output(out_path, res)
 
     ns = argparse.Namespace(staged=False, range=spec if source == "--range" else f"{left}..{tip}", push=False, all=False, remote=None, format=args.format,
-                            offline=args.offline, cache=args.cache, no_cache=args.no_cache, no_commands=False, config=None,
-                            quiet=args.quiet, verbose=args.verbose, color=args.color, summary=args.summary,
-                            group_by=args.group_by, max_findings=args.max_findings, deep=False, strict=args.strict,
-                            ci=True, ci_left=left, ci_label=spec if source != "--range" else None, announce=announce,
-                            agent_protocol=getattr(args, "agent_protocol", AGENT_PROTOCOL))
+            offline=args.offline, cache=args.cache, no_cache=args.no_cache, no_commands=False, config=None,
+            quiet=args.quiet, verbose=args.verbose, color=args.color, summary=args.summary,
+            group_by=args.group_by, max_findings=args.max_findings, deep=False, strict=args.strict,
+            ci=True, ci_left=left, ci_label=spec if source != "--range" else None, announce=announce,
+            agent_protocol=getattr(args, "agent_protocol", AGENT_PROTOCOL))
     return run_check(ns, env)
 
 
-# --------------------------------------------------------------------------- hooks and small commands
+# ---------- hooks and small commands
 
 HOOK_MARK = "# aigate-lite managed hook"
-INTEGRITY_MARK = "# aigate-lite integrity: recorded"       # a hook with this line has a record in <common dir>/aigate/installed
+INTEGRITY_MARK = "# aigate-lite integrity: recorded"  # a hook with this line has a record in <common dir>/aigate/installed
 
 # Hooks start the gate through this loader (`python -P -c HOOK_LOADER script args...`) so its bytecode is
 # reused instead of recompiling ~280 KB on every run. It keeps one .pyc per script path for the gate itself
@@ -14255,7 +14833,7 @@ PY_GENERIC = (("python3",), ("python",), *((f"python{v}",) for v in PY_VERSIONS)
 AIGATE_PYTHON_IGNORED = "AIGATE_PYTHON is ignored while an AI agent runs the commit"
 # printf format (one %%s: the pinned interpreter); %s is "commit" or "push"
 AGENT_UNPINNED_MSG = ("the Python pinned at install (%%s) cannot run the gate, and an AI agent's %s does not look for "
-                      "another one on PATH. A person must re-run: aigate-lite install")
+        "another one on PATH. A person must re-run: aigate-lite install")
 HOOK_DISCOVERY = """\
 PROBE=%(probe)s
 TRIED=""
@@ -14295,12 +14873,12 @@ def hook_script(kind: str, vendored: bool, py: str, script: str, mode=None, appr
                   f'if [ -x {local} ]; then printf "%s\\n" "$REFS" | {local} "$@" || exit $?; fi']
     else:
         lines.append(f'if [ -x {local} ]; then {local} "$@" || exit $?; fi')
-    if kind == "commit-msg":                           # no marker, nothing to stamp: one git call, no interpreter
+    if kind == "commit-msg":  # no marker, nothing to stamp: one git call, no interpreter
         lines.append(MARKER_TEST)
     lines.append(f"PY={_sh_quote(py.replace(chr(92), '/'))}")
     if not vendored:
         lines.append(f"SCRIPT={_sh_quote(script.replace(chr(92), '/'))}")
-    else:                                              # the vendored gate bytes a person approved, newest first (at most GATE_OK_MAX)
+    else:  # the vendored gate bytes a person approved, newest first (at most GATE_OK_MAX)
         lines.append(f"GATE_OK={_sh_quote(' '.join(approved or ()))}")
     lines.append('PINNED=$PY')
     # An AI agent's run starts Python isolated (-I: no PYTHONPATH, no user site) and never looks an interpreter up by name; the
@@ -14310,8 +14888,8 @@ def hook_script(kind: str, vendored: bool, py: str, script: str, mode=None, appr
     # version flag, so paths with spaces work.
     candidates = " ".join(_sh_quote(" ".join(c)) if len(c) > 1 else c[0] for c in PY_GENERIC)
     lines += (HOOK_DISCOVERY % {"probe": _sh_quote(PY_PROBE), "ignored": AIGATE_PYTHON_IGNORED,
-                                "candidates": candidates}).splitlines()
-    lines += ['if [ -z "$PY" ] && [ -x "$PINNED" ]; then PY=$PINNED',                  # fast path: no probe
+            "candidates": candidates}).splitlines()
+    lines += ['if [ -z "$PY" ] && [ -x "$PINNED" ]; then PY=$PINNED',  # fast path: no probe
               # an AI agent's commit never looks a Python up by name: a program earlier on PATH could stand in for it
               'elif [ -z "$PY" ] && [ -n "$AGENT" ]; then',
               f'  printf "aigate-lite: {AGENT_UNPINNED_MSG % ("push" if kind == "pre-push" else "commit")}\\n" '
@@ -14329,9 +14907,9 @@ def hook_script(kind: str, vendored: bool, py: str, script: str, mode=None, appr
     lines.append(f'[ -n "$PY" ] || {{ printf "aigate-lite: no Python 3.11+ found, so the {what} is blocked. Tried:%s\\n'
                  f'  fix: install Python 3.11+ or set AIGATE_PYTHON=/path/to/python3 '
                  f'(bypass once with git {what} --no-verify)\\n" "$TRIED" >&2; exit 1; }}')
-    lines.append(f"LOADER={_sh_quote(hook_loader_for(vendored))}")     # see HOOK_LOADER
+    lines.append(f"LOADER={_sh_quote(hook_loader_for(vendored))}")  # see HOOK_LOADER
     run = '"$PY" $PYFLAG $PYOPT -c "$LOADER" "$SCRIPT"' + (' --aigate-pin "$GATE_OK" --aigate-record "$HOOK_DIR/../aigate/installed"'
-                                                           if vendored else "")
+            if vendored else "")
     restore = ("restore it (git checkout -- .aigate/aigate_lite.py) or run: aigate-lite install --vendor"
                if vendored else "run: aigate-lite install")
     lines.append(f'[ -f "$SCRIPT" ] || {{ printf "aigate-lite: %s is missing\\n  fix: {restore} '
@@ -14353,14 +14931,14 @@ MARKER_TEST = ('G=${GIT_DIR:-.git}; if [ -z "$GIT_DIR" ] && [ -f .git ]; then re
 HOOK_MODE_RE = re.compile(r"^# aigate-lite mode: (\w+)", re.M)
 # `tr` runs only when AIGATE_PROVENANCE is set at all: a person's hook spawns no process for this test
 HOOK_AGENT_TEST = ('[ -n "' + "".join("$" + v for v in BUILTIN_AGENT_ENV) + '" ] || { [ -n "$AIGATE_PROVENANCE" ] && '
-                   '[ "$(printf %s "$AIGATE_PROVENANCE" | tr \'[:upper:]\' \'[:lower:]\' | tr -d \'[:space:]\')" = agent ]; }')
+        '[ "$(printf %s "$AIGATE_PROVENANCE" | tr \'[:upper:]\' \'[:lower:]\' | tr -d \'[:space:]\')" = agent ]; }')
 
 
 # The folder the running hook is in, told to the gate: it compares it with the hooks folder of the record (core.hooksPath, or
 # GIT_CONFIG_COUNT, can make git run a copy of the hooks from somewhere else).
-HOOK_DIR_LINES = ['HOOK_DIR="$(dirname "$0" 2>/dev/null)"',      # dirname understands the backslashes of a Windows path; a PATH without it falls back to built-ins
-                  '[ -n "$HOOK_DIR" ] || case $0 in */*) HOOK_DIR=${0%/*} ;; *) HOOK_DIR=. ;; esac',
-                  'HOOK_DIR="$(CDPATH= cd "${HOOK_DIR:-/}" && pwd)"', 'export AIGATE_HOOK_DIR="$HOOK_DIR"']
+HOOK_DIR_LINES = ['HOOK_DIR="$(dirname "$0" 2>/dev/null)"',  # dirname understands the backslashes of a Windows path; a PATH without it falls back to built-ins
+        '[ -n "$HOOK_DIR" ] || case $0 in */*) HOOK_DIR=${0%/*} ;; *) HOOK_DIR=. ;; esac',
+        'HOOK_DIR="$(CDPATH= cd "${HOOK_DIR:-/}" && pwd)"', 'export AIGATE_HOOK_DIR="$HOOK_DIR"']
 AGENT_VAR_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 
 
@@ -14399,7 +14977,7 @@ def installed_hook_script(kind: str, py: str, recorded=True, agent_env=()) -> st
         lines += ['REFS="$(cat)"', 'REMOTE="$1"',
                   f'if [ -x {local} ]; then printf "%s\\n" "$REFS" | {local} "$@" || exit $?; fi',
                   'run_with() { printf "%s\\n" "$REFS" | "$@" check --push --remote "$REMOTE"; }']
-    elif kind == "commit-msg":                         # $1 inside run_with() is the function's own: keep the message file apart
+    elif kind == "commit-msg":  # $1 inside run_with() is the function's own: keep the message file apart
         lines += [f'if [ -x {local} ]; then {local} "$@" || exit $?; fi', MARKER_TEST, 'MSG="$1"',
                   'run_with() { "$@" check --commit-msg "$MSG"; }']
     else:
@@ -14457,15 +15035,15 @@ def installed_package() -> bool:
         here = os.path.normcase(os.path.realpath(os.path.abspath(__file__)))
         return any(os.path.normcase(os.path.realpath(str(dist.locate_file(f)))) == here
                    for f in (dist.files or []) if str(f).replace("\\", "/") == "aigate_lite.py")
-    except Exception:            # no metadata, odd metadata: treat as not installed
+    except Exception:  # no metadata, odd metadata: treat as not installed
         return False
 
 
 @dataclasses.dataclass
 class PythonChoice:
-    command: list            # e.g. ["/usr/bin/python3"] or ["py", "-3.12"]; empty when nothing qualifies
+    command: list  # e.g. ["/usr/bin/python3"] or ["py", "-3.12"]; empty when nothing qualifies
     reason: str
-    tried: list              # (candidate, result) in the order tried
+    tried: list  # (candidate, result) in the order tried
     pinned_missing: bool = False
 
 
@@ -14476,7 +15054,7 @@ def _probe_python(cmd) -> tuple:
         return False, ""
     try:
         proc = subprocess.run([*cmd, "-c", PY_PROBE], capture_output=True, text=True, timeout=15,
-                              stdin=subprocess.DEVNULL)
+                stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         return False, ""
     return proc.returncode == 0, (proc.stdout.strip().splitlines() or [""])[0]
@@ -14499,7 +15077,7 @@ def discover_python(env, pinned=None, probe=None, exists=os.path.exists) -> Pyth
 
     def attempt(cmd, why):
         ok, version = probe(list(cmd))
-        ok = ok and bool(version)                     # like the hook: a program that prints nothing is not Python
+        ok = ok and bool(version)  # like the hook: a program that prints nothing is not Python
         label = " ".join(cmd)
         tried.append((label, version + ("" if ok else ", too old") if version else "not found or not a working Python"))
         return PythonChoice(list(cmd), f"{label} ({version}): {why}", tried) if ok else None
@@ -14678,7 +15256,7 @@ def cmd_install(args) -> int:
     hooks_dir = repo.git_path("hooks")
     mode = resolve_mode(args)
     args.vendor = mode == "vendored"
-    cfg = load_config(repo, "worktree")             # a person's install reads the worktree's config
+    cfg = load_config(repo, "worktree")  # a person's install reads the worktree's config
     trailer_on = bool(cfg["gate"].get("trailer", True))
     agent_env = tuple(cfg["provenance"].get("agent_env") or ())
     hooks_path = run_git(repo.root, "config", "--get", "core.hooksPath", check=False).strip()
@@ -14706,7 +15284,7 @@ def cmd_install(args) -> int:
               "\nOr install plain git hooks anyway with --force (the existing hook is kept and still runs first).")
         return 1
     script = os.path.abspath(__file__)
-    approvals = []                                  # the vendored gate bytes a person approved (see HOOK_LOADER), newest first
+    approvals = []  # the vendored gate bytes a person approved (see HOOK_LOADER), newest first
     if args.vendor:
         dest = os.path.join(repo.root, ".aigate", "aigate_lite.py")
         os.makedirs(os.path.dirname(dest), exist_ok=True)
@@ -14751,11 +15329,11 @@ def cmd_install(args) -> int:
         if os.path.exists(path):
             with open(path, encoding="utf-8", errors="replace") as fh:
                 ours = HOOK_MARK in fh.read()
-            if not ours:                               # renamed after closing: Windows refuses open files
+            if not ours:  # renamed after closing: Windows refuses open files
                 os.replace(path, path + ".local")
         with open(path, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(hook_script(kind, args.vendor, sys.executable, script, mode=mode, approved=approvals,
-                                 recorded=secret is not None, agent_env=agent_env))
+                    recorded=secret is not None, agent_env=agent_env))
         os.chmod(path, 0o755)
         print(f"installed {kind} hook -> {path}")
     if not trailer_on:
@@ -14774,7 +15352,7 @@ def cmd_install(args) -> int:
         warn = save_record(repo, secret)
         print(warn or f"hook integrity: the hooks are recorded and signed ({record_path(repo)}); `aigate-lite doctor` checks them")
     else:
-        drop_record(repo)                              # a record of other hooks would call these ones modified
+        drop_record(repo)  # a record of other hooks would call these ones modified
         print("note: the hooks are not recorded for the integrity check ("
               + ("they are in a folder other than the repository's own hooks folder" if not own_folder else
                  f"the cache folder {default_cache_dir()} cannot hold the signing key") + ")")
@@ -14804,19 +15382,19 @@ def cmd_uninstall(_args) -> int:
         if os.path.exists(path):
             with open(path, encoding="utf-8", errors="replace") as fh:
                 ours = HOOK_MARK in fh.read()
-            if ours:                                   # (file closed above, so Windows allows this)
+            if ours:  # (file closed above, so Windows allows this)
                 os.remove(path)
                 if os.path.exists(path + ".local"):
                     os.replace(path + ".local", path)
                 print(f"removed {kind} hook")
-    drop_record(repo)                                  # no hooks of ours, no record
+    drop_record(repo)  # no hooks of ours, no record
     if agent_hook_present(repo):
         print("agent hook still set: aigate-lite agent-setup --remove claude-code")
     return 0
 
 
 
-# --------------------------------------------------------------------------- hook integrity
+# ---------- hook integrity
 
 # `setup`/`install` (and `unvendor`, `trust --gate`) record the hooks they wrote in <common dir>/aigate/installed: a plain-text
 # file, no JSON (importing it costs 9 to 10 ms on a hook run), signed with HMAC-SHA256 under the result cache's key. Every
@@ -14898,7 +15476,7 @@ def parse_record(raw: bytes):
         elif words[0] == "hooks-dir" and len(words) >= 2:
             rec["dir"] = ln[len("hooks-dir "):]
         elif words[0] == "gate" and len(words) >= 3:
-            rec["gate"] = rec["gate"] or tuple(words[1:])        # the newest approval; `gates` has the digest of every one
+            rec["gate"] = rec["gate"] or tuple(words[1:])  # the newest approval; `gates` has the digest of every one
             rec["gates"].append(words[1])
         offset += len(ln.encode("utf-8")) + 1
     return rec
@@ -14935,7 +15513,7 @@ def read_record(repo):
     if rec is None:
         return "unreadable", None
     cache = os.path.abspath(default_cache_dir())
-    secret = None if _folder_inside(cache, repo.root) else _read_cache_secret(cache)      # a key in the work tree is one an agent can write
+    secret = None if _folder_inside(cache, repo.root) else _read_cache_secret(cache)  # a key in the work tree is one an agent can write
     if secret is None:
         return "nokey", rec
     if rec["mac"] is None or not _same_text(fast_hmac(secret, RECORD_MAC + rec["body"]), rec["mac"]):
@@ -14962,7 +15540,7 @@ def hook_integrity(repo, agent: bool, hook_dir=None):
         findings.append(f)
 
     if state in ("gone", "unreadable"):
-        if agent and ours:                          # "gone" is also "never written": say that no record was found
+        if agent and ours:  # "gone" is also "never written": say that no record was found
             add("gate.hook_missing", "(hook record)", ("no record of the hooks aigate-lite installed was found" if state == "gone"
                 else "the record of the hooks aigate-lite installed cannot be read") + ", so they cannot be checked "
                 "(and an AI agent could have changed them)", "record")
@@ -15044,14 +15622,14 @@ def build_record(repo, secret):
     for kind in HOOK_KINDS:
         if kind in hooks:
             lines.append(f"local {kind} {int(os.path.exists(os.path.join(common_hooks_dir(repo), kind + '.local')))}")
-    if mode == "vendored":                             # a line for every gate a person approved, the newest (with its blob id) first
+    if mode == "vendored":  # a line for every gate a person approved, the newest (with its blob id) first
         data = _read_file(os.path.join(repo.root, *GATE_REL.split("/")))
         for n, entry in enumerate(gate_approvals(first)):
             digest, _, version = entry.partition(":")
             blob = "-"
             if n == 0 and data is not None and _digest(data) == digest:
                 import hashlib
-                blob = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()       # the git blob id of the file as it is
+                blob = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()  # the git blob id of the file as it is
             lines.append(f"gate {digest} {version or 'unknown'} {blob}")
     body = ("\n".join(lines) + "\n").encode("utf-8")
     return body + f"mac {_hmac(secret, RECORD_MAC + body)}\n".encode("ascii")
@@ -15153,7 +15731,7 @@ def _doctor_integrity(repo):
     ours = _our_hooks(repo)
     manager = hook_manager_name(repo)
     if state in ("gone", "unreadable"):
-        if not ours:                                   # only hooks that do not carry the tool's mark can be a manager's
+        if not ours:  # only hooks that do not carry the tool's mark can be a manager's
             if manager:
                 return _check("hooks.integrity", "ok", f"integrity not checked: hooks managed by {manager}")
             return _check("hooks.integrity", "ok", "no hooks installed by aigate-lite, so nothing to check")
@@ -15168,7 +15746,7 @@ def _doctor_integrity(repo):
         there = path if os.path.isabs(path) else os.path.join(repo.root, path)
         if os.path.normcase(os.path.realpath(there)) != os.path.normcase(os.path.realpath(common_hooks_dir(repo))):
             problems.append(f"core.hooksPath is {path}: git runs hooks from there, not from {common_hooks_dir(repo)}, where the "
-                            "recorded hooks are")
+                    "recorded hooks are")
     found, more = hook_integrity(repo, False)
     problems += [f.message for f in found]
     if rec["mode"] == "vendored":
@@ -15189,7 +15767,7 @@ def _doctor_integrity(repo):
                   + (": " + "; ".join(notes) if notes else ""))
 
 
-# --------------------------------------------------------------------------- agent-hook and agent-setup: Claude Code's PreToolUse hook
+# ---------- agent-hook and agent-setup: Claude Code's PreToolUse hook
 # The hook is a first layer, best effort. It reads the shell command as data (a lexer, never a shell) and refuses what would let a
 # commit skip the hooks or change what the gate trusts; it never answers "allow", and it never reads the environment to decide, so a
 # person who runs it by hand gets the same answer as an agent. The git hooks, CI and `aigate-lite ci` stay the backstop.
@@ -15216,7 +15794,7 @@ class _ShellCmd:
 
 ASSIGN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\+?=")
 ANSI_C_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "v": "\v",
-                  "\\": "\\", "'": "'", '"': '"', "?": "?"}
+        "\\": "\\", "'": "'", '"': '"', "?": "?"}
 
 
 def _ansi_c(text: str) -> str:
@@ -15262,7 +15840,7 @@ def _lex_commands(s, i, dialect, out, nested, close, counter) -> int:
     n = len(s)
     counter[0] += 1
     st = {"cmd": None, "buf": [], "raw": [], "has": False, "quoted": False, "pend": None, "group": 0, "stage": 0, "pipe": counter[0]}
-    heredocs = []                                   # (command, delimiter, quoted, strip tabs) waiting for the next newline
+    heredocs = []  # (command, delimiter, quoted, strip tabs) waiting for the next newline
 
     def cur():
         if st["cmd"] is None:
@@ -15323,7 +15901,7 @@ def _lex_commands(s, i, dialect, out, nested, close, counter) -> int:
             body = "\n".join(lines)
             c.heredoc = (c.heredoc + "\n" if c.heredoc else "") + body
             c.used = True
-            if not quoted:                          # an unquoted body still runs $( ) and backticks
+            if not quoted:  # an unquoted body still runs $( ) and backticks
                 _lex_expansions(body, dialect, out, nested + 1, counter)
             j = min(k, n)
         heredocs.clear()
@@ -15423,7 +16001,7 @@ def _lex_commands(s, i, dialect, out, nested, close, counter) -> int:
             i = i + 2 + m.end() if m else n
         elif c == "$" and not ps and not cmdexe and (s.startswith("${IFS}", i) or (
                 s.startswith("$IFS", i) and not re.match(r"[A-Za-z0-9_]", s[i + 4:i + 5]))):
-            flush_word()                            # an unquoted $IFS splits words: git${IFS}commit is two words
+            flush_word()  # an unquoted $IFS splits words: git${IFS}commit is two words
             i += 6 if s.startswith("${IFS}", i) else 4
             if s.startswith("$9", i):
                 i += 2
@@ -15457,7 +16035,7 @@ def _lex_commands(s, i, dialect, out, nested, close, counter) -> int:
                 i += 2 + (s[i + 2:i + 3] == ">")
                 st["pend"] = "out"
             elif ps and not st["has"] and (st["cmd"] is None or not (st["cmd"].words or st["cmd"].assigns)):
-                i += 1                              # the call operator: `& git commit`
+                i += 1  # the call operator: `& git commit`
             else:
                 end_cmd()
                 i += 2 if s[i + 1:i + 2] == "&" else 1
@@ -15466,11 +16044,11 @@ def _lex_commands(s, i, dialect, out, nested, close, counter) -> int:
             i += 2 if s[i + 1:i + 2] in ("|", "&") else 1
         elif c in "<>":
             if st["has"] and not st["quoted"] and "".join(st["buf"]).isdigit():
-                st["buf"], st["raw"], st["has"] = [], [], False          # the file descriptor of `2>file`
+                st["buf"], st["raw"], st["has"] = [], [], False  # the file descriptor of `2>file`
             else:
                 flush_word()
             if s[i + 1:i + 2] == "(" and not ps and not cmdexe:
-                end = sub(i + 2, ")")               # process substitution: <(cmd) >(cmd)
+                end = sub(i + 2, ")")  # process substitution: <(cmd) >(cmd)
                 put(s[i:end])
                 i = end
                 continue
@@ -15479,7 +16057,7 @@ def _lex_commands(s, i, dialect, out, nested, close, counter) -> int:
             st["pend"] = {"<<": "here", "<<-": "here-", "<<<": "herestr", ">": "out", ">>": "out", ">|": "out", "<>": "out",
                           ">&": "outerr"}.get(op, "in")
         elif c == "(":
-            if ps and st["has"]:                    # a call such as [Environment]::SetEnvironmentVariable('X', $null)
+            if ps and st["has"]:  # a call such as [Environment]::SetEnvironmentVariable('X', $null)
                 depth, e = 0, i
                 while e < n:
                     depth += (s[e] == "(") - (s[e] == ")")
@@ -15535,16 +16113,16 @@ def shell_commands(text, dialect, depth=0) -> list:
 # ---- what a command is: wrappers, git, shells
 
 AH_KEYWORDS = frozenset({"if", "then", "else", "elif", "fi", "while", "until", "do", "done", "for", "in", "case", "esac", "select",
-                         "function", "{", "}", "!", "time", "coproc"})
+        "function", "{", "}", "!", "time", "coproc"})
 AH_SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "ash", "mksh", "busybox", "fish"})
 AH_PS_SHELLS = frozenset({"pwsh", "powershell", "pwsh-preview"})
 AH_PS_PROGRAMS = frozenset({"start-process", "saps", "start"})
 AH_LAUNCHERS = re.compile(r"(?:python[\d.]*|py|pypy[\d.]*|pipx|uvx|uv|npx|pipenv|poetry|hatch|pdm|tox)$")
 AH_GATE_NAMES = frozenset({"aigate-lite", "aigate_lite"})
 AH_WRITE_ALL = frozenset({"rm", "rmdir", "unlink", "shred", "touch", "truncate", "chmod", "chown", "chgrp", "tee", "mv", "move",
-                          "mi", "move-item", "del", "erase", "rd", "ri", "remove-item", "set-content", "sc", "add-content", "ac",
-                          "clear-content", "clc", "out-file", "new-item", "ni", "rename-item", "ren", "rni", "set-itemproperty",
-                          "sp", "attrib", "icacls", "takeown", "cacls", "xcopy"})
+        "mi", "move-item", "del", "erase", "rd", "ri", "remove-item", "set-content", "sc", "add-content", "ac",
+        "clear-content", "clc", "out-file", "new-item", "ni", "rename-item", "ren", "rni", "set-itemproperty",
+        "sp", "attrib", "icacls", "takeown", "cacls", "xcopy"})
 AH_WRITE_DEST = frozenset({"cp", "ln", "install", "rsync", "copy", "cpi", "copy-item", "scp"})
 AH_CD = frozenset({"cd", "pushd", "chdir", "set-location", "sl", "popd"})
 AH_INLINE = re.compile(r"(?:python[\d.]*|py|pypy[\d.]*|node|nodejs|deno|bun|perl|ruby|php|lua|osascript)$")
@@ -15560,12 +16138,12 @@ AH_PLUMBING = frozenset({"commit-tree", "update-ref", "fast-import", "filter-bra
 # a variable that makes git or a hook manager skip its hooks: the manager switches, and the folders git reads its config from (a
 # config file can set core.hooksPath), where git looks for its programs, and the gate's own switch
 AH_HOOK_ENV = frozenset({"HUSKY", "HUSKY_SKIP_HOOKS", "LEFTHOOK", "LEFTHOOK_EXCLUDE", "SKIP", "PRE_COMMIT_ALLOW_NO_CONFIG", "HOME",
-                         "XDG_CONFIG_HOME", "USERPROFILE", "GIT_EXEC_PATH", "AIGATE_NO_COMMANDS"})
-AH_STASH_RE = re.compile(r"(?:^|[.\s=:])(?:refs/)?stash(?![\w-])", re.I)   # stash, stash@{0}, refs/stash, stash^2, HEAD..stash
+        "XDG_CONFIG_HOME", "USERPROFILE", "GIT_EXEC_PATH", "AIGATE_NO_COMMANDS"})
+AH_STASH_RE = re.compile(r"(?:^|[.\s=:])(?:refs/)?stash(?![\w-])", re.I)  # stash, stash@{0}, refs/stash, stash^2, HEAD..stash
 AH_INERT = frozenset({"cat", "echo", "printf", "date", "whoami", "hostname", "pwd", "basename", "dirname", "uname", "id"})
 AH_GIT_VALUE_OPTS = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--attr-source"})
 AH_COMMIT_VALUE_LONG = frozenset({"message", "file", "author", "date", "reuse-message", "reedit-message", "fixup", "squash", "cleanup",
-                                  "template", "trailer", "pathspec-from-file"})
+        "template", "trailer", "pathspec-from-file"})
 AH_COMMIT_BREAKS = ("all", "include", "only", "patch", "interactive", "amend", "pathspec-from-file", "pathspec-file-nul")
 
 
@@ -15750,7 +16328,7 @@ def _ah_alias(name, cwd, memo):
         table = memo["aliases"] = {}
         try:
             proc = subprocess.run(["git", "config", "-z", "--get-regexp", "^alias\\."], cwd=cwd if cwd and os.path.isdir(cwd) else None,
-                                  capture_output=True, text=True, timeout=10)
+                    capture_output=True, text=True, timeout=10)
         except (OSError, subprocess.SubprocessError):
             proc = None
         if proc is not None and proc.returncode == 0:
@@ -15787,22 +16365,6 @@ def _prot_text(text) -> bool:
     return bool(PROT_RE.search(str(text).lower().replace("\\", "/")))
 
 
-def _prot_words(r) -> bool:
-    return any(_prot_text(w) for w in (*r.cmd.words, *r.cmd.raws))
-
-
-def _ps_env_target(word, names):
-    """The agent variable a PowerShell word writes ($env:NAME, Env:NAME as a path, SetEnvironmentVariable('NAME')), or None."""
-    low = word.lower()
-    for name in names:
-        n = name.lower()
-        if re.search(r"setenvironmentvariable\(\s*['\"]?" + re.escape(n) + r"\b", low) or \
-                re.search(r"(?<![\w$])env:\\?\{?" + re.escape(n) + r"\}?$", low) or \
-                re.search(r"\$\{?env:" + re.escape(n) + r"\}?\s*[-+*/]?=", low):
-            return name
-    return None
-
-
 def _ah_fed(cmd, siblings) -> list:
     """What a shell started without a script would read from stdin: this command's here-document or here-string and what the
     earlier stages of its pipeline write."""
@@ -15818,7 +16380,7 @@ def _ah_inner_texts(r, siblings, depth) -> list:
     what a bare shell reads (a here-document or an earlier pipeline stage)."""
     name, args, out = r.name, r.args, []
     cmd = r.cmd
-    if name == "busybox":                            # busybox sh -c ..., busybox ash -c ...: the applet is the shell
+    if name == "busybox":  # busybox sh -c ..., busybox ash -c ...: the applet is the shell
         if not args or _ah_base(args[0]) not in AH_SHELLS or _ah_base(args[0]) == "busybox":
             return out
         name, args = _ah_base(args[0]), args[1:]
@@ -15852,7 +16414,7 @@ def _ah_inner_texts(r, siblings, depth) -> list:
     elif name == "cmd":
         for j, w in enumerate(args):
             m = re.fullmatch(r"(?is)//?([ckr])(.*)", w)
-            if m:                                    # /c, /k, /r; Git Bash passes //c; the command may be glued on (/cgit ...)
+            if m:  # /c, /k, /r; Git Bash passes //c; the command may be glued on (/cgit ...)
                 out.append(((m.group(2) + " " + " ".join(args[j + 1:])).strip(), "cmd"))
                 break
     elif name in AH_PS_SHELLS or name in ("iex", "invoke-expression"):
@@ -15870,7 +16432,7 @@ def _ah_inner_texts(r, siblings, depth) -> list:
                 return [(t, "ps") for t in _ah_fed(cmd, siblings)]
             opt = low[1:].split(":")[0]
             if len(low) > 1 and (low[0] == "-" or (low[0] == "/" and re.fullmatch(r"[a-z?]+", opt))):
-                if opt and ("encodedcommand".startswith(opt) or opt == "ec"):          # -e, -en, ..., -EncodedCommand and the alias -ec
+                if opt and ("encodedcommand".startswith(opt) or opt == "ec"):  # -e, -en, ..., -EncodedCommand and the alias -ec
                     value = args[i + 1] if i + 1 < len(args) else (w.split(":", 1)[1] if ":" in w else "")
                     if ":" in w:
                         value = w.split(":", 1)[1]
@@ -16002,7 +16564,7 @@ def _ah_git_runs(sub, rest) -> list:
 # ---- the rules
 
 PS_ENV_VERBS = frozenset({"remove-item", "ri", "rm", "del", "erase", "rd", "rmdir", "clear-item", "cli", "set-item", "si", "new-item",
-                          "ni", "set-content", "sc", "clear-content", "clc", "rename-item", "ren", "rni", "remove-variable"})
+        "ni", "set-content", "sc", "clear-content", "clc", "rename-item", "ren", "rni", "remove-variable"})
 
 
 def _ah_env_writes(r) -> tuple:
@@ -16048,7 +16610,7 @@ def _ah_generic_bypass(r) -> bool:
     if any(_ah_prefix_of_no_verify(t.split("=", 1)[0]) for t in flat):
         return True
     if r.name == "git" and r.resolved_git is not None and r.resolved_git[0] not in (None, "commit"):
-        return False                                # `git log --grep commit -n 5`: a word that is not the subcommand
+        return False  # `git log --grep commit -n 5`: a word that is not the subcommand
     return any("commit" in L and _ah_commit_flags(L[L.index("commit") + 1:])["bypass"] for L in lists)
 
 
@@ -16145,7 +16707,7 @@ def _ah_judge(resolved, cwd):
         if name == "dd" and any(w.startswith("of=") and _prot_text(w[3:]) for w in r.args):
             refuse("protected-path", "this command writes a file only a person may change")
         if name in ("sed", "perl", "ruby") and any(w.startswith("--in-place") or (w.startswith("-") and not w.startswith("--")
-                                                                                    and "i" in w[1:]) for w in r.args) \
+                and "i" in w[1:]) for w in r.args) \
                 and any(_prot_text(w) for w in (*r.args, *r.raw_args)):
             refuse("protected-path", "this command edits a file only a person may change")
         if any(_prot_text(t) for t in r.cmd.redirs):
@@ -16210,7 +16772,7 @@ def _agent_hook_commit_check(target) -> tuple:
             res = run_check(args, env, collect=True)
     except UserError as e:
         if "not inside a git repository" in e.cause:
-            return 0, ""                           # not a repository: git itself will say so
+            return 0, ""  # not a repository: git itself will say so
         raise
     finally:
         os.chdir(before)
@@ -16226,10 +16788,10 @@ def _ah_parts(command) -> int:
 
 
 def _agent_hook_shell(command, dialect, cwd) -> tuple:
-    if _ah_parts(command) > AH_MAX_PARTS:           # too much to read in time: refuse when it has a word that matters, else pass
+    if _ah_parts(command) > AH_MAX_PARTS:  # too much to read in time: refuse when it has a word that matters, else pass
         if _ah_heavy(command):
             return _ah_refusal("too-complex", f"the command has more than {AH_MAX_PARTS} parts and mentions git, the hooks or the "
-                               "gate, so it cannot be checked", command)
+                    "gate, so it cannot be checked", command)
         return 0, ""
     root = {"cwd": cwd if isinstance(cwd, str) and os.path.isabs(cwd) and os.path.isdir(cwd) else None}
     try:
@@ -16251,7 +16813,7 @@ def _agent_hook_shell(command, dialect, cwd) -> tuple:
     other_repo = any(n.upper() in ("GIT_DIR", "GIT_WORK_TREE") for n, _ in r.assigns) or info["git_dir"]
     pinned = other_repo or any(n.upper() == "GIT_INDEX_FILE" for n, _ in r.assigns)
     here = cwd
-    for step in cds:                                # a literal `cd DIR` before the commit moves the target folder
+    for step in cds:  # a literal `cd DIR` before the commit moves the target folder
         here = None if (not isinstance(here, str) or re.search(r"[$`~%]|^-$", step)) else os.path.normpath(os.path.join(here, step))
     target = None if (other_repo or here is None) else _ah_target(here, info["dirs"])
     if plain_one and not flags["breaks"] and not pinned and not cds and r.cmd.group == 0 and not r.cmd.heredoc:
@@ -16259,9 +16821,9 @@ def _agent_hook_shell(command, dialect, cwd) -> tuple:
             return _ah_refusal("bad-payload", "a commit needs the payload's cwd to be an existing absolute folder", command)
         return _agent_hook_commit_check(target)
     if target is not None and aigate_commit_hook_active(target):
-        return 0, ""                               # the git hook runs (no bypass flag), on the index git will really commit
+        return 0, ""  # the git hook runs (no bypass flag), on the index git will really commit
     return _ah_refusal("split-commit", "this commit stages or picks files in the same call, so the gate cannot see what will be "
-                       "committed", command)
+            "committed", command)
 
 
 def _ah_bad_or_ok(raw, why) -> tuple:
@@ -16308,7 +16870,7 @@ def agent_hook_run(raw) -> tuple:
     try:
         got = _ah_early_decide(raw)
         return got if got is not None else _agent_hook_full(raw)
-    except BaseException as e:                     # exit 1 would let the call through; so would an exception
+    except BaseException as e:  # exit 1 would let the call through; so would an exception
         return 2, _ah_internal(e)
 
 
@@ -16337,7 +16899,7 @@ def cmd_agent_hook(argv) -> int:
 # ---- agent-setup: the settings entry that makes Claude Code run the hook
 
 AH_TRUST_NOTE = ("note: Claude Code runs project hooks only after its workspace-trust dialog is accepted "
-                 "(with -p or the SDK the folder counts as trusted)")
+        "(with -p or the SDK the folder counts as trusted)")
 
 
 def agent_hook_selftest(command, cwd) -> str | None:
@@ -16395,14 +16957,14 @@ def _load_agent_settings(path) -> dict:
         data = json.loads(text)
     except ValueError as e:
         raise UserError(f"{path} is not valid JSON ({str(e)[:80]}); left unchanged", "fix or remove the file, then run this again",
-                        exit_code=1) from None
+                exit_code=1) from None
     hooks = data.get("hooks") if isinstance(data, dict) else None
     pre = hooks.get("PreToolUse") if isinstance(hooks, dict) else None
     if not isinstance(data, dict) or ("hooks" in data and not isinstance(hooks, dict)) or \
             (isinstance(hooks, dict) and "PreToolUse" in hooks and not isinstance(pre, list)) or \
             (isinstance(pre, list) and any(not isinstance(g, dict) or not isinstance(g.get("hooks", []), list) for g in pre)):
         raise UserError(f"{path} does not have the shape of a Claude Code settings file (an object, hooks an object, PreToolUse a "
-                        "list of groups); left unchanged", "fix the file by hand, then run this again", exit_code=1)
+                "list of groups); left unchanged", "fix the file by hand, then run this again", exit_code=1)
     return data
 
 
@@ -16452,11 +17014,11 @@ def cmd_agent_setup(args) -> int:
     name = args.agent
     if name not in AGENT_ADAPTERS:
         raise UserError(f"no adapter for {name!r}" if name else "agent-setup needs an agent name",
-                        "run: aigate-lite agent-setup claude-code (aigate-lite agent-setup --list shows what is supported)")
+                "run: aigate-lite agent-setup claude-code (aigate-lite agent-setup --list shows what is supported)")
     adapter = AGENT_ADAPTERS[name]
     repo = Repo.discover()
     refused = refuse_for_agent(repo, "agent-setup --remove" if args.remove else "agent-setup",
-                               "the agent hook is a person's decision; stop and ask the human")
+            "the agent hook is a person's decision; stop and ask the human")
     if refused is not None:
         return refused
     rel = adapter["settings_file"]
@@ -16485,7 +17047,7 @@ def cmd_agent_setup(args) -> int:
         return 0
     args.vendor = False
     mode = args.mode or ("vendored" if not installed_package() and os.path.isfile(os.path.join(repo.root, ".aigate", "aigate_lite.py"))
-                         else resolve_mode(args))
+            else resolve_mode(args))
     handler, mode = agent_hook_handler(repo, adapter, name, mode)
     command = [handler["command"], *handler["args"]]
     problem = agent_hook_selftest(command, repo.root)
@@ -16631,7 +17193,7 @@ def detect_project(root, files) -> ProjectInfo:
     def has(*wanted):
         return any(n in names for n in wanted)
     langs = list(dict.fromkeys(LANG_EXT[os.path.splitext(f)[1].lower()] for f in files
-                               if os.path.splitext(f)[1].lower() in LANG_EXT))
+            if os.path.splitext(f)[1].lower() in LANG_EXT))
     pyproject = _read_small(root, "pyproject.toml") if "pyproject.toml" in files else ""
     eco = []
     if has("poetry.lock") or "[tool.poetry" in pyproject:
@@ -16652,8 +17214,8 @@ def detect_project(root, files) -> ProjectInfo:
         js = ["npm"]
     eco += js
     for e, marker in (("go", ("go.mod",)), ("cargo", ("Cargo.toml",)), ("maven", ("pom.xml",)),
-                      ("gradle", ("build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts")),
-                      ("bundler", ("Gemfile",)), ("composer", ("composer.json",))):
+            ("gradle", ("build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts")),
+            ("bundler", ("Gemfile",)), ("composer", ("composer.json",))):
         if has(*marker):
             eco.append(e)
     if any(n.endswith((".csproj", ".fsproj", ".sln")) for n in names):
@@ -16754,7 +17316,7 @@ def cmd_init(args) -> int:
     with open(path, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(text)
     print(f"Wrote {CONFIG_PATH}{backup}")
-    if not getattr(args, "from_setup", False):             # setup prints its own, single, next-steps block
+    if not getattr(args, "from_setup", False):  # setup prints its own, single, next-steps block
         print("next: aigate-lite doctor")
     return 0
 
@@ -16776,14 +17338,14 @@ def cmd_setup(args) -> int:
     note = ""
     if mode is None:
         if have_copy:
-            mode = "vendored"        # install's vendor message says what happened to the copy and names unvendor
+            mode = "vendored"  # install's vendor message says what happened to the copy and names unvendor
         elif installed_package():
             mode = "installed"
         else:
             mode, note = "vendored", ("running from a loose aigate_lite.py, so the gate is copied into .aigate/; "
-                                      "pipx install aigate-lite makes `setup` use the installed tool instead")
+                    "pipx install aigate-lite makes `setup` use the installed tool instead")
     rc = cmd_install(argparse.Namespace(force=args.force, vendor=mode == "vendored", mode=mode, no_pre_push=False,
-                                        from_setup=True, yes=True))      # the question was asked once, above
+            from_setup=True, yes=True))  # the question was asked once, above
     if rc:
         return rc
     if note:
@@ -16817,7 +17379,7 @@ def cmd_unvendor(args) -> int:
     rc = cmd_install(argparse.Namespace(force=args.force, vendor=False, mode="installed", no_pre_push=False))
     if rc:
         return rc
-    try:                                                       # it must not say "done" unless the hook really is the installed kind
+    try:  # it must not say "done" unless the hook really is the installed kind
         with open(os.path.join(repo.git_path("hooks"), "pre-commit"), encoding="utf-8", errors="replace") as fh:
             now = hook_mode(fh.read())
     except OSError:
@@ -16866,7 +17428,7 @@ def cmd_baseline(args) -> int:
     ns = build_parser().parse_args(["check", "--all", "--strict", "--offline", "--no-commands", "--format", "json"])
     res = run_check(ns, env, collect=True)
     found = [] if isinstance(res, int) else [f for f in res.findings if f.allowed in (None, "baseline")
-                                              and not f.rule.startswith(BASELINE_NEVER)]
+            and not f.rule.startswith(BASELINE_NEVER)]
     secrets = [f for f in found if f.rule.startswith("secrets.")]
     current = {(f.rule, f.path, f.fingerprint) for f in found
                if args.include_secrets or not f.rule.startswith("secrets.")}
@@ -16882,7 +17444,7 @@ def cmd_baseline(args) -> int:
     left = 0 if args.include_secrets else len(secrets)
     print(f"{left} secret finding{'' if left == 1 else 's'} not baselined; rotate {'it' if left == 1 else 'them'}"
           if left else "0 secret findings not baselined")
-    rel = os.path.relpath(path).replace(os.sep, "/")        # a path git accepts from the folder you are in
+    rel = os.path.relpath(path).replace(os.sep, "/")  # a path git accepts from the folder you are in
     # one last line that starts with "next:" (like every other command's), holding the two exact git commands
     print(f"next: review {BASELINE_PATH}, then: git add {rel} && git commit -m \"Add aigate-lite baseline\"")
     return 0
@@ -16897,12 +17459,12 @@ FOCUS_FIXES = ((re.compile(r"^(\s*)f(it|describe|test)\("), r"\1\2("),
 
 @dataclasses.dataclass
 class FixPlan:
-    edits: dict          # path -> (old bytes, new bytes)
-    untrack: list        # paths to `git rm --cached`
-    gitignore: tuple     # (old bytes, new bytes) or None
-    skipped: list        # (path, line, why)
+    edits: dict  # path -> (old bytes, new bytes)
+    untrack: list  # paths to `git rm --cached`
+    gitignore: tuple  # (old bytes, new bytes) or None
+    skipped: list  # (path, line, why)
     notes: list = dataclasses.field(default_factory=list)
-    handled: set = dataclasses.field(default_factory=set)      # (path, line, rule) of every finding the plan changes
+    handled: set = dataclasses.field(default_factory=set)  # (path, line, rule) of every finding the plan changes
 
 
 def _unchanged_since_staged(repo, path, against_head=False) -> bool:
@@ -16963,7 +17525,7 @@ def _plan_file(repo, path, findings, plan, against_head=False, allow_pass=False)
         return
     if not _unchanged_since_staged(repo, path, against_head):
         plan.skipped.append((path, None, "has changes since the last commit; commit or stash them first" if against_head
-                             else "has unstaged changes; stage or stash them first"))
+                else "has unstaged changes; stage or stash them first"))
         return
     try:
         with open(full, "rb") as fh:
@@ -16975,7 +17537,7 @@ def _plan_file(repo, path, findings, plan, against_head=False, allow_pass=False)
     except UnicodeDecodeError:
         plan.skipped.append((path, None, "not UTF-8"))
         return
-    lines = text.split("\n")                       # like git's line numbers: only \n ends a line
+    lines = text.split("\n")  # like git's line numbers: only \n ends a line
     is_py = path.endswith((".py", ".pyw"))
     debug_ok = _python_debug_lines(text) if is_py else set()
     drop, changed, wanted = set(), {}, {}
@@ -16997,27 +17559,27 @@ def _plan_file(repo, path, findings, plan, against_head=False, allow_pass=False)
             drop.add(i)
             wanted[i] = f
         elif not is_py and JS_DEBUGGER_LINE.match(body) and "\n".join(lines[:i]).count("`") % 2 == 0:
-            drop.add(i)                             # (an odd number of backticks before it: inside a template)
+            drop.add(i)  # (an odd number of backticks before it: inside a template)
             wanted[i] = f
         else:
             plan.skipped.append((path, f.line, "other code on the line or a multi-line statement; fix it by hand"))
-    if is_py:                                       # a block that would be left empty: `pass` under --allow-pass, else by hand
+    if is_py:  # a block that would be left empty: `pass` under --allow-pass, else by hand
         for block in _emptied_blocks(text, drop):
             if not all(i in drop for i in block):
-                continue                            # an earlier block already took one of these lines out
+                continue  # an earlier block already took one of these lines out
             if allow_pass:
                 first = block[0]
                 body = lines[first].rstrip("\r")
                 changed[first] = body[:len(body) - len(body.lstrip())] + "pass" + lines[first][len(body):]
-                drop.discard(first)                 # the first statement stays, as `pass`; the others go
+                drop.discard(first)  # the first statement stays, as `pass`; the others go
                 continue
             for i in block:
                 drop.discard(i)
                 wanted.pop(i, None)
                 plan.skipped.append((path, i + 1, "the only statement in its block: fix it by hand (or run `aigate-lite fix "
-                                     "--allow-pass` to replace it with `pass`)"))
+                        "--allow-pass` to replace it with `pass`)"))
     for i in [i for i in drop if is_py and lines[i].strip().startswith("import ")]:
-        module = lines[i].split()[1].rstrip(";")      # keep `import pdb` while something else still uses pdb
+        module = lines[i].split()[1].rstrip(";")  # keep `import pdb` while something else still uses pdb
         rest = "\n".join(changed.get(j, ln) for j, ln in enumerate(lines) if j not in drop)
         if re.search(rf"\b{re.escape(module)}\b", rest):
             drop.discard(i)
@@ -17048,15 +17610,15 @@ def _covers(repo, line: str, path: str) -> bool:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(line + "\n")
         return subprocess.run(["git", "-c", f"core.excludesFile={tmp}", "check-ignore", "-q", "--no-index", "--",
-                               path], cwd=repo.root, capture_output=True).returncode == 0
+                path], cwd=repo.root, capture_output=True).returncode == 0
     finally:
         os.remove(tmp)
 
 
 def _plan_gitignore(repo, paths, plan) -> None:
-    def ignored(p) -> bool:                    # --no-index: would .gitignore cover it once it is untracked?
+    def ignored(p) -> bool:  # --no-index: would .gitignore cover it once it is untracked?
         return subprocess.run(["git", "check-ignore", "-q", "--no-index", "--", p], cwd=repo.root,
-                              capture_output=True).returncode == 0
+                capture_output=True).returncode == 0
     add = [p for p in paths if not ignored(p)]
     if not add:
         return
@@ -17107,7 +17669,7 @@ def plan_fixes(repo, findings, only, against_head=False, allow_pass=False) -> Fi
     for p in plan.untrack:
         if repo.read("HEAD:" + p) is not None:
             plan.notes.append(f"{p} is already in HEAD: this commit will delete it from the repository (the file stays "
-                              "on disk); it stays in history, so rotate what it contains")
+                    "on disk); it stays in history, so rotate what it contains")
     return plan
 
 
@@ -17133,12 +17695,12 @@ def _apply_fixes(repo, plan) -> None:
                 raise UserError(f"{path} changed while fix was running", "run: aigate-lite fix --yes again")
         for path, fh, new in handles:
             fh.seek(0)
-            fh.write(new)                          # in place: keeps the file mode
+            fh.write(new)  # in place: keeps the file mode
             fh.truncate()
             done.append(path)
     except OSError as e:
         raise UserError(f"cannot write {e.filename or 'a file'} ({e.strerror})",
-                        "make it writable and run: aigate-lite fix --yes again") from None
+                "make it writable and run: aigate-lite fix --yes again") from None
     finally:
         for _path, fh, _new in handles:
             fh.close()
@@ -17183,7 +17745,7 @@ def _say_nothing_to_fix(repo, env, args, plan, findings, only) -> int:
         return 0
     # nothing is staged: fix works on a staged change, so look at what the committed files hold
     audit = run_check(build_parser().parse_args(["check", "--all", "--offline", "--no-commands", "--format", "json"]),
-                      env, collect=True)
+            env, collect=True)
     stopping = [] if isinstance(audit, int) else [f for f in audit.findings if not f.allowed and f.action in ("block", "fix")]
     if not stopping:
         print("nothing staged")
@@ -17206,7 +17768,7 @@ def cmd_fix(args) -> int:
     repo = Repo.discover()
     env = dict(os.environ)
     ns = build_parser().parse_args(["check", "--all" if args.all else "--staged", "--offline", "--no-commands",
-                                    "--format", "json"])
+            "--format", "json"])
     res = run_check(ns, env, collect=True)
     findings = [] if isinstance(res, int) else res.findings
     only = [r.strip() for r in (args.only or "").split(",") if r.strip()]
@@ -17259,10 +17821,10 @@ def refuse_for_agent(repo, what, why_not) -> int | None:
     return 1
 
 
-# --------------------------------------------------------------------------- agents-md: the block for the agent file
+# ---------- agents-md: the block for the agent file
 
 AGENTS_END = "<!-- aigate-lite:end -->"
-AGENTS_LIST_MAX = 20                  # paths or scope globs named in the block; the rest is counted
+AGENTS_LIST_MAX = 20  # paths or scope globs named in the block; the rest is counted
 
 
 def agents_begin() -> str:
@@ -17329,27 +17891,27 @@ def agents_file_target(repo, name) -> str:
     why = agents_file_problem(name)
     if why:
         raise UserError(f"cannot write {name!r}: {why.replace('agents.file', 'the file')}", "name a plain relative path, e.g. AGENTS.md",
-                        exit_code=1)
+                exit_code=1)
     root, path = os.path.realpath(repo.root), repo.root
     for part in name.split("/")[:-1] + [None]:
         if part is not None:
             path = os.path.join(path, part)
         if os.path.islink(path):
             raise UserError(f"{name} is behind a symbolic link; `agents-md --write` never follows one",
-                            "name a real file inside the repository", exit_code=1)
+                    "name a real file inside the repository", exit_code=1)
         if part is not None and not os.path.isdir(path):
             raise UserError(f"the folder {os.path.dirname(name)} does not exist", "create it first (agents-md --write creates no folders)",
-                            exit_code=1)
+                    exit_code=1)
     path = os.path.join(repo.root, *name.split("/"))
     if os.path.islink(path):
         raise UserError(f"{name} is a symbolic link; `agents-md --write` never follows one", "name a real file inside the repository",
-                        exit_code=1)
+                exit_code=1)
     if os.path.lexists(path) and not os.path.isfile(path):
         raise UserError(f"{name} is not a regular file", "name a file", exit_code=1)
     # the real path decides, not the text: a link, a junction, a short name (GIT~1) or a trailing dot all resolve here
     try:
         rel = os.path.relpath(os.path.realpath(path), root)
-    except ValueError:                                       # another drive
+    except ValueError:  # another drive
         rel = ".."
     parts = [p for p in re.split(r"[\\/]", rel) if p]
     if not parts or parts[0] == ".." or os.path.isabs(rel):
@@ -17357,7 +17919,7 @@ def agents_file_target(repo, name) -> str:
     for part in parts:
         if part.rstrip(". ").lower() in PROTECTED_FOLDERS:
             raise UserError(f"{name} is at or below .git or .aigate (resolved to {'/'.join(parts)}); `agents-md --write` never writes there",
-                            "name a file in the work tree itself", exit_code=1)
+                    "name a file in the work tree itself", exit_code=1)
     if os.path.lexists(path) and not os.path.isfile(os.path.realpath(path)):
         raise UserError(f"{name} is not a regular file", "name a file", exit_code=1)
     return path
@@ -17395,7 +17957,7 @@ def cmd_agents_md(args) -> int:
     repo = Repo.discover()
     if args.write is not None:
         refused = refuse_for_agent(repo, "agents-md --write", "an agent must not rewrite its own instructions; stop and ask the "
-                                   "human to run it")
+                "human to run it")
         if refused is not None:
             return refused
     cfg, _agent = agents_config(repo, dict(os.environ))
@@ -17420,7 +17982,7 @@ def cmd_agents_md(args) -> int:
         new, what = agents_insert(old, block)
     except ValueError as e:
         raise UserError(f"{name} was not changed: {e}", f"fix the <!-- aigate-lite:begin ... --> and {AGENTS_END} lines by hand, "
-                        "then run it again", exit_code=1) from None
+                "then run it again", exit_code=1) from None
     if what != "up to date":
         _write_agents_file(path, new, exists)
     print(f"aigate-lite: {name}: " + ("the block is up to date" if what == "up to date" else f"{what} the block"))
@@ -17435,7 +17997,7 @@ def _write_agents_file(path, data: bytes, exists: bool) -> None:
                 fh.write(data)
             return
         tmp = f"{path}.aigate-{os.urandom(6).hex()}.tmp"
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)          # exclusive: this run made it, only this run removes it
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)  # exclusive: this run made it, only this run removes it
         try:
             with os.fdopen(fd, "wb") as fh:
                 fh.write(data)
@@ -17450,7 +18012,7 @@ def _write_agents_file(path, data: bytes, exists: bool) -> None:
                     pass
     except OSError as e:
         raise UserError(f"cannot write {os.path.basename(path)} ({e.strerror})", "make it writable and run it again",
-                        exit_code=1) from None
+                exit_code=1) from None
 
 
 def _doctor_agents_md(repo, cfg):
@@ -17479,9 +18041,9 @@ def _doctor_agents_md(repo, cfg):
 
 def cmd_scope(args) -> int:
     repo = Repo.discover()
-    if args.action != "show":                    # an agent that could widen or clear its scope would have no scope
+    if args.action != "show":  # an agent that could widen or clear its scope would have no scope
         refused = refuse_for_agent(repo, f"scope {args.action}", "the task scope is a person's boundary; stop and ask the "
-                                   "human to widen it")
+                "human to widen it")
         if refused is not None:
             return refused
     path = scope_path(repo)
@@ -17515,7 +18077,7 @@ def _visible(value) -> str:
 def cmd_trust(args) -> int:
     """Approve the [[commands]] in .aigate/lite.toml (the working tree's, or --rev's): exactly this list."""
     repo = Repo.discover()
-    refused = refuse_for_agent(repo, "trust --gate" if args.gate else "trust", REFUSE_TRUST)   # the config's agent_env counts too
+    refused = refuse_for_agent(repo, "trust --gate" if args.gate else "trust", REFUSE_TRUST)  # the config's agent_env counts too
     if refused is not None:
         return refused
     if args.gate:
@@ -17592,8 +18154,8 @@ def cmd_explain(args) -> int:
         r = dataclasses.replace(r, hint=r.hint + " " + HEURISTIC_RULES[r.id])
     if r.id in CORE_OFF_RULES:
         r = dataclasses.replace(r, hint=r.hint + " [off for a person's change by default (the \"core\" set); AI agents "
-                                "and `audit --strict` always get it; to turn it on for people, name it in [rules] "
-                                "or use preset = \"strict\"]")
+                "and `audit --strict` always get it; to turn it on for people, name it in [rules] "
+                "or use preset = \"strict\"]")
     print(f"{r.id}: {r.title}\n  default action: {r.action}   severity: {r.severity}   confidence: {r.confidence}   maturity: {r.maturity}"
           f"{'   stricter in sensitive paths' if r.escalate else ''}\n  fix: {r.hint}\n\n"
           f"Change it for the whole repo in .aigate/lite.toml:\n  [rules]\n  \"{r.id}\" = \"warn\"   # or off\n\n"
@@ -17603,7 +18165,7 @@ def cmd_explain(args) -> int:
     return 0
 
 
-# --------------------------------------------------------------------------- doctor
+# ---------- doctor
 
 # `git rev-parse --absolute-git-dir` (Repo.discover) is the newest git feature the tool relies on: added by
 # git commit a2f5a8762693, first released in v2.13.0. Every other command and flag it runs is older.
@@ -17660,10 +18222,10 @@ def _doctor_python(env, hooks_dir):
     if not choice.command:
         tried = "; ".join(f"{c}: {r}" for c, r in choice.tried)
         out.append(_check("python.hook", "fail", f"{label} would find no Python 3.11+ ({tried})",
-                          "install Python 3.11+ or set AIGATE_PYTHON=/path/to/python3"))
+                "install Python 3.11+ or set AIGATE_PYTHON=/path/to/python3"))
     elif choice.pinned_missing:
         out.append(_check("python.hook", "warn", f"pinned interpreter {pinned} is missing; {label} falls back to "
-                          f"{choice.reason}", "run: aigate-lite install (pins the current Python)"))
+                f"{choice.reason}", "run: aigate-lite install (pins the current Python)"))
     else:
         out.append(_check("python.hook", "ok", f"{label} uses {choice.reason}"))
     return out
@@ -17680,16 +18242,16 @@ def _doctor_installed_hook(text):
     if pinned and os.path.exists(pinned):
         try:
             ok = subprocess.run([pinned, "-P", "-c", "import aigate_lite"], capture_output=True, timeout=15,
-                                stdin=subprocess.DEVNULL).returncode == 0
+                    stdin=subprocess.DEVNULL).returncode == 0
         except (OSError, subprocess.SubprocessError):
             ok = False
         if ok:
             return _check("python.hook", "ok", f"installed hook runs {pinned} -m aigate_lite (aigate-lite is not on PATH)")
-    for cmd in PY_GENERIC:                       # the hook's last resort: any Python 3.11+ on PATH that has the module
+    for cmd in PY_GENERIC:  # the hook's last resort: any Python 3.11+ on PATH that has the module
         if shutil.which(cmd[0]):
             try:
                 if subprocess.run([*cmd, "-P", "-c", "import aigate_lite"], capture_output=True, timeout=15,
-                                  stdin=subprocess.DEVNULL).returncode == 0:
+                        stdin=subprocess.DEVNULL).returncode == 0:
                     return _check("python.hook", "ok", f"installed hook runs {' '.join(cmd)} -m aigate_lite "
                                   "(aigate-lite is not on PATH and the pinned Python is gone)")
             except (OSError, subprocess.SubprocessError):
@@ -17884,13 +18446,13 @@ def _doctor_cache(cfg, repo=None, env=None):
         state = "result cache off in CI (enable: --cache or [gate] cache = true)" if _ci_env(env) else "result cache on for audit"
     else:
         state = 'result cache off (enable: [gate] cache = "audit" for audits, or --cache on a check)'
-    try:                                                       # doctor creates no cache folder, key or entry
+    try:  # doctor creates no cache folder, key or entry
         if os.path.isdir(path):
             probe = os.path.join(path, f".doctor-{os.getpid()}")
             with open(probe, "w") as fh:
                 fh.write("")
             os.remove(probe)
-        else:                                                  # the folder is made by the first run that stores a result
+        else:  # the folder is made by the first run that stores a result
             nearest = path
             while not os.path.exists(nearest) and os.path.dirname(nearest) != nearest:
                 nearest = os.path.dirname(nearest)
@@ -18022,7 +18584,7 @@ def doctor_report(env, offline=False, fetch=None) -> list:
     except GitError as e:
         repo = None
         checks.append(_check("repo", "fail", f"not inside a git work tree ({e})",
-                             "run doctor inside your project (or run: git init)"))
+                "run doctor inside your project (or run: git init)"))
     if repo is not None:
         hooks_dir = repo.git_path("hooks")
         checks += _doctor_python(env, hooks_dir)
@@ -18030,13 +18592,13 @@ def doctor_report(env, offline=False, fetch=None) -> list:
         has_commits = repo.commit("HEAD") is not None
         if shallow:
             checks.append(_check("repo", "warn", f"{repo.root}: shallow clone; --range and --push checks may miss "
-                                 "their base", "run: git fetch --unshallow (CI: fetch-depth: 0)"))
+                    "their base", "run: git fetch --unshallow (CI: fetch-depth: 0)"))
         elif not has_commits:
             checks.append(_check("repo", "warn", f"{repo.root}: no commits yet", "make a first commit"))
         elif folder_untracked_in_parent(repo):
             checks.append(_check("repo", "warn", f"{cwd} has no tracked files; the repository found is {repo.root}",
-                                 f"run: git init (in {cwd}, if this folder is its own project), or run aigate-lite from "
-                                 f"{repo.root}"))
+                    f"run: git init (in {cwd}, if this folder is its own project), or run aigate-lite from "
+                    f"{repo.root}"))
         else:
             checks.append(_check("repo", "ok", repo.root))
         cfg = load_config(repo, "worktree")
@@ -18045,7 +18607,7 @@ def doctor_report(env, offline=False, fetch=None) -> list:
                    _doctor_baseline(repo), _doctor_agent_hook(repo), _doctor_agents_md(repo, cfg)]
         scope = load_scope(repo)
         checks.append(_check("scope", "ok", "task scope: " + ", ".join(scope) if scope else
-                             "no task scope set (every path is in scope)"))
+                "no task scope set (every path is in scope)"))
     else:
         checks += _doctor_python(env, os.path.join(cwd, ".git", "hooks"))
         cfg = merge_config({}, [])
@@ -18088,14 +18650,14 @@ def unknown_command_hint(word, commands) -> str:
 
 def add_agent_protocol(parser) -> None:
     parser.add_argument("--agent-protocol", type=int, choices=AGENT_PROTOCOLS, default=None, metavar="N",
-                        help=f"the layout of --format agent: {AGENT_PROTOCOL} (default, versioned: protocol, who, NEXT, can_autofix, "
-                             "ask_human) or 0 (the 0.8 layout, kept for one minor version)")
+            help=f"the layout of --format agent: {AGENT_PROTOCOL} (default, versioned: protocol, who, NEXT, can_autofix, "
+                 "ask_human) or 0 (the 0.8 layout, kept for one minor version)")
 
 
 def build_parser():
     import argparse
 
-    class Help(argparse.HelpFormatter):        # argparse asks shutil for the terminal width; terminal_columns() does not import it
+    class Help(argparse.HelpFormatter):  # argparse asks shutil for the terminal width; terminal_columns() does not import it
         def __init__(self, prog, **kw):
             kw.setdefault("width", terminal_columns() - 2)
             super().__init__(prog, **kw)
@@ -18112,7 +18674,7 @@ def build_parser():
             self.print_usage(sys.stderr)
             hint = ""
             m = re.match(r"argument command: invalid choice: '([^']*)' \(choose from (.*)\)", message)
-            if m:                                  # an unknown COMMAND (not a bad value of some option)
+            if m:  # an unknown COMMAND (not a bad value of some option)
                 hint = unknown_command_hint(m.group(1), re.findall(r"[a-z][a-z-]*", m.group(2)))
                 hint = f"  {hint}\n" if hint else ""
             self.exit(2, f"aigate-lite: {message}\n{hint}  see: aigate-lite --help\n")
@@ -18120,7 +18682,7 @@ def build_parser():
                                                "--debug (or AIGATE_DEBUG=1) shows tracebacks.",
                epilog=ATTRIBUTION, formatter_class=RawHelp)
 
-    class ShowVersion(argparse.Action):        # argparse's own "version" action would re-wrap the line
+    class ShowVersion(argparse.Action):  # argparse's own "version" action would re-wrap the line
         def __call__(self, parser, namespace, values, option_string=None):
             print(VERSION_LINE)
             parser.exit()
@@ -18132,8 +18694,8 @@ def build_parser():
     target.add_argument("--range", metavar="BASE..HEAD", help="check commits in a range, e.g. origin/main..HEAD")
     target.add_argument("--push", action="store_true", help="pre-push hook mode: read refs from stdin")
     target.add_argument("--all", action="store_true",
-                        help="scan every tracked file in HEAD as if newly added (an audit; not for hooks)")
-    target.add_argument("--commit-msg", metavar="FILE", default=None, help=argparse.SUPPRESS)      # the commit-msg hook
+            help="scan every tracked file in HEAD as if newly added (an audit; not for hooks)")
+    target.add_argument("--commit-msg", metavar="FILE", default=None, help=argparse.SUPPRESS)  # the commit-msg hook
     c.add_argument("--remote", default=None, help=argparse.SUPPRESS)
     c.add_argument("--deep", action="store_true",
                    help="also run the reviewer checks (api.*, tests.missing_for_change, ...): slower, never in hooks")
@@ -18159,9 +18721,9 @@ def build_parser():
     c.add_argument("--max-findings", type=int, metavar="N", default=None,
                    help="show at most N findings (the verdict still counts all of them)")
     ci = sub.add_parser("ci", help="check the pull request this CI job is for: its range from the CI variables, the config and "
-                                   "baseline of its base, no [[commands]]")
+            "baseline of its base, no [[commands]]")
     ci.add_argument("--range", metavar="BASE..HEAD",
-                    help="the range to check; without it: GITHUB_BASE_REF, a GitHub push or merge-queue event, or a GitLab merge request")
+            help="the range to check; without it: GITHUB_BASE_REF, a GitHub push or merge-queue event, or a GitLab merge request")
     ci.add_argument("--strict", action="store_true", help="judge everything by the AI-agent rule set, as for a range with an AI trailer")
     ci.add_argument("--format", choices=("text", "json", "github", "sarif", "agent"), default="text")
     add_agent_protocol(ci)
@@ -18172,11 +18734,11 @@ def build_parser():
     ci.add_argument("-v", "--verbose", action="store_true", help="show hints, fingerprints and allowed findings")
     ci.add_argument("--color", choices=("auto", "always", "never"), default="auto")
     ci.add_argument("--summary", action="store_true",
-                    help="counts per rule and per top directory and the biggest files, instead of every finding")
+            help="counts per rule and per top directory and the biggest files, instead of every finding")
     ci.add_argument("--group-by", choices=("path", "rule"), default="path",
-                    help="how the text report groups findings (default: path)")
+            help="how the text report groups findings (default: path)")
     ci.add_argument("--max-findings", type=int, metavar="N", default=None,
-                    help="show at most N findings (the verdict still counts all of them)")
+            help="show at most N findings (the verdict still counts all of them)")
     a = sub.add_parser("audit", help="check every tracked file (same as `check --all`)")
     a.add_argument("--format", choices=("text", "json", "github", "sarif", "agent"), default="text")
     add_agent_protocol(a)
@@ -18202,7 +18764,7 @@ def build_parser():
     rt.add_argument("--staged", action="store_true", help="review what `git commit` would record (default)")
     rt.add_argument("--range", metavar="BASE..HEAD", help="review the commits in a range, e.g. origin/main..HEAD")
     rt.add_argument("--pr", action="store_true",
-                    help="review this pull request: the range against its target branch (GITHUB_BASE_REF) plus its title/text")
+            help="review this pull request: the range against its target branch (GITHUB_BASE_REF) plus its title/text")
     r.add_argument("--format", choices=("text", "md", "json", "agent"), default="text")
     add_agent_protocol(r)
     r.add_argument("--message", action="append", metavar="TEXT",
@@ -18211,7 +18773,7 @@ def build_parser():
     r.add_argument("--no-cache", action="store_true", help="ignore the local lookup, result and symbol caches")
     r.add_argument("--config", help="use this config file instead of .aigate/lite.toml")
     u = sub.add_parser("setup", help="one step: install the hooks and write a starter config (the hooks run the installed "
-                                     "aigate-lite; a loose script or an existing .aigate/ copy stays vendored)")
+            "aigate-lite; a loose script or an existing .aigate/ copy stays vendored)")
     u.add_argument("--preset", choices=PRESET_NAMES, default="balanced")
     u.add_argument("--force", action="store_true", help="install even if other hooks exist (they keep running)")
     u.add_argument("--vendor", action="store_true", help="copy the script into .aigate/ (same as --mode vendored)")
@@ -18286,7 +18848,7 @@ def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     debug = "--debug" in argv or os.environ.get("AIGATE_DEBUG") == "1"
     argv = [a for a in argv if a != "--debug"]
-    if argv[:1] == ["agent-hook"]:               # hidden from --help and the parser: only an agent's settings file names it
+    if argv[:1] == ["agent-hook"]:  # hidden from --help and the parser: only an agent's settings file names it
         return cmd_agent_hook(argv[1:])
     if not argv or argv[0].startswith("-") and argv[0] not in ("-h", "--help", "--version"):
         argv = ["check", *argv]
@@ -18296,9 +18858,9 @@ def main(argv=None) -> int:
         command = args.command
         if getattr(args, "agent_protocol", None) is not None and args.format != "agent":
             raise UserError("--agent-protocol only applies to --format agent", "add --format agent (or leave --agent-protocol out)")
-        global ANNOUNCE_REPO       # a hook run (check --staged / --push) starts at the top of the repository: nothing to say
+        global ANNOUNCE_REPO  # a hook run (check --staged / --push) starts at the top of the repository: nothing to say
         ANNOUNCE_REPO = command in ("check", "audit", "review", "ci", "setup", "install", "unvendor", "uninstall", "init", "scope",
-                                    "trust", "baseline", "fix", "agent-setup", "agents-md") and not (command == "check" and (args.staged or args.push or args.commit_msg))
+                "trust", "baseline", "fix", "agent-setup", "agents-md") and not (command == "check" and (args.staged or args.push or args.commit_msg))
         if args.command == "check":
             return run_check(args, dict(os.environ))
         return {"ci": cmd_ci, "review": cmd_review, "setup": cmd_setup, "audit": cmd_audit, "install": cmd_install, "unvendor": cmd_unvendor, "uninstall": cmd_uninstall, "init": cmd_init, "scope": cmd_scope,
@@ -18312,10 +18874,10 @@ def main(argv=None) -> int:
         return e.exit_code
     except KeyboardInterrupt:
         return 130
-    except BrokenPipeError:                   # the reader went away (e.g. `| head`): nothing to report
+    except BrokenPipeError:  # the reader went away (e.g. `| head`): nothing to report
         silence_stdout()
         return 2
-    except Exception as e:                    # fail closed: exit 2 stops the hook, without a traceback
+    except Exception as e:  # fail closed: exit 2 stops the hook, without a traceback
         if debug:
             raise
         bypass = ""

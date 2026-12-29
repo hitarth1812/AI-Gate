@@ -1,0 +1,13 @@
+id = "seed-tests-lost-py-code-kept"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a test that is gone"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+delete = ["tests/test_calc.py"]
+
+[[must_fire]]
+rule = "tests.deleted"
+path = "tests/test_calc.py"
+action = "fix"

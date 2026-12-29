@@ -1,0 +1,13 @@
+id = "seed-claim-formatting-only"
+source = "seeded"
+language = "typescript"
+origin = "authored from the documented rule: a message the diff contradicts"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+messages = ["formatting only"]
+
+[[must_fire]]
+rule = "review.claim_mismatch"
+path = "(commit)"
+action = "warn"

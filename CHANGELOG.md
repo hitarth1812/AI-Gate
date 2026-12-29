@@ -29,6 +29,18 @@
 
 ### Fixed
 
+- **`review.claim_mismatch` is quiet about ordinary messages of a person.** It took "Fix typo.", issue links, "fix the tests", pull request form headings, and a
+  function whose name is outside the shown lines for false claims. On 6,671 real commits of 11 public projects it warned 135 times before and
+  18 times now. An AI agent keeps every one of these findings.
+- **It checks more claims**, for a person (title only) and an AI agent (whole message): "add `x`", "remove `x`", "rename `a` to `b`", "bump x to 2.1", "docs only",
+  "formatting only", "update the README", and "add logging, retries, a timeout, type hints, docstrings, caching or validation" when the diff shows no trace.
+- **`tests.deleted` no longer stops a person who moved, renamed or merged tests**, or who removed code together with its tests. Nothing changes for an AI agent.
+- **`tests.assertions_removed` sees assertions that can no longer fail** (after a `return`, under `if False:`, in a `try` that ignores the failure), exact assertions turned
+  into vague ones (a warning for a person), removed rows of Go tables and of named `parametrize` lists, and Java tests.
+- **`security.weak_crypto`** reports MD5 and SHA-1 in `hash_password` and the like, tokens built over several lines, `from random import choice`, Java and
+  Kotlin, and broken ciphers (DES, RC4, ECB). For a person, `usedforsecurity=False`, `sleep(random...)` and a lookup in a list of leaked passwords are fine.
+- **`secrets.generic`** is information only for a person when the variable or value plainly is no credential: the name of a header, the name or
+  path of a secret, a reference to a secret store. A random-looking value still counts.
 - `security.insecure_default` now sees the header `Access-Control-Allow-Origin` with the value `*` in JavaScript and TypeScript
   (`res.setHeader(...)`, a `headers` object). It was read as text inside a string and never reported.
 - docs/CHECKS.md says that `tests.no_assertions` and `tests.expected_changed` read Python tests only, and that `code.duplicate_block`

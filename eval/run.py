@@ -540,7 +540,8 @@ def score_one(case: Case, who: str, res: dict) -> dict:
                 obs["fail"].append(f"{key}|UNDER:{where} {got}<{exp}")
             else:
                 c["tp"] += 1
-        for spec in case.must_not_fire:
+        quiet = [s for s in case.must_not_fire if s.get("who", "both") in ("both", who)]      # `who` works here as in must_fire
+        for spec in quiet:
             hit = matching(res["findings"], spec)
             c = obs["rules"][spec["rule"]]
             if hit:
@@ -552,7 +553,7 @@ def score_one(case: Case, who: str, res: dict) -> dict:
             labelled = {(s["rule"], s["path"]) for s in case.must_fire}
             for f in res["findings"]:
                 if active(f) and f["action"] == "block" and (f["rule"], f["path"]) not in labelled \
-                        and not any(m["rule"] == f["rule"] and m["path"] == f["path"] for m in case.must_not_fire):
+                        and not any(m["rule"] == f["rule"] and m["path"] == f["path"] for m in quiet):
                     obs["block_unexpected"] += 1
                     obs["fail"].append(f"{key}|UNEXPECTED_BLOCK:{f['rule']}@{f['path']}:{f.get('line')}")
     return obs

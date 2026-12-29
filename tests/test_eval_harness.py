@@ -144,6 +144,13 @@ def test_a_must_not_fire_label_makes_any_active_finding_a_false_positive():
     assert ev.score_one(c, "agent", res(("r", "a.py", 1, "warn")))["fail"] == []          # who=person: the label is not applied
 
 
+def test_a_must_not_fire_label_can_apply_to_one_side_only():
+    c = FakeCase([], [{"rule": "tests.deleted", "path": "tests/test_a.py", "who": "person"}])
+    fired = res(("tests.deleted", "tests/test_a.py", None, "fix"))
+    assert ev.score_one(c, "agent", fired)["fail"] == []
+    assert kinds(ev.score_one(c, "person", fired)) == ["FP"]
+
+
 def test_unexpected_blocks_crashes_and_gate_errors_are_counted():
     c = FakeCase([{"rule": "r", "path": "a.py"}])
     assert kinds(ev.score_one(c, "person", res(("r", "a.py", 1, "warn"), ("other", "b.py", 1, "block")))) == ["UNEXPECTED_BLOCK"]

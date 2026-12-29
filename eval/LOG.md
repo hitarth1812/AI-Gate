@@ -339,3 +339,20 @@ finding without a file is given (3), `gate.config_changed` is for a person only 
 
 The harness got `setup`, `remove`, `[[untracked]]` and `mode = "hook"` for the rules that depend on what a person did in the clone (task scope, approved
 commands, installed hooks, a local `.env`).
+
+## Missed shapes, round 2 for 1.0 (2026-12-29)
+
+The five rules the holdout summary still showed as weak: `review.claim_mismatch`, `tests.deleted`, `tests.assertions_removed`, `security.weak_crypto` and
+`secrets.generic`. No holdout case was read; the examples were written from the documented behaviour and are kept as tests (`tests/test_claim_names.py`,
+`tests/test_test_moves.py`, `tests/test_weak_crypto_steps.py`, `tests/test_secret_names.py`).
+
+The claim check was also measured on real history: 6,671 commits of 11 public projects, read as a person's. It warned 135 times before, nearly always about
+an ordinary message, and 18 times after.
+
+Training: 117 new cases (`seed-claim-*`, `seed-tests-*`, `seed-assert-*`, `seed-weak-*`, `seed-named-*`): 56 with a finding for both sides, 30 with a finding for
+an AI agent only, 31 look-alikes. They were generated from the examples of the four test files, so they guard the fixes and are not independent evidence.
+The tool before the fixes fails 124 of their keys (`{'FN': 96, 'FP': 28}`). After them: 733 cases, failures none, agent-softer 0. A `must_not_fire` label can now
+say `who`, for a finding that only a person is spared; no older label changed.
+
+Holdout, 151 cases: 37 failing keys `{'UNDER': 9, 'FN': 20, 'FP': 7, 'OVER': 1}` before, 34 `{'UNDER': 9, 'FN': 18, 'FP': 6, 'OVER': 1}` after, agent-softer 0.
+Still weak there: `security.weak_crypto` (4 missed, 2 false alarms) and `secrets.generic` (3 false alarms). The own examples did not show why.

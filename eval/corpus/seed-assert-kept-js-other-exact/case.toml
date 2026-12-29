@@ -1,0 +1,11 @@
+id = "seed-assert-kept-js-other-exact"
+source = "seeded"
+language = "typescript"
+origin = "authored from the documented rule: an assertion rewritten, not lost"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "tests.assertions_removed"
+path = "w/a.test.ts"

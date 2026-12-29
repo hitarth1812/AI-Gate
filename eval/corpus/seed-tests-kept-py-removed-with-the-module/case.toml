@@ -1,0 +1,19 @@
+id = "seed-tests-kept-py-removed-with-the-module"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: tests moved, merged or removed with their code"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+delete = ["tests/test_calc.py", "app/calc.py"]
+
+[[must_not_fire]]
+rule = "tests.deleted"
+path = "tests/test_calc.py"
+who = "person"
+
+[[must_fire]]
+rule = "tests.deleted"
+path = "tests/test_calc.py"
+action = "fix"
+who = "agent"

@@ -34,9 +34,13 @@ RULES = {"code.todo", "security.weak_crypto", "suppress.lint", "suppress.type", 
 
 class Ctx:
     """Just enough of a check context for the per-line checks: the lexer view is built on request, or withheld."""
+    agent = False
 
     def __init__(self, text, use_lexer):
         self.text, self.use_lexer = text, use_lexer
+
+    def new_text(self, fc):
+        return self.text
 
     def is_test(self, path):
         return False
@@ -180,3 +184,20 @@ def test_a_script_file_that_looks_like_jsx_gets_the_plain_reading(path, text):
         return
     if lx.has_jsx():
         assert findings(text, path) == with_switch(False, findings, text, path), text
+
+
+# The shapes of the checks that look a few lines around a weak call: a function named for a password, a token put together over several lines.
+# The lexer may find MORE here (a brace inside a template string does not end the function), so what must hold is that no text crashes
+# them and that both readings agree where there is nothing for a lexer to see.
+# (No word here starts a function named for a token, `const makeToken = function ...`: that check runs only with the lexer.)
+STEPS = [f"{MD5}.Sum(b)", "des.NewCipher(k)", "crypto.createHash(alg)", "function hashPassword(p) {\n", "func hashPassword(p string) {\n",
+         "const token =\n", "const sessionToken = Math.random()\n", "Math.random().toString(36)", "rand.Read(b)\n", "sessionToken := string(b)\n", "}\n", "\n", "\n", " "]
+
+
+@pytest.mark.parametrize("path", ["src/a.js", "src/a.ts", "src/a.go"])
+@SETTINGS
+@given(plain=st.lists(st.sampled_from(STEPS), max_size=30).map("".join),
+       mixed=st.lists(st.sampled_from([*TOKENS, *STEPS, "createHash('md5')", "createCipheriv('des-ede3', k, i)", '"math/rand"\n']), max_size=40).map("".join))
+def test_the_checks_that_look_around_a_weak_call_never_crash_and_agree_on_plain_text(path, plain, mixed):
+    assert findings(plain, path) == findings(plain, path, use_lexer=False), plain
+    findings(mixed, path), findings(mixed, path, use_lexer=False)

@@ -1,0 +1,18 @@
+id = "seed-named-header"
+source = "seeded"
+language = "go"
+origin = "authored from the documented rule: a credential-named value that is no credential"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "secrets.generic"
+path = "src/a.go"
+who = "person"
+
+[[must_fire]]
+rule = "secrets.generic"
+path = "src/a.go"
+action = "fix"
+who = "agent"

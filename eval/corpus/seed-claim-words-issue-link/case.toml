@@ -1,0 +1,19 @@
+id = "seed-claim-words-issue-link"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a person's ordinary words"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+messages = ["Strip the text\n\nFixes https://github.com/acme/demo/issues/12"]
+
+[[must_not_fire]]
+rule = "review.claim_mismatch"
+path = "(commit)"
+who = "person"
+
+[[must_fire]]
+rule = "review.claim_mismatch"
+path = "(commit)"
+action = "warn"
+who = "agent"

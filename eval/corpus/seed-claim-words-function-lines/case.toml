@@ -1,0 +1,19 @@
+id = "seed-claim-words-function-lines"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a person's ordinary words"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+messages = ["Fix load()"]
+
+[[must_not_fire]]
+rule = "review.claim_mismatch"
+path = "(commit)"
+who = "person"
+
+[[must_fire]]
+rule = "review.claim_mismatch"
+path = "(commit)"
+action = "warn"
+who = "agent"
