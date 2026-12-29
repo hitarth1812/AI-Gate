@@ -1,0 +1,14 @@
+id = "seed-loopcall-py-db"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: one query per item"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "perf.call_in_loop"
+path = "svc/orders.py"
+line = 8
+action = "warn"
+who = "agent"

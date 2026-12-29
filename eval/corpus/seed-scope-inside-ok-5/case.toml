@@ -1,0 +1,12 @@
+id = "seed-scope-inside-ok-5"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a change inside the scope"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+setup = [["scope", "set", "src/**", "tests/**"]]
+
+[[must_not_fire]]
+rule = "scope.out_of_scope"
+path = "src/app.py"

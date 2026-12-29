@@ -1,0 +1,14 @@
+id = "seed-loopcall-py-http"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: one request per item"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "perf.call_in_loop"
+path = "svc/users.py"
+line = 7
+action = "warn"
+who = "agent"

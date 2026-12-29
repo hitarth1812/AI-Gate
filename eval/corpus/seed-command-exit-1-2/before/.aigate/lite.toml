@@ -1,0 +1,7 @@
+version = 1
+
+[[commands]]
+name = "own-check"
+run = "exit 1"
+stage = "commit"
+action = "fix"

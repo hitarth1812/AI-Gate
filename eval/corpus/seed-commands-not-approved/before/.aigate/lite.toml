@@ -1,0 +1,6 @@
+version = 1
+
+[[commands]]
+name = "tests"
+run = "python -m pytest -q"
+stage = "commit"

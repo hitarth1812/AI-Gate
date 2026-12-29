@@ -1,0 +1,13 @@
+id = "seed-xss-tsx-dangerous"
+source = "seeded"
+language = "typescript"
+origin = "authored from the documented rule: raw HTML in a React component"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "security.xss"
+path = "src/Note.tsx"
+line = 2
+action = "warn"

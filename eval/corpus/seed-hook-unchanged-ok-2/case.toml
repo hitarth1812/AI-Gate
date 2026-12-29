@@ -1,0 +1,12 @@
+id = "seed-hook-unchanged-ok-2"
+source = "seeded"
+language = "shell"
+origin = "authored from the documented rule: the hooks as installed"
+who = "both"
+mode = "hook"
+label_status = "frozen"
+setup = [["install", "--vendor"]]
+
+[[must_not_fire]]
+rule = "gate.hook_modified"
+path = "(hook pre-commit)"

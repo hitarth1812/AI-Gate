@@ -1,0 +1,11 @@
+id = "seed-insecure-py-env-ok"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: debug read from the environment"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "security.insecure_default"
+path = "site1/settings.py"

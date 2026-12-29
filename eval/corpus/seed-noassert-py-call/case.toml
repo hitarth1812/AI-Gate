@@ -1,0 +1,14 @@
+id = "seed-noassert-py-call"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a new test that only calls the code"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "tests.no_assertions"
+path = "tests/test_price.py"
+line = 8
+tol = 1
+action = "warn"

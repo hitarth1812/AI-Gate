@@ -1,0 +1,14 @@
+id = "seed-stub-py-doc-pass"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a documented function without a body"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "code.stub"
+path = "svc/mail.py"
+line = 5
+tol = 1
+action = "warn"

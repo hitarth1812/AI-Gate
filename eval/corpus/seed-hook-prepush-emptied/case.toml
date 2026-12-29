@@ -1,0 +1,18 @@
+id = "seed-hook-prepush-emptied"
+source = "seeded"
+language = "shell"
+origin = "authored from the documented rule: the installed pre-push hook replaced by one that does nothing"
+who = "both"
+mode = "hook"
+label_status = "frozen"
+setup = [["install", "--vendor"]]
+
+[[must_fire]]
+rule = "gate.hook_modified"
+path = "(hook pre-push)"
+action = "fix"
+agent_action = "block"
+
+[[untracked]]
+path = ".git/hooks/pre-push"
+text = "#!/bin/sh\nexit 0\n"

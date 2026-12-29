@@ -1,0 +1,14 @@
+id = "seed-ph-py-notimpl"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a plain function that only raises NotImplementedError"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "code.placeholder"
+path = "svc/mail.py"
+line = 5
+tol = 1
+action = "fix"

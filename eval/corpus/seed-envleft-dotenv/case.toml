@@ -1,0 +1,16 @@
+id = "seed-envleft-dotenv"
+source = "seeded"
+language = "dotenv"
+origin = "authored from the documented rule: a local .env file that git does not ignore"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "secrets.env_not_ignored"
+path = ".env"
+action = "warn"
+
+[[untracked]]
+path = ".env"
+text = "MODE=dev\n"

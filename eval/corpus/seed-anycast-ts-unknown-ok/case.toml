@@ -1,0 +1,11 @@
+id = "seed-anycast-ts-unknown-ok"
+source = "seeded"
+language = "typescript"
+origin = "authored from the documented rule: a real type and the word any in a comment"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "suppress.type_cast"
+path = "src/item.ts"

@@ -1,0 +1,11 @@
+id = "seed-localdep-npm-registry-ok"
+source = "seeded"
+language = "json"
+origin = "authored from the documented rule: a package from the registry"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "deps.local_source"
+path = "package.json"

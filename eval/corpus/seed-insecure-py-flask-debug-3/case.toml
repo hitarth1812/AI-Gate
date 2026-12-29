@@ -1,0 +1,13 @@
+id = "seed-insecure-py-flask-debug-3"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: the debugger switched on"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "security.insecure_default"
+path = "app.py"
+line = 6
+action = "warn"

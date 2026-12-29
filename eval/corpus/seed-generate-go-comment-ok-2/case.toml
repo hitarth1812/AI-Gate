@@ -1,0 +1,11 @@
+id = "seed-generate-go-comment-ok-2"
+source = "seeded"
+language = "go"
+origin = "authored from the documented rule: a comment about go generate"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "code.generate_directive"
+path = "color/color.go"

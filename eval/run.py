@@ -277,7 +277,24 @@ def build_repo(case: Case, root: Path, env: dict, script: Path | None = None) ->
         git(repo, "merge", "--no-commit", "--no-ff", "topic", env=env, check=False)
     elif case.mode in ("range", "push", "ci"):
         git(repo, "commit", "-q", "--no-verify", "-m", "the change", env=env)
+    prepare(case, repo, env, script or ROOT / "aigate_lite.py")
     return repo
+
+
+def prepare(case: Case, repo: Path, env: dict, script: Path) -> None:
+    """What a person did in this clone before the check, for the rules that depend on it: `setup` runs aigate-lite commands as a
+    person whatever the case is run as (`["scope", "set", "src/**"]`, `["trust"]`, `["install"]`; a failing one is a mistake in the
+    case), `remove` deletes files afterwards (an installed hook) and `untracked` leaves files that were never added. The state goes
+    into this throw-away repository and the case's own cache folder."""
+    person = {k: v for k, v in env.items() if k not in STRIP}
+    for command in case.meta.get("setup", []):
+        subprocess.run([sys.executable, "-S", str(script), *command], cwd=repo, env=person, capture_output=True, check=True)
+    for path in case.meta.get("remove", []):
+        (repo / path).unlink()
+    for u in case.meta.get("untracked", []):
+        out = repo / u["path"]
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(fill(u["text"].encode()))
 
 
 def clean_checkout(case: Case, cache: Path):
@@ -447,6 +464,8 @@ def run_case(case: Case, script: Path, who: str, cache: Path, tmp_root: Path, cl
         args = ["ci", "--no-cache", "--format", "json"]
         env.update({"GITHUB_BASE_REF": "main", "GITHUB_EVENT_NAME": "pull_request", "GITHUB_EVENT_PATH": "", "GITHUB_OUTPUT": "",
                     "CI_MERGE_REQUEST_TARGET_BRANCH_NAME": "", "CI_MERGE_REQUEST_DIFF_BASE_SHA": ""})
+    elif case.mode == "hook":              # what the installed pre-commit hook runs: only then are the hooks themselves checked
+        args += ["--staged"]
     elif case.mode == "range":
         args += ["--range", "main..HEAD" if case.commits else "HEAD~1..HEAD"]
     elif case.mode == "push":              # the first push of a new branch to a remote that holds none of it (git's pre-push input)

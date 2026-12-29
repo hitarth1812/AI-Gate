@@ -1,0 +1,13 @@
+id = "seed-mutdef-py-list"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a list as default argument"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "code.mutable_default"
+path = "svc/tags.py"
+line = 5
+action = "warn"

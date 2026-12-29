@@ -1,0 +1,13 @@
+id = "seed-filelen-go-grown"
+source = "seeded"
+language = "go"
+origin = "authored from the documented rule: 822 lines, the limit is 800"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "size.file_length"
+path = "svc/rates.go"
+action = "warn"
+who = "agent"

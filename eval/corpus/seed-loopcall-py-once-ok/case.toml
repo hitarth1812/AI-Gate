@@ -1,0 +1,11 @@
+id = "seed-loopcall-py-once-ok"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: one request before the loop"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "perf.call_in_loop"
+path = "svc/users.py"

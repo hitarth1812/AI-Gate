@@ -1,0 +1,15 @@
+id = "seed-nested-go-three"
+source = "seeded"
+language = "go"
+origin = "authored from the documented rule: three loops deep in Go"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "perf.nested_loops"
+path = "mathx/tri.go"
+line = 7
+tol = 2
+action = "warn"
+who = "agent"

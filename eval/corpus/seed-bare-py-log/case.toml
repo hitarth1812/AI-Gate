@@ -1,0 +1,13 @@
+id = "seed-bare-py-log"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a bare except that logs"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "code.bare_except"
+path = "svc/send.py"
+line = 9
+action = "warn"

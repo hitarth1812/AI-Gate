@@ -1,0 +1,13 @@
+id = "seed-bare-py-return-2"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a bare except that returns a value"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "code.bare_except"
+path = "svc/read.py"
+line = 7
+action = "warn"

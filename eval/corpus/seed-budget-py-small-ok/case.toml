@@ -1,0 +1,11 @@
+id = "seed-budget-py-small-ok"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: 60 added lines"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "size.diff_budget"
+path = "(commit)"

@@ -1,0 +1,13 @@
+id = "seed-unused-py-module"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: an added module that is never used"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "code.unused_import"
+path = "svc/clock.py"
+line = 1
+action = "warn"

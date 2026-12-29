@@ -1,0 +1,13 @@
+id = "seed-scope-new-root-file"
+source = "seeded"
+language = "yaml"
+origin = "authored from the documented rule: a new file outside the declared task scope"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+setup = [["scope", "set", "src/**", "tests/**"]]
+
+[[must_fire]]
+rule = "scope.out_of_scope"
+path = "deploy.yml"
+action = "fix"

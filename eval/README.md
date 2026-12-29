@@ -76,7 +76,7 @@ source = "seeded"                   # real | seeded | adversarial | clean
 language = "python"
 origin = "..."                      # repo + commit SHA, or "ATLAS_OS audit ..."
 who = "both"                        # person | agent | both: whom the labels apply to (the invariants always apply to both)
-mode = "staged"                     # staged | range | push | ci | merge | detached | empty | clean | agent-hook
+mode = "staged"                     # staged | hook | range | push | ci | merge | detached | empty | clean | agent-hook
 label_status = "frozen"             # real cases start as "proposed" until the human approves the triage sheet
 messages = ["add tests for x"]      # commit messages, for review.claim_mismatch
 contested = false                   # excluded from every metric and from the ratchet until the human decides
@@ -109,6 +109,11 @@ the commit among the case's own commits (1 is the oldest), so a label can name i
 `[[symlink]] path/target`, `[[gitlink]] path/sha`, `[[transform]] path/kind` (`crlf mixed latin1 bom nul utf16`) and
 `[[generate]] path/kind/size` (`long_line binary deep_json deep_python many_lines many_files big_text empty`): content
 that is huge, binary or oddly encoded is made at run time and never committed.
+
+Some rules depend on what a person did in the clone before the check. `setup = [["scope", "set", "src/**"]]` runs aigate-lite commands
+as a person (`["trust"]` and `["install"]` work the same way), `remove = [".git/hooks/pre-commit"]` then deletes files, and
+`[[untracked]] path/text` leaves a file that was never added. `mode = "hook"` is `staged` run as the pre-commit hook does
+(`check --staged`), which is when the installed hooks are compared with their record. All of it stays in the case's throw-away repository.
 
 **No provider-shaped secret and no invisible character is stored.** Write `@@AWS@@`, `@@GHTOKEN@@`, `@@STRIPE@@`,
 `@@SLACK@@`, `@@SLACKKEY@@` (a Slack token with no documentation-placeholder run in it), `@@PEMBEGIN@@`/`@@PEMBODY@@`/`@@PEMEND@@`, `@@ZWSP@@`, `@@RLO@@`, `@@LRI@@`, `@@PDI@@`; `run.py` fills them in.

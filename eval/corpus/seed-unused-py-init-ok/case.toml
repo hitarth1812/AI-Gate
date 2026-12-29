@@ -1,0 +1,11 @@
+id = "seed-unused-py-init-ok"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a re-export listed in __all__"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "code.unused_import"
+path = "svc/__init__.py"
