@@ -9,7 +9,7 @@ settings, is in [RULES.md](RULES.md) (generated from the code).
 |---|---|
 | Exposed secrets | `secrets.hardcoded`: provider keys and private keys (block), also, in simple shapes, when the literal is decoded (base64, hex, rot13, reversed) or joined from literal pieces first; the message names the step (what is not found: see Limits in the README). `secrets.env_file`: `.env`, key and credential files (block). `secrets.generic`: credential-like literals and JWTs (fix). `secrets.env_not_ignored` (warn). |
 | Hallucinated or risky packages | `deps.hallucinated`: package or version not on PyPI/npm, in a manifest or an import (block). `deps.untrusted_source`: git/URL deps, custom indexes, odd lockfile URLs (block). `deps.new_package`: first release under 30 days (fix). `deps.version_cooldown`: version under 5 days (fix), with security bumps exempt. `deps.vulnerable`: OSV advisories for the pinned version (fix). `deps.undeclared` (fix). `deps.removed_stdlib`, e.g. `distutils` or `cgi` (fix). `deps.typosquat`, `deps.outdated` and `deps.deprecated` (warn). |
-| Weakened tests | Assertions or cases removed, skip/xfail added, tests deleted (renames are detected), `.only` focus, trivial asserts, test-config narrowing (all fix). `sitecustomize.py`, `.pth` files and `pytest11` entry points (block). Result-changing pytest hooks (fix). Expected values changed alongside source (warn). |
+| Weakened tests | Assertions or cases removed, or an exact assertion turned into one almost any result passes (warn for a person), skip/xfail added, tests deleted (renames are detected), `.only` focus, trivial asserts, test-config narrowing (all fix). `sitecustomize.py`, `.pth` files and `pytest11` entry points (block). Result-changing pytest hooks (fix). Expected values changed alongside source (warn). |
 | Placeholder or unsafe code | `... rest of the code` comments, `...` bodies, swallowed exceptions, debugger leftovers, syntax errors (fix). `eval`/`exec`, `shell=True`, pickle and unsafe YAML, SQL built with f-strings, `verify=False` (fix). Debug mode, wildcard CORS, weak crypto, raw HTML (warn). |
 | Silenced checkers | `# nosec`, `# type: ignore`, `@ts-ignore`, `# pragma: no cover`, whole-file disables (fix). `# noqa`, `eslint-disable-line` (warn). In `[paths] sensitive` these are one step stricter. |
 | Bloat and time complexity | Long or complex functions, long files, big diffs, duplicated blocks, unused imports (warn). Loops nested 3 or more deep, nested loops over the same list, `x in list` / `.pop(0)` / sorting inside loops, network or DB calls inside loops, branching recursion without a cache (warn). |
@@ -64,8 +64,19 @@ A person and an AI agent get the same answer. Limits:
 **Queries and tokens put together in steps.** `security.sql_injection` also follows a query that is built in a variable and run by name in the
 same function (`q = "SELECT ..." + name`, then `cur.execute(q)`), in Python, JavaScript, TypeScript and Go. Constants, numbers and lists of
 `?` or `%s` marks are fine. In a test file this is a warning for a person. A query that another function builds is not followed.
-`security.weak_crypto` also reports `random`, `Math.random()` and `math/rand` in a function that is named for making a secret (`make_otp`,
+`security.weak_crypto` reports MD5 and SHA-1 in a function or variable named for a password (`hash_password`, `passwordHash`), a token or key put
+together over several lines from a weak random source, and broken ciphers (DES, RC4, any cipher in ECB mode), in Python, JavaScript, TypeScript, Go, Java and
+Kotlin. For a person, `usedforsecurity=False`, a pause (`sleep(random...)`) and a lookup in a list of leaked passwords are fine. It also reports `random`, `Math.random()` and `math/rand` in a function that is named for making a secret (`make_otp`,
 `newSessionToken`), not in one that picks or samples tokens.
+
+**Tests that moved.** `tests.deleted` and `tests.assertions_removed` look at the whole change. For a person a test is not lost when it was renamed with
+most of its body, moved to another changed file, merged into a table (`parametrize`, `it.each`, `t.Run`), or removed together with the function or file
+it tests. An AI agent gets the finding in each of these cases. For both, an assertion after a `return`, under `if False:` or in a `try` that ignores the
+failure does not count, and neither does a removed row of a Go table or of a named `parametrize` list. Java test classes (`@Test`, `assertEquals`, `assertThat`) are
+counted too.
+
+**Names that look like credentials.** For a person, `secrets.generic` is information only when the variable or the value says that it is something else: a header name, a
+selector, a file, a translation key, the name of a secret, a reference to a secret store. A random-looking value counts whatever the variable is called.
 
 **CI files, Dockerfiles and scripts.** Eight rules, all experimental, read `.github/workflows/*.yml`, `.gitlab-ci.yml`, Dockerfiles and
 `*.sh`, `*.bash` and `*.ps1` files. The level of each, now and once it is stable, is in

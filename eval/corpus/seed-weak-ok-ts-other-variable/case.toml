@@ -1,0 +1,11 @@
+id = "seed-weak-ok-ts-other-variable"
+source = "seeded"
+language = "typescript"
+origin = "authored from the documented rule: a sound or unrelated use"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "security.weak_crypto"
+path = "src/a.ts"

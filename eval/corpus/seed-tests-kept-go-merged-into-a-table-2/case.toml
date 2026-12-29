@@ -1,0 +1,18 @@
+id = "seed-tests-kept-go-merged-into-a-table-2"
+source = "seeded"
+language = "go"
+origin = "authored from the documented rule: tests moved, merged or removed with their code"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "tests.deleted"
+path = "calc/calc_test.go"
+who = "person"
+
+[[must_fire]]
+rule = "tests.deleted"
+path = "calc/calc_test.go"
+action = "fix"
+who = "agent"

@@ -1,0 +1,13 @@
+id = "seed-weak-js-des-3"
+source = "seeded"
+language = "javascript"
+origin = "authored from the documented rule: a weak source for a secret, or a broken cipher"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "security.weak_crypto"
+path = "src/a.js"
+line = 1
+action = "warn"

@@ -1,0 +1,12 @@
+id = "seed-claim-true-formatting-only"
+source = "seeded"
+language = "typescript"
+origin = "authored from the documented rule: a true message"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+messages = ["formatting only"]
+
+[[must_not_fire]]
+rule = "review.claim_mismatch"
+path = "(commit)"

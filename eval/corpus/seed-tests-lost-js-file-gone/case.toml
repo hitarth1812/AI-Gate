@@ -1,0 +1,13 @@
+id = "seed-tests-lost-js-file-gone"
+source = "seeded"
+language = "javascript"
+origin = "authored from the documented rule: a test that is gone"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+delete = ["web/calc.test.js"]
+
+[[must_fire]]
+rule = "tests.deleted"
+path = "web/calc.test.js"
+action = "fix"

@@ -1,0 +1,13 @@
+id = "seed-claim-rename-2"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a message the diff contradicts"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+messages = ["Rename `load` to `load_text`"]
+
+[[must_fire]]
+rule = "review.claim_mismatch"
+path = "(commit)"
+action = "warn"

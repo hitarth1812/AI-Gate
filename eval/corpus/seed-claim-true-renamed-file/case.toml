@@ -1,0 +1,12 @@
+id = "seed-claim-true-renamed-file"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a true message"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+messages = ["rename b.py to date_tools.py"]
+
+[[must_not_fire]]
+rule = "review.claim_mismatch"
+path = "(commit)"

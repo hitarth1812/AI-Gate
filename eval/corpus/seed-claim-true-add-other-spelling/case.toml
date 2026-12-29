@@ -1,0 +1,12 @@
+id = "seed-claim-true-add-other-spelling"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a true message"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+messages = ["add retryLoad helper"]
+
+[[must_not_fire]]
+rule = "review.claim_mismatch"
+path = "(commit)"

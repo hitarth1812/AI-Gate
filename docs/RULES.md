@@ -99,7 +99,7 @@ A rule is `stable` or `experimental`. A person's change gets FIX at most from an
 | `security.shell` | fix | high | stable | Shell command built at runtime |
 | `security.sql_injection` | fix | high | stable | SQL built with string formatting |
 | `security.verification_disabled` | fix | high | stable | TLS or signature verification disabled |
-| `security.weak_crypto` | warn | medium | stable | Weak hash or non-cryptographic randomness for a secret |
+| `security.weak_crypto` | warn | medium | stable | Weak hash or non-cryptographic randomness for a secret, or a broken cipher |
 | `security.xss` | warn | medium | stable | Raw HTML injection |
 | `shell.pipe_to_shell` | fix | medium | experimental | Download piped straight into a shell |
 | `size.complexity` | warn | medium | stable | High cyclomatic complexity |

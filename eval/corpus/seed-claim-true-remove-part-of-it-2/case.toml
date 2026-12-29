@@ -1,0 +1,12 @@
+id = "seed-claim-true-remove-part-of-it-2"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a true message"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+messages = ["Remove `save` calls", "Remove `load` padding from callers", "Remove save option"]
+
+[[must_not_fire]]
+rule = "review.claim_mismatch"
+path = "(commit)"

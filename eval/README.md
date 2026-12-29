@@ -86,7 +86,7 @@ rule = "deps.hallucinated"
 path = "requirements.txt"
 line = 2                            # optional; `tol = N` allows N lines of difference
 action = "block"                    # optional: the exact action for a person; agent_action for an agent
-who = "agent"                       # optional: this label applies to "person", "agent" or "both" (default)
+who = "agent"                       # optional: this label applies to "person", "agent" or "both" (default); also for must_not_fire
 [[must_not_fire]]                   # a false-positive guard: no active finding with this rule on this path
 rule = "secrets.hardcoded"
 path = "app.py"

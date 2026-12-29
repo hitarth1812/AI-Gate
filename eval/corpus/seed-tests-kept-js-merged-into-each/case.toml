@@ -1,0 +1,18 @@
+id = "seed-tests-kept-js-merged-into-each"
+source = "seeded"
+language = "javascript"
+origin = "authored from the documented rule: tests moved, merged or removed with their code"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "tests.deleted"
+path = "web/calc.test.js"
+who = "person"
+
+[[must_fire]]
+rule = "tests.deleted"
+path = "web/calc.test.js"
+action = "fix"
+who = "agent"

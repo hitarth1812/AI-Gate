@@ -1,0 +1,12 @@
+id = "seed-claim-true-bump-pinned-sha"
+source = "seeded"
+language = "config"
+origin = "authored from the documented rule: a true message"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+messages = ["Bump acme/publish from 1.8.8 to 1.8.10"]
+
+[[must_not_fire]]
+rule = "review.claim_mismatch"
+path = "(commit)"

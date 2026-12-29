@@ -1,0 +1,13 @@
+id = "seed-claim-type-hints"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a message the diff contradicts"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+messages = ["Add type hints"]
+
+[[must_fire]]
+rule = "review.claim_mismatch"
+path = "(commit)"
+action = "warn"

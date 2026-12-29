@@ -1,0 +1,13 @@
+id = "seed-weak-ts-hashed-random"
+source = "seeded"
+language = "typescript"
+origin = "authored from the documented rule: a weak source for a secret, or a broken cipher"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "security.weak_crypto"
+path = "src/a.ts"
+line = 3
+action = "warn"

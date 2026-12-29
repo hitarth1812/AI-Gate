@@ -1,0 +1,12 @@
+id = "seed-assert-weaker-py-if-false"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: an assertion that can no longer fail"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "tests.assertions_removed"
+path = "tests/test_x.py"
+action = "fix"

@@ -1,0 +1,13 @@
+id = "seed-weak-go-rc4-3"
+source = "seeded"
+language = "go"
+origin = "authored from the documented rule: a weak source for a secret, or a broken cipher"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "security.weak_crypto"
+path = "src/a.go"
+line = 8
+action = "warn"

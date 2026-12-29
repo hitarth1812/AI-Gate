@@ -1,0 +1,12 @@
+id = "seed-assert-weaker-go-row-gone-2"
+source = "seeded"
+language = "go"
+origin = "authored from the documented rule: an assertion that can no longer fail"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "tests.assertions_removed"
+path = "t/len_test.go"
+action = "fix"
