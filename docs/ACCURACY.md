@@ -77,7 +77,7 @@ From a clone of the repository at the tag of this version, with Python 3.11 or l
 
 ```bash
 python3 eval/run.py
-python3 scripts/gen_accuracy.py --check
+python3 scripts/gen_accuracy.py --reproduce
 ```
 
-The first command measures and rewrites `eval/scoreboard.json`; the second says whether this page and the README still match it. The Python version and the date come from your run, so a difference in those two alone is expected. How the cases and labels work: [eval/README.md](../eval/README.md).
+The first command measures and rewrites `eval/scoreboard.json`; the second compares it with this page and prints every line that differs. The Python version and the date of your run are shown, not compared. How the cases and labels work: [eval/README.md](../eval/README.md).

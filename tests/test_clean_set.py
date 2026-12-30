@@ -149,6 +149,36 @@ def test_a_hand_edited_number_fails_the_check(tmp_path, monkeypatch, capsys):
     assert "docs/ACCURACY.md is out of date" in capsys.readouterr().err
 
 
+def test_a_stranger_with_another_python_and_day_reproduces_the_page(tmp_path, monkeypatch, capsys):
+    page, mine = tmp_path / "ACCURACY.md", tmp_path / "scoreboard.json"
+    monkeypatch.setattr(acc, "PAGE", page)
+    monkeypatch.setattr(acc, "BOARD", mine)
+    page.write_text(acc.page(board(clean_repositories=[ROW]), DATA), encoding="utf-8")
+    mine.write_text(json.dumps({**board(clean_repositories=[ROW]), "python": "3.14.1+local", "date": "2031-02-03"}), encoding="utf-8")
+    assert acc.main(["--reproduce"]) == 0
+    out = capsys.readouterr().out
+    assert "every number" in out and "published: Python 3.12.0 on 2030-01-02" in out and "this run:  Python 3.14.1+local on 2031-02-03" in out
+
+
+def test_a_number_that_differs_is_shown_next_to_the_published_one(tmp_path, monkeypatch, capsys):
+    page, mine = tmp_path / "ACCURACY.md", tmp_path / "scoreboard.json"
+    monkeypatch.setattr(acc, "PAGE", page)
+    monkeypatch.setattr(acc, "BOARD", mine)
+    page.write_text(acc.page(board(clean_repositories=[ROW]), DATA), encoding="utf-8")
+    other = board(clean_repositories=[{**ROW, "actions": {"block": 1, "warn": 4}}])
+    mine.write_text(json.dumps({**other, "python": "3.14.1"}), encoding="utf-8")
+    assert acc.main(["--reproduce"]) == 1
+    got = capsys.readouterr().out.splitlines()
+    assert [ln[:2] for ln in got if ln.startswith(("- ", "+ "))] == ["- ", "+ "]      # one row, and not the line with the Python version
+    assert any("| 2.000 |" in ln for ln in got if ln.startswith("- ")) and any("| 2.500 |" in ln for ln in got if ln.startswith("+ "))
+
+
+def test_reproduce_says_so_when_there_is_no_published_page(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(acc, "PAGE", tmp_path / "ACCURACY.md")
+    assert acc.main(["--reproduce"]) == 1
+    assert "docs/ACCURACY.md is missing" in capsys.readouterr().err
+
+
 def test_the_readme_and_the_docs_index_link_to_the_page():
     assert "docs/ACCURACY.md" in (ROOT / "README.md").read_text(encoding="utf-8")
     index = (ROOT / "docs" / "README.md").read_text(encoding="utf-8")

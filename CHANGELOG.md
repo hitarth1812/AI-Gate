@@ -24,6 +24,8 @@
 - **[docs/ACCURACY.md](docs/ACCURACY.md)**, generated from the scoreboard: the holdout, every clean repository with its commit, findings per
   1,000 lines, every rule, and how to reproduce it. The clean set grew from 13 to 25 public repositories, now with Rust and Java, chosen by
   a written rule that a script applies (`eval/clean_set.json`).
+- `python scripts/gen_accuracy.py --reproduce`: after `eval/run.py` on your machine, it says whether you measured the published numbers and prints every
+  line that differs. `--check`, which the page named before, also failed when only your Python version or the day differed.
 - A nightly fuzz run of the readers (`scripts/fuzz.py`), release checks that install the wheel with pipx, uv, the pre-commit framework and as
   a vendored file, and a workflow that checks this repository's own pull requests with the released action.
 

@@ -4,9 +4,11 @@
     python scripts/gen_accuracy.py            # print the README section
     python scripts/gen_accuracy.py --write    # replace the README section (between the accuracy markers) and write docs/ACCURACY.md
     python scripts/gen_accuracy.py --check    # exit 1 if either differs from what the scoreboard says
+    python scripts/gen_accuracy.py --reproduce    # after `eval/run.py` on another machine: do its numbers match the published page?
 
 The numbers come from `py eval/run.py` (see eval/README.md). Only values that are stable between runs appear here (no timings).
 """
+import difflib
 import json
 import re
 import sys
@@ -152,9 +154,9 @@ def page(board: dict, clean_set: dict) -> str:
             "## Reproduce it", "",
             "From a clone of the repository at the tag of this version, with Python 3.11 or later and git. The first run clones the "
             "clean repositories.", "",
-            "```bash", "python3 eval/run.py", "python3 scripts/gen_accuracy.py --check", "```", "",
-            "The first command measures and rewrites `eval/scoreboard.json`; the second says whether this page and the README still match "
-            "it. The Python version and the date come from your run, so a difference in those two alone is expected. How the cases and labels work: "
+            "```bash", "python3 eval/run.py", "python3 scripts/gen_accuracy.py --reproduce", "```", "",
+            "The first command measures and rewrites `eval/scoreboard.json`; the second compares it with this page and prints every line that "
+            "differs. The Python version and the date of your run are shown, not compared. How the cases and labels work: "
             "[eval/README.md](../eval/README.md).", ""]
     return "\n".join(out)
 
@@ -171,10 +173,35 @@ def splice(readme: str, new: str) -> str:
     return readme.replace(marker, new + "\n\n" + marker, 1)
 
 
+MADE = re.compile(r" on (Python \S+?(?: on \d{4}-\d\d-\d\d)?)\. These are results")
+
+
+def reproduce(measured: str) -> int:
+    """Compare the page a fresh scoreboard gives with the published one. The Python version and the day are shown, not compared."""
+    if not PAGE.is_file():
+        print("docs/ACCURACY.md is missing: nothing to compare with", file=sys.stderr)
+        return 1
+    published = PAGE.read_text(encoding="utf-8").replace("\r\n", "\n")
+    for label, text in (("published:", published), ("this run: ", measured)):
+        made = MADE.search(text)
+        print(f"{label} {made.group(1) if made else 'unknown'}")
+    old, new = (MADE.sub(". These are results", text).splitlines() for text in (published, measured))
+    diff = [ln for ln in list(difflib.unified_diff(old, new, lineterm="", n=0))[2:] if ln[:1] in "-+"]  # [2:]: without the two header lines
+    if not diff:
+        print("reproduced: every number in docs/ACCURACY.md is the same")
+        return 0
+    print("not the same (- published, + this run):")
+    for ln in diff:
+        print(f"{ln[0]} {ln[1:]}")
+    return 1
+
+
 def main(argv) -> int:
     board = json.loads(BOARD.read_text(encoding="utf-8"))
     new = section(board)
     page_text = page(board, json.loads(CLEAN_SET.read_text(encoding="utf-8")))
+    if "--reproduce" in argv:
+        return reproduce(page_text)
     text = README.read_text(encoding="utf-8").replace("\r\n", "\n")
     if "--write" in argv:
         README.write_text(splice(text, new), encoding="utf-8", newline="\n")
