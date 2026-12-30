@@ -373,7 +373,7 @@ ATTRIBUTION = f"aigate-lite by {__author__} · {__license__} · {__url__}"
 VERSION_LINE = f"aigate-lite {__version__} · by {__author__} · {__license__} · {__url__}"
 ATTRIBUTION_NOTICE = ("SPDX-License-Identifier: Apache-2.0", "Copyright (c) 2026 Hitarth Khatiwala")
 
-MAX_BYTES = 1_000_000  # files larger than this skip content checks
+MAX_BYTES = 2_000_000  # files larger than this skip content checks
 FILE_TIME_LIMIT = 0.0  # default of [gate] file_time_limit: seconds the per-file rules (not the secrets checks) may take for
                                  # one file; 0 = off, which it is unless the config sets it (a timed-out stage reports nothing for the file)
 HOOK_FILE_TIME_LIMIT = FILE_TIME_LIMIT  # the same in a hook run: one value, set in the config, applies everywhere

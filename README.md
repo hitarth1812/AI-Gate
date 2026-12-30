@@ -201,13 +201,13 @@ for anything wrong. Errors from other commands also end in a `fix:` line.
 - **Resource limits are never silent.** The per-file time limit is off by default, in the commit and push
   hooks too. `[gate] file_time_limit = 20` turns it on (a number of seconds, fractions are fine, `0` is off; an AI agent cannot
   change it: its config is read from HEAD). With a limit on, the rules of a timed-out stage are not reported for that file; the
-  file is listed and gets one `gate.not_scanned` finding (a WARN for a person, a FIX for an AI agent). A file over 1 MB is not parsed, a line over 4,000 characters is read by the provider-key patterns only,
+  file is listed and gets one `gate.not_scanned` finding (a WARN for a person, a FIX for an AI agent). A file over 2 MB is not parsed, a line over 4,000 characters is read by the provider-key patterns only,
   and a file that is not valid UTF-8 is read with replacement characters. All the secrets checks of a file (provider keys, folded,
-  split and encoded keys, generic secrets) run first for every file, outside the time limit, under a 30-second cap. Every file that was not fully scanned (binary, over 1 MB, a long line, not
+  split and encoded keys, generic secrets) run first for every file, outside the time limit, under a 30-second cap. Every file that was not fully scanned (binary, over 2 MB, a long line, not
   UTF-8, timed out) is counted: `3 files not fully scanned (use -v)` in the text report, `not_scanned` in the JSON. A binary
   file is only listed, with no finding (as before). Every other one also gets one `gate.not_scanned` finding: a WARN for a person, a FIX for an AI agent (it must not pass unscanned);
   a secrets scan that hits its cap is a FIX for a person and a BLOCK for an agent. Use `[paths] ignore` for generated files. The
-  1 MB and 4,000-character limits are fixed.
+  2 MB and 4,000-character limits are fixed.
 - **Offline:** if PyPI/npm can't be reached, dependency findings become `deps.unverified` warnings (a person sees one
   line with the count: package and vulnerability checks did NOT run; `-v` lists each one). Set `[gate] offline = "block"`
   to stop instead. A failure on your own machine (an unwritable `SSLKEYLOGFILE`, a file permission) is reported as that,

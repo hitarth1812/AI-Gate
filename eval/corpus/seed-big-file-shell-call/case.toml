@@ -1,0 +1,20 @@
+id = "seed-big-file-shell-call"
+source = "seeded"
+language = "python"
+origin = "seeded: a shell command built from a parameter in a 1.5 MB file"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "security.shell"
+path = "big.py"
+line = 5
+action = "fix"
+agent_action = "fix"
+
+[[generate]]
+path = "big.py"
+kind = "big_text"
+size = 1500000
+prefix = "import os\n\n\ndef show(name):\n    os.system('ls ' + name)\n\n\n"
