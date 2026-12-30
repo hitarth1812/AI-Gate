@@ -26,6 +26,8 @@
   a written rule that a script applies (`eval/clean_set.json`).
 - `python scripts/gen_accuracy.py --reproduce`: after `eval/run.py` on your machine, it says whether you measured the published numbers and prints every
   line that differs. `--check`, which the page named before, also failed when only your Python version or the day differed.
+- **Files up to 2 MB are read by every rule** (the limit was 1 MB). A larger file is still reported as not scanned, and its provider keys are still found. A one-line edit
+  to a 2 MB Python file took 8 seconds on Linux, and 19 on Windows with Python 3.12, whose parser is slow on files this big. `[paths] ignore` skips generated files.
 - A nightly fuzz run of the readers (`scripts/fuzz.py`), release checks that install the wheel with pipx, uv, the pre-commit framework and as
   a vendored file, and a workflow that checks this repository's own pull requests with the released action.
 

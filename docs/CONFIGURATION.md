@@ -35,7 +35,7 @@ secrets findings are kept:
 all the secrets checks (provider keys, folded, split and encoded keys, generic secrets) run first for every file, outside this
 limit, under a 30-second cap that `file_time_limit = 0` does not remove. An AI
 agent's change is judged by the config at HEAD, so it cannot change the limit. A bad value is reported as
-`gate.config_invalid` and the default is used. The 1 MB file size limit and the 4,000-character line limit are fixed (there is no
+`gate.config_invalid` and the default is used. The 2 MB file size limit and the 4,000-character line limit are fixed (there is no
 `max_file_kb` key). Setting `AIGATE_PROFILE_CHECKS=1` prints the 10 slowest (check, file) pairs of a run to stderr
 (`eval/run.py --slowest` collects them over the corpus; the nightly run prints them).
 

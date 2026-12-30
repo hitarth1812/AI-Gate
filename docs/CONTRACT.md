@@ -146,7 +146,7 @@ Top-level keys of `check` and `audit`: `tool`, `version`, `schema`, `schema_vers
 `provenance`, `config`, `verdict` (`pass | warn | fix | block`), `escalated`, `risk`, `exit_code`, `stats`, `notes`, `not_scanned`,
 `findings`.
 `not_scanned` is a list of `{"path": ..., "reason": ...}`, sorted by path then reason, one entry per file that was not fully
-scanned (an empty list when every file was). `reason` is one of `binary`, `oversize` (over 1 MB, not parsed), `long_line` (a line over
+scanned (an empty list when every file was). `reason` is one of `binary`, `oversize` (over 2 MB, not parsed), `long_line` (a line over
 4,000 characters: only the provider-key patterns read it), `undecodable` (not valid UTF-8) and `timed_out` (the per-file time limit,
 or the cap of the secrets checks, was reached). A file that is ignored by `[paths] ignore` or is a lockfile is not listed. A binary file is listed without a finding
 (for a person and for an AI agent). Every other reason also has one `gate.not_scanned` finding for the file (a WARN for a person, a FIX for an AI agent; for

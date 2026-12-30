@@ -356,3 +356,14 @@ say `who`, for a finding that only a person is spared; no older label changed.
 
 Holdout, 151 cases: 37 failing keys `{'UNDER': 9, 'FN': 20, 'FP': 7, 'OVER': 1}` before, 34 `{'UNDER': 9, 'FN': 18, 'FP': 6, 'OVER': 1}` after, agent-softer 0.
 Still weak there: `security.weak_crypto` (4 missed, 2 false alarms) and `secrets.generic` (3 false alarms). The own examples did not show why.
+
+## File size limit for 1.0 (2026-12-30)
+
+The limit above which a file is not parsed goes from 1,000,000 to 2,000,000 bytes. `aigate_lite.py` had 998,780 bytes, so the gate was about to stop reading its
+own file.
+
+Speed on one Windows machine, 20 file shapes (11 ordinary, 9 awkward), new file, 1 MB against 2 MB: 1.5 to 2.1 times the time, except real Python on Python
+3.12 for Windows: 2.6 times (11.8 to 31.0 s). There the interpreter's own parser takes 1.3 s for 1 MB and 5.9 s for 2 MB; Python 3.11, 3.13 and 3.14 on Windows take
+0.6 to 0.8 s for 2 MB. A one-line edit to a real 2 MB Python file: 8.4 s on Linux, 18.8 s on Windows with Python 3.12.
+
+Training: 2 new cases (`adv-key-over-the-size-limit`, `seed-big-file-shell-call`). 735 cases, failures none, agent-softer 0. Holdout: 34 failing keys, as before.

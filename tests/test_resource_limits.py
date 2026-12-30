@@ -58,13 +58,13 @@ def reasons(res):
 
 
 def oversize(repo, path="big/data.json"):
-    """A file over 1 MB made of 1,100 lines of words, none over the line limit. (A run of one letter is not cheap to scan: the
+    """A file over 2 MB made of 2,100 lines of words, none over the line limit. (A run of one letter is not cheap to scan: the
     value patterns take about 40 ms for 1,000 characters of it, so it is words.)"""
-    repo.write(path, WORDS * 1100)
+    repo.write(path, WORDS * 2100)
 
 
 def mixed_files(repo):
-    """One file for each reason: binary, oversize (over 1 MB), a long line, not UTF-8, and one that the test variable slows."""
+    """One file for each reason: binary, oversize (over 2 MB), a long line, not UTF-8, and one that the test variable slows."""
     put(repo, "assets/logo.bin", PNG)
     oversize(repo)
     repo.write("src/long.py", "# " + "y" * 5000 + "\nx = 1\n")
@@ -126,7 +126,7 @@ def test_person_gets_a_warning_and_an_agent_a_fix_for_the_same_file(repo):
 
 def test_an_agent_adding_a_huge_or_slow_file_does_not_get_its_change_past_the_scan(repo):
     base(repo, MID)
-    oversize(repo)                                                              # over 1 MB: not parsed
+    oversize(repo)                                                              # over 2 MB: not parsed
     repo.write("slow/a.py", TODO)
     repo.add()
     agent = check(repo, env={SLOW: "code.todo@slow/*"}, who="agent")
@@ -297,6 +297,40 @@ def test_a_key_on_a_two_megabyte_line_is_still_found_and_the_file_is_listed(repo
         assert reasons(res) == {"big.py": "oversize"}
 
 
+def shell_call(size):
+    """`size` bytes of ordinary Python that starts with one shell injection."""
+    head, line = "import os\n\n\ndef show(name):\n    os.system('ls ' + name)\n\n\n", "print('padding line')\n"
+    text = head + line * ((size - len(head)) // len(line))
+    return text + "#" * (size - len(text) - 1) + "\n"
+
+
+def test_a_file_between_one_and_two_megabytes_is_read_by_every_rule(repo):
+    base(repo, NOLIMIT)
+    repo.write("big.py", shell_call(1_500_000))
+    repo.add()
+    for who in (None, "agent"):
+        res = check(repo, who=who)
+        assert one(res, "security.shell", "big.py")["line"] == 5
+        assert res["not_scanned"] == [] and not find(res, "gate.not_scanned")
+
+
+def test_the_size_limit_is_two_million_bytes_exactly(repo):
+    base(repo, NOLIMIT)
+    repo.write("at.py", shell_call(2_000_000))
+    repo.write("over.py", shell_call(2_000_001))
+    repo.add()
+    assert [(repo.path / n).stat().st_size for n in ("at.py", "over.py")] == [2_000_000, 2_000_001]
+    for who in (None, "agent"):
+        res = check(repo, who=who)
+        assert {f["path"] for f in find(res, "security.shell")} == {"at.py"}
+        assert reasons(res) == {"over.py": "oversize"}
+        assert one(res, "gate.not_scanned", "over.py")["action"] == ("fix" if who else "warn")
+
+
+def test_the_tool_can_check_its_own_file():
+    assert (ROOT / "aigate_lite.py").stat().st_size <= aigate.MAX_BYTES * 3 // 4       # time to notice before it is skipped
+
+
 def test_the_reasons_are_the_documented_five():
     assert set(aigate.NOT_SCANNED_REASONS) == REASONS
 
@@ -453,7 +487,7 @@ def test_an_oversize_file_is_not_hidden_by_a_warm_cache(repo):
 def test_existing_skips_keep_every_finding_they_had(repo):
     base(repo, NOLIMIT)
     repo.write("a/long.py", f'KEY = "{AWS}"  # ' + "x" * 6000 + "\n")              # a key on a long line
-    repo.write("b/big.js", f'var KEY = "{AWS}";\n' + ("// " + WORDS) * 1100)       # a key in an oversize file
+    repo.write("b/big.js", f'var KEY = "{AWS}";\n' + ("// " + WORDS) * 2100)       # a key in an oversize file
     put(repo, "c/latin.py", f'KEY = "{AWS}"  # caf\xe9\n'.encode("latin-1"))       # a key, not UTF-8
     put(repo, "d/blob.dat", f"{AWS}\n".encode() + b"\x00" * 40)                    # a key-shaped run in a binary file
     repo.add()
@@ -480,7 +514,7 @@ def test_contract_and_docs_name_the_key_the_rule_and_the_limits():
     contract = (ROOT / "docs" / "CONTRACT.md").read_text(encoding="utf-8")
     assert "not_scanned" in contract and "gate.not_scanned" in contract
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "file_time_limit" in readme and "1 MB" in readme
+    assert "file_time_limit" in readme and "2 MB" in readme
     assert "file_time_limit" in (ROOT / "docs" / "CONFIGURATION.md").read_text(encoding="utf-8")
     assert "file_time_limit" in (ROOT / "examples" / "lite.toml").read_text(encoding="utf-8")
 
