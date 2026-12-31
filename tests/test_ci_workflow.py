@@ -70,10 +70,22 @@ def test_the_serial_marker_is_registered():
 
 # ---- the two tiers ------------------------------------------------------------------------------------------------
 
+def all_parts(parts) -> bool:
+    """Do these parts ("1/3", "2/3", "3/3") name every part exactly once?"""
+    count = len(parts)
+    return count > 0 and sorted(parts) == [f"{i}/{count}" for i in range(1, count + 1)]
+
+
 def test_pull_requests_and_pushes_to_main_run_four_legs_and_nothing_scheduled():
     text = text_of(CI)
-    legs = re.findall(r"\{os: ([\w.-]+), python: \"([\d.]+)\"\}", jobs(text)["test"])
-    assert len(legs) == 4 and set(legs) == PULL_REQUEST_LEGS, legs
+    entries = re.findall(r"\{os: ([\w.-]+), python: \"([\d.]+)\", part: \"(\d/\d)\"\}", jobs(text)["test"])
+    assert len(entries) == jobs(text)["test"].count("{os:")          # no entry of another shape
+    legs = {}
+    for system, python, part in entries:
+        legs.setdefault((system, python), []).append(part)
+    assert set(legs) == PULL_REQUEST_LEGS, legs
+    assert all(all_parts(parts) for parts in legs.values()), legs          # no part of a leg is missing or runs twice
+    assert len(legs[("windows-latest", "3.12")]) == 3 and len(legs[("macos-latest", "3.12")]) == 2, legs
     assert "schedule:" not in code(text) and "\n  push:\n    branches: [main]\n" in text and "\n  pull_request:\n" in text
     assert "os: [" not in jobs(text)["test"]          # no cross product next to the listed legs
 
@@ -88,6 +100,36 @@ def test_the_nightly_run_has_all_twelve_legs_and_can_be_started_by_hand():
     assert PULL_REQUEST_LEGS <= legs
     assert re.search(r'^  schedule:\n    - cron: "[^"\n]+"\n', text, re.M) and "\n  workflow_dispatch:\n" in text
     assert "pull_request" not in code(text)
+
+
+def test_the_nightly_run_has_every_part_of_every_leg():
+    test_job = code(jobs(text_of(FULL))["test"])
+    assert all_parts(re.findall(r'"([^"]*)"', re.search(r"^\s+part: \[(.*)\]$", test_job, re.M).group(1)))
+    assert "include:" not in test_job and "exclude:" not in test_job
+
+
+@pytest.mark.parametrize("path", [CI, FULL], ids=lambda p: p.name)
+def test_a_leg_runs_the_files_of_its_part_and_its_timing_tests_once(path):
+    job = code(jobs(text_of(path))["test"])
+    parallel, serial = pytest_steps(job)
+    assert parallel == 'python -m pytest -q -n auto -m "not serial" $(python scripts/test_part.py ${{ matrix.part }})'
+    assert serial == "python -m pytest -q -m serial" and f"        if: startsWith(matrix.part, '1/')\n        run: {serial}\n" in job
+    assert re.search(r"^\s+name: .*\$\{\{ matrix\.part \}\}", job, re.M)
+    upload = job[job.index("actions/upload-artifact"):]          # two parts must not upload a file of the same name
+    assert "name: bench-${{ matrix.os }}" in upload and job.count("startsWith(matrix.part, '1/')") >= 2
+
+
+def test_the_nightly_run_starts_the_tool_from_its_source_and_pull_requests_from_compiled_code():
+    assert re.search(r'^\s+AIGATE_TEST_FROM_SOURCE: "1"$', code(jobs(text_of(FULL))["test"]), re.M)
+    assert "AIGATE_TEST_FROM_SOURCE" not in text_of(CI)
+
+
+def test_the_parts_of_the_evaluation_job_run_next_to_each_other_and_leave_no_step_out():
+    job = code(jobs(text_of(CI))["eval"])
+    assert re.search(r"^\s+part: \[check, cache\]$", job, re.M) and "fail-fast: false" in job
+    steps = re.findall(r"^ +- name: .*\n +if: matrix\.part == '(\w+)'\n +run: python (eval/run\.py --(?:check|cache-compare)) ", job, re.M)
+    assert steps == [("check", "eval/run.py --check"), ("check", "eval/run.py --check"), ("cache", "eval/run.py --cache-compare")], steps
+    assert job.count("eval/run.py") == 3
 
 
 def test_the_nightly_run_opens_an_issue_when_a_leg_fails_with_no_other_permission():

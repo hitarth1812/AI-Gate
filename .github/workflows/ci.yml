@@ -2,6 +2,7 @@ name: ci
 
 # Pull requests and pushes to main run four legs (the cheap checks first, then Ubuntu 3.11 and 3.14, Windows 3.12 and
 # macOS 3.12). The full matrix (3 systems x Python 3.11 to 3.14) is ci-full.yml: nightly, and by hand before a release.
+# The slow systems split the test files over several machines (scripts/test_part.py); every file runs in exactly one part.
 
 on:
   push:
@@ -45,18 +46,21 @@ jobs:
         run: python aigate_lite.py check --all --offline -q
 
   test:
-    name: ${{ matrix.os }} / py${{ matrix.python }}
+    name: ${{ matrix.os }} / py${{ matrix.python }} (part ${{ matrix.part }})
     needs: fast
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60          # generous until the parallel run is measured on every runner type
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-latest, python: "3.11"}
-          - {os: ubuntu-latest, python: "3.14"}
-          - {os: windows-latest, python: "3.12"}
-          - {os: macos-latest, python: "3.12"}
+          - {os: ubuntu-latest, python: "3.11", part: "1/1"}
+          - {os: ubuntu-latest, python: "3.14", part: "1/1"}
+          - {os: windows-latest, python: "3.12", part: "1/3"}
+          - {os: windows-latest, python: "3.12", part: "2/3"}
+          - {os: windows-latest, python: "3.12", part: "3/3"}
+          - {os: macos-latest, python: "3.12", part: "1/2"}
+          - {os: macos-latest, python: "3.12", part: "2/2"}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -73,22 +77,25 @@ jobs:
       - name: Install pinned test tools
         run: python -m pip install -r requirements-dev.txt
       - name: pyflakes
+        if: startsWith(matrix.part, '1/')
         run: python -m pyflakes aigate_lite.py
       - name: pytest (in parallel; the tests marked serial run in the next step)
-        run: python -m pytest -q -n auto -m "not serial"
+        run: python -m pytest -q -n auto -m "not serial" $(python scripts/test_part.py ${{ matrix.part }})
       - name: pytest (the tests marked serial, such as timing limits, one at a time)
+        if: startsWith(matrix.part, '1/')
         run: python -m pytest -q -m serial
       - name: Self-scan (the gate on its own repository)
+        if: startsWith(matrix.part, '1/')
         env:
           AIGATE_PROVENANCE: human
         run: python aigate_lite.py check --all --offline -q
       - name: Benchmark smoke (informational)
-        if: matrix.python == '3.12'
+        if: matrix.python == '3.12' && startsWith(matrix.part, '1/')
         continue-on-error: true
         timeout-minutes: 10
         run: python bench/bench.py --runs 5 --json bench-smoke.json
       - name: Upload benchmark
-        if: matrix.python == '3.12'
+        if: matrix.python == '3.12' && startsWith(matrix.part, '1/')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bench-${{ matrix.os }}
@@ -96,10 +103,14 @@ jobs:
           if-no-files-found: ignore
 
   eval:
-    name: evaluation corpus (the fixed yardstick; fails on any regression against eval/ratchet.json)
+    name: evaluation corpus, ${{ matrix.part }} (the fixed yardstick; fails on any regression against eval/ratchet.json)
     needs: fast
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [check, cache]     # the check itself, and the comparison with the result cache off and on: next to each other
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -113,10 +124,13 @@ jobs:
       - name: Install pinned test tools
         run: python -m pip install -r requirements-dev.txt
       - name: Evaluation corpus
+        if: matrix.part == 'check'
         run: python eval/run.py --check --no-write --families real,seeded,adversarial
       - name: Two clean repositories from their recorded registry snapshots (the smallest two; clone and replay, no registry lookup)
+        if: matrix.part == 'check'
         run: python eval/run.py --check --no-write --case clean-go-mux --case clean-rs-log
       - name: The result cache changes nothing (every training case with the cache off, then on twice; person and agent; any difference fails)
+        if: matrix.part == 'cache'
         run: python eval/run.py --cache-compare --families real,seeded,adversarial
 
   perf-budget:
