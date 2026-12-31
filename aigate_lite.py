@@ -8236,24 +8236,63 @@ TABLE_ROW = _lazy(r"^\s*(?:[\[{(].*[\])}]\s*,?|(?:\"[^\"]+\"|`[^`]+`)\s*:\s*\{.*
 EACH = _lazy(r"\b(?:it|test|describe)(?:\.\w+)*\.each\b|\bt\.Run\(|\brange\s+\w*(?:tests?|cases?|tt)\b", re.I)
 
 
+def _js_table_tests(text) -> list:
+    """[(line, title)] of the table tests (`it.each(rows)('title', fn)`) of a file. The title may be on a later line; None when it is not
+    a plain string or the table cannot be read."""
+    out = []
+    for m in JS_TABLE_TEST.finditer(text or ""):
+        i, depth, quote = m.end() - 1, 0, None
+        while i < len(text):  # to the end of the table: `(...)` or a template literal
+            c = text[i]
+            if quote:
+                if c == "\\":
+                    i += 1
+                elif c == quote:
+                    quote = None
+            elif c in "'\"`":
+                quote = c
+            elif c == "/" and text[i + 1:i + 2] in ("/", "*"):
+                end = text.find("\n" if text[i + 1] == "/" else "*/", i + 2)
+                i = end if end >= 0 else len(text)
+            elif c in "([{":
+                depth += 1
+            elif c in ")]}":
+                depth -= 1
+            i += 1
+            if depth == 0 and quote is None:
+                break
+        t = JS_TABLE_TITLE.match(text, i)
+        out.append((text.count("\n", 0, m.start()) + 1, t.group("t") if t else None))
+    return out
+
+
+def _js_titles(ctx, fc, which, lines=None) -> set:
+    """The titles of the plain and table tests on `lines` ({number: text}) of a file, or in all of it. A table test whose title cannot be
+    read gets a mark of its own that equals no other title."""
+    text = (ctx.new_text(fc) if which == "new" else ctx.old_text(fc)) or ""
+    plain = JS_TITLE.finditer(text) if lines is None else (m for t in lines.values() for m in [JS_TITLE.search(t)] if m)
+    tables = _js_table_tests(text) if JS_TABLE_TEST.search(text) else []
+    return {m.group("t") for m in plain} | {t or (fc.path, which, ln) for ln, t in tables if lines is None or ln in lines}
+
+
 def _person_js_kept(ctx, fc, lost: int, tests) -> bool:
     """The lost cases have their titles in another changed test file, became rows of a table, or named code that is gone."""
     if _tests_removed_code(ctx, fc):
         return True
     removed = [t for _n, t in fc.removed]
-    titles = {m.group("t") for t in removed for m in [JS_TITLE.search(t)] if m}
+    titles = _js_titles(ctx, fc, "old", dict(fc.removed))
     if fc.deleted:
-        titles |= {m.group("t") for m in JS_TITLE.finditer(ctx.old_text(fc) or "")}
+        titles |= _js_titles(ctx, fc, "old")
         lost = len(titles)
-    others = {m.group("t") for o in tests if not o.deleted and (o is not fc) for t in o.added.values() for m in [JS_TITLE.search(t)] if m}
+    others = set().union(*(_js_titles(ctx, o, "new", o.added) for o in tests if not o.deleted and o is not fc))
     if titles and len(titles & others) >= max(lost, 1):
         return True
     if _table_gain(fc) >= max(lost, 1):
         return True
     names, block, about = _removed_names(ctx), [], 0
     for t in [*removed, "it('"] if names and not fc.deleted else ():
-        if JS_TEST.search(t):
-            about += bool(names & set(re.findall(r"[A-Za-z_$]\w+", "\n".join(block)))) and bool(JS_TEST.search(block[0]))
+        if JS_ANY_TEST.search(t):
+            about += bool(names & set(re.findall(r"[A-Za-z_$]\w+", "\n".join(block)))) and bool(JS_ANY_TEST.search(block[0]))
             block = []
         block.append(t)
     return about >= max(lost, 1)
@@ -8279,6 +8318,10 @@ JS_EXACT = re.compile(r"\.(?:toBe|toEqual|toStrictEqual|toMatchObject|toHaveBeen
 JS_VAGUE = re.compile(r"\.(?:toBeDefined|toBeTruthy|toHaveBeenCalled|toBeInstanceOf)\s*\(|\.not\.(?:toBeNull|toBeUndefined|toBe\(\s*(?:null|undefined)|toThrow)\b|"
         r"\.(?:toBe|toEqual)\s*\(\s*expect\.any\w*")
 JS_TEST = re.compile(r"\b(?:(?:it|test)(?:\.(?:only|skip|todo|concurrent|failing))?|xit|fit|xtest)\s*\(\s*['\"`]")
+# A table test: `it.each(rows)('title', fn)`, test.each`table`('title', fn), `it.for(rows)(...)`. One test each; `describe.each` is a group.
+JS_TABLE_TEST = re.compile(r"\b(?:it|test)(?:\.(?:only|skip|concurrent|failing))*\.(?:each|for)\s*(?:<[^()`;]{0,200}>\s*)?[(`]")
+JS_TABLE_TITLE = _lazy(r"\s*\(\s*(?P<q>['\"`])(?P<t>(?:\\.|(?!(?P=q)).)+)(?P=q)")
+JS_ANY_TEST = _lazy(f"{JS_TEST.pattern}|{JS_TABLE_TEST.pattern}")
 OTHER_SKIP = re.compile(r"\bt\.Skip(?:Now|f)?\(|@Disabled\b|@Ignore\b")
 JS_TEST_CONFIG = re.compile(r"testPathIgnorePatterns|coveragePathIgnorePatterns|modulePathIgnorePatterns|"
         r"passWithNoTests|coverageThreshold|testMatch|testRegex|coverage\.exclude")
@@ -8367,15 +8410,19 @@ def check_tests(ctx) -> list:
                 added = "\n".join(fc.added.values())
                 lost_asserts = len(JS_ASSERT.findall(removed)) - len(JS_ASSERT.findall(added))
                 lost_tests = len(JS_TEST.findall(removed)) - len(JS_TEST.findall(added))
+                lost_tables = len(JS_TABLE_TEST.findall(removed)) - len(JS_TABLE_TEST.findall(added))
             else:
                 lost_asserts = _count(old_lx, JS_ASSERT, fc.removed) - _count(lx, JS_ASSERT, fc.added.items())
                 lost_tests = _count(old_lx, JS_TEST, fc.removed) - _count(lx, JS_TEST, fc.added.items())
+                lost_tables = _count(old_lx, JS_TABLE_TEST, fc.removed) - _count(lx, JS_TABLE_TEST, fc.added.items())
                 loose = _count(lx, JS_VAGUE, fc.added.items()) - _count(old_lx, JS_VAGUE, fc.removed)
                 if lost_asserts <= 0 < loose and _count(old_lx, JS_EXACT, fc.removed) > _count(lx, JS_EXACT, fc.added.items()):
                     f = make("tests.assertions_removed", fc.path, None, "an assertion on the expected value became one that almost any "
                             "result passes", key="js-vague")
                     f.human = "warn"
                     out.append(f)
+            # an AI agent keeps the count of plain tests: a rewrite as a table test is a finding for it, as before
+            lost_tests = max(lost_tests + lost_tables, lost_tests if ctx.agent else 0)
             if fc.ext in JVM_EXTS:
                 def net(rx):
                     before, after = ([t for t in rows if not COMMENT_LINE.match(t)] for rows in ([t for _n, t in fc.removed], fc.added.values()))
@@ -8390,7 +8437,7 @@ def check_tests(ctx) -> list:
                         key="js-asserts"))
         elif fc.deleted and fc.ext not in PY_EXTS:
             text = ctx.old_text(fc) or ""
-            if (JS_TEST.search(text) or "func Test" in text or "@Test" in text) and (ctx.agent or not _person_js_kept(ctx, fc, 0, tests)):
+            if (JS_ANY_TEST.search(text) or "func Test" in text or "@Test" in text) and (ctx.agent or not _person_js_kept(ctx, fc, 0, tests)):
                 out.append(make("tests.deleted", fc.path, None, "test file deleted", key="file"))
 
     for fc in ctx.changes:
