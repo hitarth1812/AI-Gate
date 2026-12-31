@@ -40,6 +40,8 @@ DISCARDED = {
     "last-in-a-block": "  if (p) { reader.cancel().catch(() => {}) }\n",
     "if-without-braces": "  if (p) reader.cancel().catch(() => {});\n  else await reader.close().catch(() => {});\n",
     "after-a-comment": "  done(); // it's over\n  /* now */ reader.cancel().catch(() => {}); // ignore\n",
+    "private-name": "  if (p) await this.#stop().catch(() => {});\n  await this.#ctx.#link.list(1).catch(() => {});\n",
+    "void-arrow": "  const open = () => void reader.cancel().catch(() => {});\n",
     "in-an-arrow-body": "  xs.forEach((r) => {\n    r.cancel().catch(() => {});\n  });\n",
 }
 
@@ -64,6 +66,8 @@ USED = {
     "argument": "  await Promise.all([p, reader.cancel().catch(() => {})]);\n",
     "last-argument": "  done(\n    p,\n    reader.cancel().catch(() => {})\n  );\n",
     "object-value": "  done({\n    a: reader.cancel().catch(() => {}),\n  });\n",
+    "private-name-assigned": "  const a = await this.#stop().catch(() => {});\n",
+    "private-name-argument": "  this.#close(p.catch(() => {}));\n",
     "arrow-value": "  xs.map((r) => r.cancel().catch(() => {}));\n",
     "arrow-value-next-line": "  const f = (r: any) =>\n    r.cancel().catch(() => {});\n",
     "or": "  const a = p || reader.cancel().catch(() => {});\n",

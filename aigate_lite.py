@@ -9531,7 +9531,7 @@ _SQL_WORD = _lazy(r"(?i)\b(?:select|insert|update|delete)\b")
 
 
 _JS_OPEN = {")": "(", "]": "[", "}": "{"}
-_JS_WORD_BACK = _lazy(r"[\w$]+\Z")
+_JS_WORD_BACK = _lazy(r"#?[\w$]+\Z")
 _JS_GENERIC_BACK = _lazy(r"<[\w\s,.|&\[\]]*>\Z")
 # A statement cannot start after these words (after `else` and `do` it can); on a line of their own they still wait for an operand.
 _JS_WANTS_VALUE = frozenset("return throw yield typeof delete in of instanceof new await void case extends as satisfies default export const let var =".split())
@@ -9594,6 +9594,8 @@ def _js_discarded(lx, start, end) -> bool:
         w = _JS_WORD_BACK.search(ct, max(floor, j - 20), j)
         if not w or w.group(0) not in ("await", "void", "new"):
             break
+        if w.group(0) == "void":
+            return True  # whatever stands before it gets `undefined`, never the promise
         i = w.start()
     if j <= floor:
         return floor == 0
