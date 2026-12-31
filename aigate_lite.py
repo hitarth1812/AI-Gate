@@ -10839,6 +10839,16 @@ def _summary(res: Result, active, allowed, baselined, stage, sym, s, verbose=Fal
 
 
 AGENT_ASK = "stop and ask the human: a person must add the allow entry"
+# What an AI agent reads instead of a rule's hint, where the hint names AIGATE_ALLOW: that variable is ignored for an agent.
+AGENT_HINTS = {
+    "tests.assertions_removed": "Restore them. If the behaviour change is intended, stop and ask the human.",
+    "tests.deleted": "Restore it. If it was renamed or moved on purpose, stop and ask the human.",
+}
+
+
+def rule_hint(rule, agent) -> str:
+    """The general hint of a rule, for an AI agent or a person."""
+    return AGENT_HINTS.get(rule, RULES[rule].hint) if agent else RULES[rule].hint
 
 
 def shown_hint(res, f):
@@ -10850,6 +10860,8 @@ def shown_hint(res, f):
         return "Unstage it, or stop and ask the human to widen the scope."  # an agent cannot change its own scope
     if res.provenance[0] == "agent" and f.rule == "gate.not_scanned":  # it cannot edit .aigate/ either
         return "Split or shrink the file, or stop and ask the human to add it to [paths] ignore or raise [gate] file_time_limit."
+    if res.provenance[0] == "agent" and f.rule in AGENT_HINTS:
+        return AGENT_HINTS[f.rule]
     return f.hint
 
 
@@ -11314,7 +11326,7 @@ def report_json(res: Result, view=None) -> None:
         "not_scanned": res.not_scanned,
         "findings": [{"rule": f.rule, "action": f.action, "severity": f.meta.severity, "confidence": f.meta.confidence,
                       "path": f.path, "line": f.line, "message": f.message,
-                "hint": (shown_hint(res, f) if f.rule in ("scope.out_of_scope", "gate.not_scanned") else f.hint) or f.meta.hint,
+                "hint": (shown_hint(res, f) if f.rule in ("scope.out_of_scope", "gate.not_scanned", *AGENT_HINTS) else f.hint) or f.meta.hint,
                       "fingerprint": f.fingerprint, "legacy_fingerprint": f.legacy_fingerprint,
                       "sensitive_path": f.sensitive, "allowed": f.allowed, "maturity": f.maturity}
                      for f in shown],
@@ -11356,7 +11368,8 @@ def report_sarif(res: Result) -> None:
         if f.allowed:
             r["suppressions"] = [{"kind": "external", "justification": f.allowed}]
         results.append(r)
-    rules = [{"id": rid, "shortDescription": {"text": RULES[rid].title}, "help": {"text": RULES[rid].hint},
+    agent = res.provenance[0] == "agent"
+    rules = [{"id": rid, "shortDescription": {"text": RULES[rid].title}, "help": {"text": rule_hint(rid, agent)},
               "defaultConfiguration": {"level": level.get(RULES[rid].action, "note")},
               "properties": {"severity": RULES[rid].severity, "confidence": RULES[rid].confidence,
                              "maturity": RULES[rid].maturity}} for rid in used]
@@ -13231,7 +13244,7 @@ def review_report(res: Result) -> dict:
 
     def row(f):
         return {"rule": f.rule, "action": f.action, "severity": f.meta.severity, "confidence": f.meta.confidence,
-                "path": f.path, "line": f.line, "message": f.message, "fix": first_sentence(f.hint or f.meta.hint),
+                "path": f.path, "line": f.line, "message": f.message, "fix": first_sentence(f.hint or rule_hint(f.rule, res.provenance[0] == "agent")),
                 "fingerprint": f.fingerprint}
     funcs = info.get("functions") or []
     good = []
@@ -13304,7 +13317,7 @@ def render_review_text(rep) -> str:
     for f in rep["should_check"]:
         by_rule[f["rule"]].append(f)
     for rule, group in by_rule.items():
-        general = first_sentence(RULES[rule].hint)
+        general = first_sentence(rule_hint(rule, rep["provenance"]["kind"] == "agent"))
         out.append(f"  {rule} ({len(group)})" + (f"  fix: {general}" if general else ""))
         out += [f"    - {_where(f)}  {f['message']}" + (f" ({f['fix']})" if f["fix"] and f["fix"] != general else "")
                 for f in group]
@@ -13329,7 +13342,7 @@ def render_review_md(rep) -> str:
     for f in rep["should_check"]:
         by_rule[f["rule"]].append(f)
     for rule, group in by_rule.items():
-        general = first_sentence(RULES[rule].hint)
+        general = first_sentence(rule_hint(rule, rep["provenance"]["kind"] == "agent"))
         out.append(f"- **`{rule}`** ({len(group)})" + (f" - fix: {general}" if general else ""))
         out += [f"  - `{_where(f)}` - {f['message']}" + (f" ({f['fix']})" if f["fix"] and f["fix"] != general else "")
                 for f in group]
