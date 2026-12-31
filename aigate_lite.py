@@ -5783,6 +5783,27 @@ GATE_FILES = (".aigate/**", ".pre-commit-config.yaml", ".husky/**", "lefthook.ym
               ".lefthook.yml", ".github/workflows/**", ".gitlab-ci.yml", ".claude/settings.json", ".claude/settings.local.json")
 
 
+NOTICE_SHA256 = "ff90ffce7ca74860676cb6781ee4ab3487c9ed0ef0324d75d1d4779dc2198930"  # the NOTICE file `setup` copies next to the gate
+
+
+def written_by_setup(ctx, fc) -> bool:
+    """A file `setup` writes, newly added in the commit that brings the first config, with exactly the content this version writes (the
+    config of one of the presets for this project, the gate file a person approved here, its NOTICE). Read from the index."""
+    if ctx.mode != "staged" or fc.status != "A" or fc.symlink or ctx.repo.read("HEAD:" + CONFIG_PATH) is not None:
+        return False
+    if fc.path not in (CONFIG_PATH, GATE_REL, ".aigate/NOTICE"):
+        return False
+    data = ctx.repo.read(fc.new_spec)
+    if data is None:
+        return False
+    if fc.path == CONFIG_PATH:
+        info = project_info(ctx.repo)
+        return data.replace(b"\r\n", b"\n") in {init_text(preset, info).encode("utf-8") for preset in PRESETS}
+    if fc.path == GATE_REL:
+        return f"{_digest(data)}:{__version__}" in current_approvals(ctx.repo.git_path("hooks"))
+    return _digest(data) == NOTICE_SHA256
+
+
 def scope_path(repo: Repo) -> str:
     return repo.private_path("aigate/scope")
 
@@ -5813,8 +5834,10 @@ def check_paths(ctx) -> list:
                     f"{agent_forbidden} may not be changed by an AI agent (detected via {ctx.provenance[1]})",
                     key=agent_forbidden))
         if not forbidden and not agent_forbidden and any(path_matches(p, GATE_FILES) for p in paths):
-            out.append(make("gate.config_changed", fc.path, None, f"{fc.path} configures the gate or git hooks",
-                    key=fc.path))
+            f = make("gate.config_changed", fc.path, None, f"{fc.path} configures the gate or git hooks", key=fc.path)
+            if written_by_setup(ctx, fc):
+                f.human = "off"
+            out.append(f)
         if scope and not is_lockfile(fc.path) and not any(path_matches(p, scope) for p in paths):
             shown = ", ".join(scope[:3]) + ("…" if len(scope) > 3 else "")
             out.append(make("scope.out_of_scope", fc.path, None, f"{fc.path} is outside the declared scope ({shown})",
@@ -17528,6 +17551,13 @@ def detect_project(root, files) -> ProjectInfo:
     return ProjectInfo(langs, eco, list(dict.fromkeys(tests)), private, trusted)
 
 
+def project_info(repo) -> ProjectInfo:
+    """What `init` detects: the working tree, not only the index, so a new repository before its first `git add` is detected too
+    (.gitignore respected)."""
+    listed = run_git(repo.root, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
+    return detect_project(repo.root, [f for f in listed if f])
+
+
 def requires_for(version: str) -> str:
     """The minor range of a version for [gate] requires: 0.4.2 -> ">=0.4,<0.5"."""
     nums = release_numbers(version) or (0, 0)
@@ -17563,9 +17593,7 @@ def init_text(preset: str, info: ProjectInfo) -> str:
 def cmd_init(args) -> int:
     repo = Repo.discover()
     path = os.path.join(repo.root, CONFIG_PATH)
-    # the working tree, not only the index: a new repository before its first `git add` is detected (.gitignore respected)
-    files = [f for f in run_git(repo.root, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0") if f]
-    info = detect_project(repo.root, files)
+    info = project_info(repo)
     what = []
     if info.languages:
         what.append(", ".join(info.languages))
