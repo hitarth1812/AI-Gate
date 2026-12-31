@@ -1,6 +1,8 @@
 import importlib.util
 import json
+import marshal
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -68,12 +70,62 @@ sys.modules["aigate_lite"] = aigate
 spec.loader.exec_module(aigate)
 
 
+# ---- what nearly every test needs, made once: a repository to copy (a copy is ten times faster than the git commands that build it) and the
+# tool as compiled code (Python never keeps the bytecode of a script it is started with, and compiles all of it every time)
+
+FROM_SOURCE = bool(os.environ.get("AIGATE_TEST_FROM_SOURCE"))  # the nightly run: start the script itself in every test
+_serial = False  # a test marked `serial` measures time, so it always starts the script itself
+_made: dict = {}
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _workshop(tmp_path_factory):
+    _made["folder"] = tmp_path_factory.mktemp("ready-made")
+
+
+@pytest.fixture(autouse=True)
+def _start_the_script_itself_in_a_timing_test(request):
+    global _serial
+    _serial = request.node.get_closest_marker("serial") is not None
+    yield
+    _serial = False
+
+
+def ready_repo(kind: str) -> Path:
+    """A repository to copy, never to change: "empty" (after `git init` and the configuration) or "init" (with the first commit)."""
+    if kind not in _made:
+        path = _made["folder"] / kind
+        path.mkdir()
+        r = GitRepo(path, _made["folder"] / "home", ready=False)
+        if kind == "init":
+            r.write("README.md", "# demo\n")
+            r.commit("init")
+        _made[kind] = path
+    return _made[kind]
+
+
+def tool_command() -> list:
+    """The command that starts the tool. From compiled code `__file__`, sys.argv and sys.path are those of a script run."""
+    if FROM_SOURCE or _serial:
+        return [sys.executable, str(SCRIPT)]
+    if "tool" not in _made:
+        code = _made["folder"] / "aigate_lite.code"
+        code.write_bytes(marshal.dumps(compile(SCRIPT.read_bytes(), str(SCRIPT), "exec", dont_inherit=True)))
+        start = (f"import marshal,sys;sys.argv=sys.argv[1:];sys.path[0]={str(SCRIPT.parent)!r};__file__=sys.argv[0];"
+                 f"exec(marshal.loads(open({str(code)!r},'rb').read()))")
+        _made["tool"] = [sys.executable, "-c", start, str(SCRIPT)]
+    return _made["tool"]
+
+
 class GitRepo:
-    def __init__(self, path: Path, cache: Path):
+    def __init__(self, path: Path, cache: Path, ready=True):
         self.path = path
         self.env = {k: v for k, v in os.environ.items() if k not in STRIP and not k.startswith("AIGATE_")}
         self.env.update({"AIGATE_REGISTRY_FIXTURE": str(FIXTURE), "AIGATE_NOW": NOW, "AIGATE_CACHE_DIR": str(cache),
                          "GIT_CONFIG_NOSYSTEM": "1", "HOME": str(cache), "GOENV": "off"})
+        if ready:          # True: an empty repository; "init": with the first commit
+            shutil.copytree(ready_repo("init" if ready == "init" else "empty"), path, dirs_exist_ok=True)
+            return
         self.git("init", "-q", "-b", "main")
         self.git("config", "user.email", "dev@example.com")
         self.git("config", "user.name", "Dev")
@@ -105,7 +157,7 @@ class GitRepo:
         enc = child_encoding(env)
         if input is not None:                              # text mode wrote "\n" as os.linesep
             input = input.replace("\n", os.linesep).encode(enc)
-        proc = subprocess.run([sys.executable, str(SCRIPT), *args], cwd=self.path, env=env, capture_output=True,
+        proc = subprocess.run([*tool_command(), *args], cwd=self.path, env=env, capture_output=True,
                               input=input)
         proc.stdout, proc.stderr = decode_output(proc.stdout, enc), decode_output(proc.stderr, enc)
         return proc
@@ -129,8 +181,4 @@ def find(result, rule):
 
 @pytest.fixture
 def repo(tmp_path):
-    (tmp_path / "repo").mkdir()
-    r = GitRepo(tmp_path / "repo", tmp_path / "cache")
-    r.write("README.md", "# demo\n")
-    r.commit("init")
-    return r
+    return GitRepo(tmp_path / "repo", tmp_path / "cache", ready="init")

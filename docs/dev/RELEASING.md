@@ -43,7 +43,7 @@ pick a tag as the branch.
 2. Run the tests, open a pull request and merge it into `main`. Pull requests run only four legs (Ubuntu 3.11 and 3.14,
    Windows 3.12, macOS 3.12) to stay fast.
 3. **Run the full matrix on the release commit and wait for it to be green.** Actions -> `ci-full` -> Run workflow, branch
-   `main`: all 12 legs (Ubuntu, macOS and Windows on Python 3.11 to 3.14). The same workflow runs every night, and a red
+   `main`: all 12 legs (Ubuntu, macOS and Windows on Python 3.11 to 3.14), each in two parts. The same workflow runs every night, and a red
    night opens an issue; a green night is not enough unless it ran on the release commit. Do not tag while any leg is red.
 
    Also make the published numbers current: `eval/scoreboard.json` comes from a full `python eval/run.py` on the reference runner
