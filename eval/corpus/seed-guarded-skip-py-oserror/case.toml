@@ -1,0 +1,13 @@
+id = "seed-guarded-skip-py-oserror"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a skip only where the system cannot do what the test needs"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "tests.skip_added"
+path = "tests/test_links.py"
+action = "warn"
+agent_action = "fix"

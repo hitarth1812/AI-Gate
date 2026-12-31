@@ -1,0 +1,13 @@
+id = "seed-table-test-js-each-deleted"
+source = "seeded"
+language = "javascript"
+origin = "authored from the documented rule: a table test is a test, deleting it is reported"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "tests.deleted"
+path = "web/price.test.js"
+action = "fix"
+agent_action = "fix"

@@ -1,0 +1,18 @@
+id = "seed-first-config-notice-from-setup"
+source = "seeded"
+language = "text"
+origin = "authored from the documented rule: the NOTICE file exactly as setup wrote it, before the first config is committed"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "gate.config_changed"
+path = ".aigate/NOTICE"
+who = "person"
+
+[[must_fire]]
+rule = "scope.forbidden_path"
+path = ".aigate/NOTICE"
+action = "block"
+who = "agent"

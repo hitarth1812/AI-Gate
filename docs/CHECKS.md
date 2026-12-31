@@ -75,6 +75,13 @@ it tests. An AI agent gets the finding in each of these cases. For both, an asse
 failure does not count, and neither does a removed row of a Go table or of a named `parametrize` list. Java test classes (`@Test`, `assertEquals`, `assertThat`) are
 counted too.
 
+A table test in JavaScript and TypeScript (`it.each`, `test.each`, `it.for`) counts as one test, however many rows it has. Removed rows are not reported.
+
+**Milder for a person, a FIX for an AI agent.** A skip that depends on a condition is a warning: `skipif`, an `xfail` whose condition is not a constant, and a
+`pytest.skip()` in the test under an `if` or in an `except` handler for a specific error. When any other skip on the test is unconditional, or the reason says flaky,
+broken or TODO, it is a FIX. `.catch(() => {})` on a promise whose result nobody uses is a warning. `verify=False` in a call of a function of the same file is fine when
+that function only decides something with `verify` and never hands it on.
+
 **Names that look like credentials.** For a person, `secrets.generic` is information only when the variable or the value says that it is something else: a header name, a
 selector, a file, a translation key, the name of a secret, a reference to a secret store. A random-looking value counts whatever the variable is called.
 

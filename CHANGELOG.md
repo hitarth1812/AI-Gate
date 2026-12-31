@@ -33,6 +33,20 @@
 
 ### Fixed
 
+- **Deleting a table test in JavaScript or TypeScript could go unnoticed.** `it.each(...)`, `test.each(...)` and `it.for(...)` were not counted as tests. A commit that
+  removed one passed, for a person and for an AI agent, when the test checked its result through a helper function; when it called `expect` itself, only the lost
+  assertion was reported. Each table test now counts as one test (`tests.deleted`). A plain test rewritten as a table test no
+  longer stops a person. For an AI agent that rewrite stays a FIX, and so is moving a table test to another file.
+- **Four false alarms for a person are gone. An AI agent gets every one of them as before.**
+  - `security.verification_disabled`: `build(path, verify=False)` is fine when `build` is a function of the same file that only decides something with
+    `verify`. When it hands `verify` on in any way, or that is unclear, the finding stays.
+  - `tests.skip_added`: an `xfail` with a condition, and a `pytest.skip()` in the test under an `if` or in an `except` handler, are a warning, like `skipif`. A skip
+    that catches `Exception` or `AssertionError`, an unconditional one, and a reason such as "flaky" or "TODO" stay a FIX.
+  - `code.swallowed_exception`: `await reader.cancel().catch(() => {})` is a warning when nothing uses the result. An empty `catch {}` block and a `.catch`
+    whose value is used stay a FIX.
+  - `gate.config_changed`: the commit that adds exactly what `aigate-lite setup` wrote has no finding. A first config that differs in any way still has.
+- An AI agent is no longer told to use `AIGATE_ALLOW` for `tests.deleted` and `tests.assertions_removed`: the variable is ignored for an agent. It is told to
+  restore the test, or to stop and ask the human.
 - **`review.claim_mismatch` is quiet about ordinary messages of a person.** It took "Fix typo.", issue links, "fix the tests", pull request form headings, and a
   function whose name is outside the shown lines for false claims. On 6,671 real commits of 11 public projects it warned 135 times before and
   18 times now. An AI agent keeps every one of these findings.

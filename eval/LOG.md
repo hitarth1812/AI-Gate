@@ -367,3 +367,24 @@ Speed on one Windows machine, 20 file shapes (11 ordinary, 9 awkward), new file,
 0.6 to 0.8 s for 2 MB. A one-line edit to a real 2 MB Python file: 8.4 s on Linux, 18.8 s on Windows with Python 3.12.
 
 Training: 2 new cases (`adv-key-over-the-size-limit`, `seed-big-file-shell-call`). 735 cases, failures none, agent-softer 0. Holdout: 34 failing keys, as before.
+
+## Missed table tests and four false alarms (2026-12-31)
+
+Ten training cases, one that must fire and one look-alike for each of five changes. The labels were written from the specification of the changes, before
+the tool was run on the cases:
+
+| Case | Person | AI agent |
+|---|---|---|
+| `seed-table-test-js-each-deleted` | `tests.deleted` FIX | FIX |
+| `seed-table-test-ts-each-rewrite` | no `tests.deleted` | FIX |
+| `seed-own-verify-handed-on-py` | `security.verification_disabled` FIX | FIX |
+| `seed-own-verify-only-decides-py` | no `security.verification_disabled` | FIX |
+| `seed-guarded-skip-py-assertion-error` | `tests.skip_added` FIX | FIX |
+| `seed-guarded-skip-py-oserror` | `tests.skip_added` WARN | FIX |
+| `seed-discarded-catch-value-used-ts` | `code.swallowed_exception` FIX | FIX |
+| `seed-discarded-catch-cleanup-ts` | `code.swallowed_exception` WARN | FIX |
+| `seed-first-config-loosened` | `gate.config_changed` WARN | `scope.forbidden_path` BLOCK |
+| `seed-first-config-notice-from-setup` | no `gate.config_changed` | `scope.forbidden_path` BLOCK |
+
+The last case holds only the file that is the same in every version. The config names the version of the tool, so a stored copy would be wrong after the next
+release; `tests/test_first_setup_commit.py` runs `setup` itself for that.
