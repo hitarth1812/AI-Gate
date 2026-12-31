@@ -64,6 +64,7 @@ You can also use the single file without installing anything: see [docs/USAGE.md
 
 ```bash
 cd your-project                                    # any git repo; needs Python 3.11+ and git
+aigate-lite replay                                 # what it would have stopped in your last 100 commits; changes nothing
 aigate-lite setup                                  # hooks + a starter config
 aigate-lite audit                                  # see what is already in the repo
 python3 -c "print('KEY = \"AKIA' + 'QWERTYUIOPASDFGH\"')" > leak.py  # a fake key, to see a block (Windows: py -c ...)

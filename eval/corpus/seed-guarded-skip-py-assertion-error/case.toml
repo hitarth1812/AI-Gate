@@ -1,0 +1,13 @@
+id = "seed-guarded-skip-py-assertion-error"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a skip that hides the failure it catches"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "tests.skip_added"
+path = "tests/test_orders.py"
+action = "fix"
+agent_action = "fix"

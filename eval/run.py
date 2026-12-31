@@ -284,11 +284,13 @@ def build_repo(case: Case, root: Path, env: dict, script: Path | None = None) ->
 def prepare(case: Case, repo: Path, env: dict, script: Path) -> None:
     """What a person did in this clone before the check, for the rules that depend on it: `setup` runs aigate-lite commands as a
     person whatever the case is run as (`["scope", "set", "src/**"]`, `["trust"]`, `["install"]`; a failing one is a mistake in the
-    case), `remove` deletes files afterwards (an installed hook) and `untracked` leaves files that were never added. The state goes
+    case), `stage` adds files they wrote to the index, `remove` deletes files afterwards (an installed hook) and `untracked` leaves files that were never added. The state goes
     into this throw-away repository and the case's own cache folder."""
     person = {k: v for k, v in env.items() if k not in STRIP}
     for command in case.meta.get("setup", []):
         subprocess.run([sys.executable, "-S", str(script), *command], cwd=repo, env=person, capture_output=True, check=True)
+    if case.meta.get("stage"):
+        git(repo, "add", "--", *case.meta["stage"], env=env)
     for path in case.meta.get("remove", []):
         (repo / path).unlink()
     for u in case.meta.get("untracked", []):

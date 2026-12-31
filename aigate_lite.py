@@ -898,6 +898,7 @@ class Repo:
         self._blobs: dict = {}
         self._empty_tree = None
         self._common = None
+        self.past = False  # `replay`: the commits are old, so the task scope of today is not theirs
 
     @property
     def common_dir(self) -> str:
@@ -984,6 +985,10 @@ class Repo:
                     data = body
         self._blobs[spec] = data
         return data
+
+    def forget(self):
+        """Drop what was read (`replay`, between two commits)."""
+        self._blobs.clear()
 
     def close(self):
         if self._reader is not None:
@@ -3628,6 +3633,13 @@ class Lexed:
             got = self._code[hide] = _blank(self.text, self.kinds, hide)
         return got
 
+    def quoted_text(self):
+        """Code with comments blanked and every character of a string literal replaced by a quote (it is there, and it is no name)."""
+        got = self._code.get("quoted")
+        if got is None:
+            got = self._code["quoted"] = _blank(_blank(self.text, self.kinds, (COM,)), self.kinds, (STR,), '"')
+        return got
+
     def call_text(self):
         """Code for counting call arguments: comments blanked, and every character of a string literal replaced by `s`
         (so an argument that is a string still counts, and commas or parentheses inside it do not)."""
@@ -5776,6 +5788,27 @@ GATE_FILES = (".aigate/**", ".pre-commit-config.yaml", ".husky/**", "lefthook.ym
               ".lefthook.yml", ".github/workflows/**", ".gitlab-ci.yml", ".claude/settings.json", ".claude/settings.local.json")
 
 
+NOTICE_SHA256 = "ff90ffce7ca74860676cb6781ee4ab3487c9ed0ef0324d75d1d4779dc2198930"  # the NOTICE file `setup` copies next to the gate
+
+
+def written_by_setup(ctx, fc) -> bool:
+    """A file `setup` writes, newly added in the commit that brings the first config, with exactly the content this version writes (the
+    config of one of the presets for this project, the gate file a person approved here, its NOTICE). Read from the index."""
+    if ctx.mode != "staged" or fc.status != "A" or fc.symlink or ctx.repo.read("HEAD:" + CONFIG_PATH) is not None:
+        return False
+    if fc.path not in (CONFIG_PATH, GATE_REL, ".aigate/NOTICE"):
+        return False
+    data = ctx.repo.read(fc.new_spec)
+    if data is None:
+        return False
+    if fc.path == CONFIG_PATH:
+        info = project_info(ctx.repo)
+        return data.replace(b"\r\n", b"\n") in {init_text(preset, info).encode("utf-8") for preset in PRESETS}
+    if fc.path == GATE_REL:
+        return f"{_digest(data)}:{__version__}" in current_approvals(ctx.repo.git_path("hooks"))
+    return _digest(data) == NOTICE_SHA256
+
+
 def scope_path(repo: Repo) -> str:
     return repo.private_path("aigate/scope")
 
@@ -5793,7 +5826,7 @@ def load_scope(repo: Repo) -> list:
 
 def check_paths(ctx) -> list:
     out, cfg = [], ctx.cfg["paths"]
-    scope = load_scope(ctx.repo)
+    scope = [] if ctx.repo.past else load_scope(ctx.repo)
     for fc in ctx.changes:
         paths = [fc.path] + ([fc.old_path] if fc.old_path and fc.old_path != fc.path else [])
         forbidden = next((p for p in paths if path_matches(p, cfg["forbidden"])), None)
@@ -5806,8 +5839,10 @@ def check_paths(ctx) -> list:
                     f"{agent_forbidden} may not be changed by an AI agent (detected via {ctx.provenance[1]})",
                     key=agent_forbidden))
         if not forbidden and not agent_forbidden and any(path_matches(p, GATE_FILES) for p in paths):
-            out.append(make("gate.config_changed", fc.path, None, f"{fc.path} configures the gate or git hooks",
-                    key=fc.path))
+            f = make("gate.config_changed", fc.path, None, f"{fc.path} configures the gate or git hooks", key=fc.path)
+            if written_by_setup(ctx, fc):
+                f.human = "off"
+            out.append(f)
         if scope and not is_lockfile(fc.path) and not any(path_matches(p, scope) for p in paths):
             shown = ", ".join(scope[:3]) + ("…" if len(scope) > 3 else "")
             out.append(make("scope.out_of_scope", fc.path, None, f"{fc.path} is outside the declared scope ({shown})",
@@ -7847,7 +7882,8 @@ def check_deps(ctx) -> list:
 
 SKIP_MARKS = {"skip", "skipif", "xfail", "skipunless", "expectedfailure"}
 # pytest.mark.skipif and unittest.skipIf / skipUnless skip on a condition (a platform, a privilege, a binary on PATH): a warning
-# for a person with the conditional-skip hint; an AI agent keeps the fix. `skip`, `xfail` and `expectedFailure` do not.
+# for a person with the conditional-skip hint; an AI agent keeps the fix. So do an `xfail` with a condition and a skip under an `if` or in
+# an `except` of the body, when no other skip of the test is firm (TInfo.firm). `skip` and `expectedFailure` never do.
 CONDITIONAL_SKIP_MARKS = {"skipif", "skipunless"}
 # A skip that depends on the environment (a service that is not reachable, short mode, another OS, a missing binary) is
 # a warning for people, with a hint to make CI fail when it fires. A skip with no condition, or one whose own message
@@ -7961,6 +7997,7 @@ class TInfo:
     node: object = None
     exact: int = 0  # assertions that compare with an expected value, and those that only ask for "something"
     vague: int = 0
+    firm: bool = False  # some skip that applies to the test has no condition (or its reason says that the test is bad)
 
 
 def _marks(nodes, aliases=None) -> set:
@@ -7990,8 +8027,56 @@ def _mark_aliases(tree) -> dict:
             name = dotted_name(n.value.func if isinstance(n.value, ast.Call) else n.value) or ""
             last = name.split(".")[-1].lower()
             if last in SKIP_MARKS and "." in name and name.split(".")[0] in roots:
-                out[n.targets[0].id] = (n.lineno, last)
+                out[n.targets[0].id] = (n.lineno, last, n.value)
     return out
+
+
+def _fixed(node) -> bool:
+    """Does this condition have the same value on every machine (`True`, `not 0`, `1 == 1`)?"""
+    return not any(isinstance(n, (ast.Name, ast.Attribute, ast.Call)) for n in ast.walk(node))
+
+
+def _bad_reason(call, xfail) -> bool:
+    """Does the reason of a skip say that the test is flaky, broken or to do? An xfail always speaks of failing, so that word is no sign there."""
+    said = " ".join(n.value for a in [*call.args, *(k.value for k in call.keywords)] for n in ast.walk(a)
+                    if isinstance(n, ast.Constant) and isinstance(n.value, str)) if isinstance(call, ast.Call) else ""
+    return bool(SKIP_BAD.search(re.sub(r"(?i)\bfail(?:s|ing)?\b", " ", said) if xfail else said))
+
+
+def _firm_mark(node, aliases) -> bool:
+    """Is this decorator (or element of `pytestmark`) a skip that always applies? False for a conditional one and for any other mark."""
+    name = dotted_name(node.func if isinstance(node, ast.Call) else node) or ""
+    last, spelled = name.split(".")[-1].lower(), [node]
+    if last not in SKIP_MARKS and name in aliases:
+        _line, last, value = aliases[name]
+        spelled.append(value)
+    if last not in SKIP_MARKS:
+        return False
+    calls = [c for c in spelled if isinstance(c, ast.Call)]
+    if any(_bad_reason(c, last == "xfail") for c in calls):
+        return True
+    if last in CONDITIONAL_SKIP_MARKS:
+        return False
+    conditions = [c.args[0] if c.args else next((k.value for k in c.keywords if k.arg == "condition"), None) for c in calls]
+    return last != "xfail" or not any(c is not None and not isinstance(c, ast.Starred) and not _fixed(c) for c in conditions)
+
+
+def _firm_body(fn) -> bool:
+    """Is there a skip in the body of a test that no condition guards? An `if` guards it, and so does an `except` for an error of the
+    environment; a handler that also catches a failed assertion hides the failure."""
+    def visit(node, guarded, hides) -> bool:
+        if isinstance(node, ast.Call) and dotted_name(node.func) in BODY_SKIPS or isinstance(node, ast.Raise) and _raises_skip(node):
+            call = node.exc if isinstance(node, ast.Raise) else node
+            if not guarded or hides or _bad_reason(call, isinstance(node, ast.Call) and dotted_name(node.func) == "pytest.xfail"):
+                return True
+        if isinstance(node, ast.If) and not _fixed(node.test):
+            return visit(node.test, guarded, hides) or any(visit(n, True, hides) for n in node.body + node.orelse)
+        if isinstance(node, ast.ExceptHandler):
+            types = [dotted_name(t) or "" for t in getattr(node.type, "elts", [node.type])] if node.type is not None else [""]
+            hides = hides or any(t.split(".")[-1] in ("", "Exception", "BaseException", "AssertionError") for t in types)
+            guarded = True
+        return any(visit(n, guarded, hides) for n in ast.iter_child_nodes(node))
+    return any(visit(s, False, False) for s in fn.body)
 
 
 def _mark_line(decorators, aliases) -> int | None:
@@ -8005,20 +8090,25 @@ def _mark_line(decorators, aliases) -> int | None:
     return None
 
 
-def _pytestmark(body, aliases=None) -> set:
-    out = set()
+def _pytestmark(body) -> list:
+    """The marks in the `pytestmark = ...` of a module or a class."""
+    out = []
     for n in body:
         if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "pytestmark" for t in n.targets):
-            out |= _marks(n.value.elts if isinstance(n.value, (ast.List, ast.Tuple)) else [n.value], aliases)
+            out += n.value.elts if isinstance(n.value, (ast.List, ast.Tuple)) else [n.value]
     return out
+
+
+BODY_SKIPS = ("pytest.skip", "pytest.xfail", "self.skipTest")
+
+
+def _raises_skip(node) -> bool:
+    return node.exc is not None and (dotted_name(node.exc.func if isinstance(node.exc, ast.Call) else node.exc) or "").endswith("SkipTest")
 
 
 def _body_skips(fn) -> set:
     for n in ast.walk(fn):
-        if isinstance(n, ast.Call) and dotted_name(n.func) in ("pytest.skip", "pytest.xfail", "self.skipTest"):
-            return {"skipped in body"}
-        if isinstance(n, ast.Raise) and n.exc is not None and \
-                (dotted_name(n.exc.func if isinstance(n.exc, ast.Call) else n.exc) or "").endswith("SkipTest"):
+        if isinstance(n, ast.Call) and dotted_name(n.func) in BODY_SKIPS or isinstance(n, ast.Raise) and _raises_skip(n):
             return {"skipped in body"}
     return set()
 
@@ -8099,22 +8189,25 @@ def python_tests(tree) -> dict:
     if tree is None:
         return out
     aliases = _mark_aliases(tree)
-    module_marks = _pytestmark(tree.body, aliases)
+    module_marks = _pytestmark(tree.body)
     lists = {n.targets[0].id: n.value for n in tree.body if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)
             and isinstance(n.value, (ast.List, ast.Tuple))}
 
     def info(fn, qual, inherited):
         count, consts, exact, vague = _assert_info(fn)
         body = hashlib.sha1(ast.dump(ast.Module(body=fn.body, type_ignores=[])).encode()).hexdigest()
-        return TInfo(qual, fn.lineno, count, consts, inherited | _marks(fn.decorator_list, aliases) | _body_skips(fn),
-                _cases(fn, lists), body, _mark_line(fn.decorator_list, aliases), fn, exact, vague)
+        nodes = [*inherited, *fn.decorator_list]  # marks are inherited: every one of them applies to the test
+        marks = _marks(nodes, aliases) | _body_skips(fn)
+        firm = bool(marks) and (any(_firm_mark(d, aliases) for d in nodes) or _firm_body(fn))
+        return TInfo(qual, fn.lineno, count, consts, marks,
+                _cases(fn, lists), body, _mark_line(fn.decorator_list, aliases), fn, exact, vague, firm)
 
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test"):
             out[node.name] = info(node, node.name, module_marks)
         elif isinstance(node, ast.ClassDef) and (node.name.startswith("Test") or any(
                 (dotted_name(b) or "").endswith("TestCase") for b in node.bases)):
-            cls_marks = module_marks | _marks(node.decorator_list, aliases) | _pytestmark(node.body, aliases)
+            cls_marks = [*module_marks, *node.decorator_list, *_pytestmark(node.body)]
             for item in node.body:
                 if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name.startswith("test"):
                     out[f"{node.name}.{item.name}"] = info(item, f"{node.name}.{item.name}", cls_marks)
@@ -8236,24 +8329,63 @@ TABLE_ROW = _lazy(r"^\s*(?:[\[{(].*[\])}]\s*,?|(?:\"[^\"]+\"|`[^`]+`)\s*:\s*\{.*
 EACH = _lazy(r"\b(?:it|test|describe)(?:\.\w+)*\.each\b|\bt\.Run\(|\brange\s+\w*(?:tests?|cases?|tt)\b", re.I)
 
 
+def _js_table_tests(text) -> list:
+    """[(line, title)] of the table tests (`it.each(rows)('title', fn)`) of a file. The title may be on a later line; None when it is not
+    a plain string or the table cannot be read."""
+    out = []
+    for m in JS_TABLE_TEST.finditer(text or ""):
+        i, depth, quote = m.end() - 1, 0, None
+        while i < len(text):  # to the end of the table: `(...)` or a template literal
+            c = text[i]
+            if quote:
+                if c == "\\":
+                    i += 1
+                elif c == quote:
+                    quote = None
+            elif c in "'\"`":
+                quote = c
+            elif c == "/" and text[i + 1:i + 2] in ("/", "*"):
+                end = text.find("\n" if text[i + 1] == "/" else "*/", i + 2)
+                i = end if end >= 0 else len(text)
+            elif c in "([{":
+                depth += 1
+            elif c in ")]}":
+                depth -= 1
+            i += 1
+            if depth == 0 and quote is None:
+                break
+        t = JS_TABLE_TITLE.match(text, i)
+        out.append((text.count("\n", 0, m.start()) + 1, t.group("t") if t else None))
+    return out
+
+
+def _js_titles(ctx, fc, which, lines=None) -> set:
+    """The titles of the plain and table tests on `lines` ({number: text}) of a file, or in all of it. A table test whose title cannot be
+    read gets a mark of its own that equals no other title."""
+    text = (ctx.new_text(fc) if which == "new" else ctx.old_text(fc)) or ""
+    plain = JS_TITLE.finditer(text) if lines is None else (m for t in lines.values() for m in [JS_TITLE.search(t)] if m)
+    tables = _js_table_tests(text) if JS_TABLE_TEST.search(text) else []
+    return {m.group("t") for m in plain} | {t or (fc.path, which, ln) for ln, t in tables if lines is None or ln in lines}
+
+
 def _person_js_kept(ctx, fc, lost: int, tests) -> bool:
     """The lost cases have their titles in another changed test file, became rows of a table, or named code that is gone."""
     if _tests_removed_code(ctx, fc):
         return True
     removed = [t for _n, t in fc.removed]
-    titles = {m.group("t") for t in removed for m in [JS_TITLE.search(t)] if m}
+    titles = _js_titles(ctx, fc, "old", dict(fc.removed))
     if fc.deleted:
-        titles |= {m.group("t") for m in JS_TITLE.finditer(ctx.old_text(fc) or "")}
+        titles |= _js_titles(ctx, fc, "old")
         lost = len(titles)
-    others = {m.group("t") for o in tests if not o.deleted and (o is not fc) for t in o.added.values() for m in [JS_TITLE.search(t)] if m}
+    others = set().union(*(_js_titles(ctx, o, "new", o.added) for o in tests if not o.deleted and o is not fc))
     if titles and len(titles & others) >= max(lost, 1):
         return True
     if _table_gain(fc) >= max(lost, 1):
         return True
     names, block, about = _removed_names(ctx), [], 0
     for t in [*removed, "it('"] if names and not fc.deleted else ():
-        if JS_TEST.search(t):
-            about += bool(names & set(re.findall(r"[A-Za-z_$]\w+", "\n".join(block)))) and bool(JS_TEST.search(block[0]))
+        if JS_ANY_TEST.search(t):
+            about += bool(names & set(re.findall(r"[A-Za-z_$]\w+", "\n".join(block)))) and bool(JS_ANY_TEST.search(block[0]))
             block = []
         block.append(t)
     return about >= max(lost, 1)
@@ -8279,6 +8411,10 @@ JS_EXACT = re.compile(r"\.(?:toBe|toEqual|toStrictEqual|toMatchObject|toHaveBeen
 JS_VAGUE = re.compile(r"\.(?:toBeDefined|toBeTruthy|toHaveBeenCalled|toBeInstanceOf)\s*\(|\.not\.(?:toBeNull|toBeUndefined|toBe\(\s*(?:null|undefined)|toThrow)\b|"
         r"\.(?:toBe|toEqual)\s*\(\s*expect\.any\w*")
 JS_TEST = re.compile(r"\b(?:(?:it|test)(?:\.(?:only|skip|todo|concurrent|failing))?|xit|fit|xtest)\s*\(\s*['\"`]")
+# A table test: `it.each(rows)('title', fn)`, test.each`table`('title', fn), `it.for(rows)(...)`. One test each; `describe.each` is a group.
+JS_TABLE_TEST = re.compile(r"\b(?:it|test)(?:\.(?:only|skip|concurrent|failing))*\.(?:each|for)\s*(?:<[^()`;]{0,200}>\s*)?[(`]")
+JS_TABLE_TITLE = _lazy(r"\s*\(\s*(?P<q>['\"`])(?P<t>(?:\\.|(?!(?P=q)).)+)(?P=q)")
+JS_ANY_TEST = _lazy(f"{JS_TEST.pattern}|{JS_TABLE_TEST.pattern}")
 OTHER_SKIP = re.compile(r"\bt\.Skip(?:Now|f)?\(|@Disabled\b|@Ignore\b")
 JS_TEST_CONFIG = re.compile(r"testPathIgnorePatterns|coveragePathIgnorePatterns|modulePathIgnorePatterns|"
         r"passWithNoTests|coverageThreshold|testMatch|testRegex|coverage\.exclude")
@@ -8315,7 +8451,7 @@ def check_tests(ctx) -> list:
                 if n.marks:
                     f = make("tests.skip_added", fc.path, n.mark_line if n.mark_line in fc.added else n.line,
                              f"new test {q} is marked {', '.join(sorted(n.marks))}", key=q)
-                    if n.marks <= CONDITIONAL_SKIP_MARKS:
+                    if n.marks <= CONDITIONAL_SKIP_MARKS or not n.firm:
                         f.human, f.hint = "warn", SKIP_HINT
                     out.append(f)
                 elif n.asserts == 0:
@@ -8334,7 +8470,7 @@ def check_tests(ctx) -> list:
             if n.marks - o.marks:
                 f = make("tests.skip_added", fc.path, n.mark_line if n.mark_line in fc.added else n.line,
                          f"{q}: now {', '.join(sorted(n.marks - o.marks))}", key=q)
-                if (n.marks - o.marks) <= CONDITIONAL_SKIP_MARKS:
+                if (n.marks - o.marks) <= CONDITIONAL_SKIP_MARKS or not n.firm:
                     f.human, f.hint = "warn", SKIP_HINT
                 out.append(f)
             if src_changed and (o.consts - n.consts) and (n.consts - o.consts):
@@ -8367,15 +8503,19 @@ def check_tests(ctx) -> list:
                 added = "\n".join(fc.added.values())
                 lost_asserts = len(JS_ASSERT.findall(removed)) - len(JS_ASSERT.findall(added))
                 lost_tests = len(JS_TEST.findall(removed)) - len(JS_TEST.findall(added))
+                lost_tables = len(JS_TABLE_TEST.findall(removed)) - len(JS_TABLE_TEST.findall(added))
             else:
                 lost_asserts = _count(old_lx, JS_ASSERT, fc.removed) - _count(lx, JS_ASSERT, fc.added.items())
                 lost_tests = _count(old_lx, JS_TEST, fc.removed) - _count(lx, JS_TEST, fc.added.items())
+                lost_tables = _count(old_lx, JS_TABLE_TEST, fc.removed) - _count(lx, JS_TABLE_TEST, fc.added.items())
                 loose = _count(lx, JS_VAGUE, fc.added.items()) - _count(old_lx, JS_VAGUE, fc.removed)
                 if lost_asserts <= 0 < loose and _count(old_lx, JS_EXACT, fc.removed) > _count(lx, JS_EXACT, fc.added.items()):
                     f = make("tests.assertions_removed", fc.path, None, "an assertion on the expected value became one that almost any "
                             "result passes", key="js-vague")
                     f.human = "warn"
                     out.append(f)
+            # an AI agent keeps the count of plain tests: a rewrite as a table test is a finding for it, as before
+            lost_tests = max(lost_tests + lost_tables, lost_tests if ctx.agent else 0)
             if fc.ext in JVM_EXTS:
                 def net(rx):
                     before, after = ([t for t in rows if not COMMENT_LINE.match(t)] for rows in ([t for _n, t in fc.removed], fc.added.values()))
@@ -8390,7 +8530,7 @@ def check_tests(ctx) -> list:
                         key="js-asserts"))
         elif fc.deleted and fc.ext not in PY_EXTS:
             text = ctx.old_text(fc) or ""
-            if (JS_TEST.search(text) or "func Test" in text or "@Test" in text) and (ctx.agent or not _person_js_kept(ctx, fc, 0, tests)):
+            if (JS_ANY_TEST.search(text) or "func Test" in text or "@Test" in text) and (ctx.agent or not _person_js_kept(ctx, fc, 0, tests)):
                 out.append(make("tests.deleted", fc.path, None, "test file deleted", key="file"))
 
     for fc in ctx.changes:
@@ -9395,6 +9535,95 @@ _SQL_RUN = _lazy(r"\.(?:query|execute|raw|\$queryRawUnsafe|\$executeRawUnsafe|Qu
 _SQL_WORD = _lazy(r"(?i)\b(?:select|insert|update|delete)\b")
 
 
+_JS_OPEN = {")": "(", "]": "[", "}": "{"}
+_JS_WORD_BACK = _lazy(r"#?[\w$]+\Z")
+_JS_GENERIC_BACK = _lazy(r"<[\w\s,.|&\[\]]*>\Z")
+# A statement cannot start after these words (after `else` and `do` it can); on a line of their own they still wait for an operand.
+_JS_WANTS_VALUE = frozenset("return throw yield typeof delete in of instanceof new await void case extends as satisfies default export const let var =".split())
+
+
+def _js_discarded(lx, start, end) -> bool:
+    """Is the call `...).catch(() => {})`, whose `.catch` begins at `start` and whose last `)` is before `end`, a statement of its own,
+    alone or after `await` / `void`? False when that is not certain."""
+    ct, floor = lx.quoted_text(), max(0, start - 20_000)
+    rest = ct[end:end + 2000]
+    after = rest.lstrip()
+    if after and after[0] not in ";}" and ("\n" not in rest[:len(rest) - len(after)] or not re.match(r"[\w$@#]", after)):
+        return False  # `.then(...)`, `, x`, `) `: somebody uses the result
+
+    def back(i) -> int:
+        while i > floor and ct[i - 1].isspace():
+            i -= 1
+        return i
+
+    def group(i) -> int:
+        """The index of the bracket that opens the group closing just before i, or -1."""
+        depth = 0
+        for j in range(i - 1, floor - 1, -1):
+            if ct[j] in ")]}":
+                depth += 1
+            elif ct[j] in "([{":
+                depth -= 1
+                if depth == 0:
+                    return j if ct[j] == _JS_OPEN[ct[i - 1]] else -1
+        return -1
+    i = start
+    while True:  # from right to left over one operand of the chain, then over the `.` before it
+        i = back(i)
+        while i > floor and ct[i - 1] in "!?":
+            i -= 1
+        calls = 0
+        while i > floor and ct[i - 1] in ")]":  # calls and indexes
+            i, calls = group(i), calls + 1
+            if i < 0:
+                return False
+            g = _JS_GENERIC_BACK.search(ct, max(floor, i - 200), i)
+            j = g.start() if g else i
+            if ct[j - 1:j].isspace() or not re.match(r"[\w$)\].!?]", ct[j - 1:j] or " "):
+                break  # `(...)` is an operand of its own
+            i = j
+            if ct[i - 2:i] == "?.":
+                i -= 2
+        w = _JS_WORD_BACK.search(ct, max(floor, i - 200), i)
+        if w and w.group(0) not in _JS_WANTS_VALUE:
+            i = w.start()
+        elif not calls:
+            return False
+        j = back(i)
+        if j > floor and ct[j - 1] == ".":
+            i = j - 1
+            continue
+        break
+    while True:  # the words before the operand
+        j = back(i)
+        w = _JS_WORD_BACK.search(ct, max(floor, j - 20), j)
+        if not w or w.group(0) not in ("await", "void", "new"):
+            break
+        if w.group(0) == "void":
+            return True  # whatever stands before it gets `undefined`, never the promise
+        i = w.start()
+    if j <= floor:
+        return floor == 0
+    c = ct[j - 1]
+    if lx.kinds[j - 1] == STR and lx.text[j - 1] == "{":
+        return False  # `${...}` in a template literal
+    if c == "{":
+        k = back(j - 1)
+        return ct[k - 1:k] not in ("=", "$", "(", ",", ":", "?", "[") and not (ct[k - 1:k] == ">" and k == j - 1)  # `={...}` and `>{...}` are JSX
+    if c in ";}":
+        return True
+    word = w.group(0) if w else ""
+    if word in ("else", "do"):
+        return True
+    if c == ")":
+        k = group(j)
+        head = _JS_WORD_BACK.search(ct, max(floor, back(k) - 20), back(k)) if k >= 0 else None
+        if head and head.group(0) in ("if", "while", "for"):
+            return True
+    # no semicolon: the line before ends a statement and this one starts with a name
+    return "\n" in ct[j:i] and (c in ")]\"" or bool(word)) and word not in _JS_WANTS_VALUE and re.match(r"[\w$]", ct[i]) is not None
+
+
 def _blocks(lines) -> list:
     blocks, cur, last = [], [], None
     for ln in sorted(lines):
@@ -9493,7 +9722,12 @@ def _code_lines_file(ctx, fc) -> list:
                 line = block[0] + pre.count("\n")
                 if lx is not None and lx.kind_at(line, m.start() - (pre.rfind("\n") + 1)) != CODE:
                     continue  # "catch {}" written inside a string
-                out.append(make("code.swallowed_exception", fc.path, line, "empty catch", key=m.group(0)))
+                f = make("code.swallowed_exception", fc.path, line, "empty catch", key=m.group(0))
+                if m.group(0)[0] == "." and "}" in m.group(0) and _trusted(lx, line, fc.added[line]):
+                    at = lx.starts[line - 1] + m.start() - (pre.rfind("\n") + 1)
+                    if _js_discarded(lx, at, at + len(m.group(0))):
+                        f.human = "warn"  # a cleanup call: people only
+                out.append(f)
     return out
 
 
@@ -9972,7 +10206,7 @@ def _python_nodes(ctx, fc, tree, test) -> list:
                     any(a.name == "embed" for a in node.names):
                 imported_embed = True
         elif isinstance(node, ast.Call):
-            out += _python_call(fc, node, line, imported_embed, qual)
+            out += _python_call(fc, node, line, imported_embed, qual, tree)
         elif isinstance(node, ast.ExceptHandler):
             types = [] if node.type is None else (node.type.elts if isinstance(node.type, ast.Tuple) else [node.type])
             broad = node.type is None or any((dotted_name(t) or "").split(".")[-1] in ("Exception", "BaseException")
@@ -10034,7 +10268,61 @@ def _builtin_call_name(func) -> str | None:
     return None
 
 
-def _python_call(fc, node, line, imported_embed, qual=lambda n: "<module>") -> list:
+# What a function that weakens TLS or a signature check itself is likely to mention: its `verify` parameter is about that.
+_TLS_WORDS = _lazy(r"(?i)ssl|tls|cert|insecure|check_hostname|no[-_]?verify|verify_|jwt|locals\(|vars\(|eval\(|exec\(|frame")
+
+
+def _own_deciders(tree) -> frozenset:
+    """The functions of this module whose parameter `verify` only decides something in them (`if verify:`, `x if verify else y`). A name that
+    may be bound to anything else is left out. Read once for each file, whatever the number of calls."""
+    known = getattr(tree, "own_deciders", None)
+    if known is None:
+        bound: Counter = Counter()
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Name):
+                bound.update([] if isinstance(n.ctx, ast.Load) else [n.id])
+            elif isinstance(n, ast.arg):
+                bound[n.arg] += 1
+            elif isinstance(n, ast.alias):
+                bound.update({n.name, (n.asname or n.name).split(".")[0]})
+            else:  # definitions, `except ... as x`, the names in a `match`, `global x`
+                bound.update(x for x in (getattr(n, "name", None), getattr(n, "rest", None), *(getattr(n, "names", None) or ()))
+                             if isinstance(x, str))
+        known = tree.own_deciders = frozenset() if "*" in bound else frozenset(
+            n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and bound[n.name] == 1
+            and not n.decorator_list and "verify" in {a.arg for a in n.args.args + n.args.kwonlyargs} and _only_decides(n))
+    return known
+
+
+def _only_decides(fn) -> bool:
+    """Does this function use its parameter `verify` in conditions only? False whenever that is not certain."""
+    deciding = set()
+
+    def decide(test):
+        """Mark the plain uses of `verify` in a condition: alone, or under not / and / or / a comparison."""
+        parts = {ast.UnaryOp: lambda e: [e.operand], ast.BoolOp: lambda e: e.values, ast.Compare: lambda e: [e.left, *e.comparators]}
+        for part in parts.get(type(test), lambda e: ())(test):
+            decide(part)
+        if isinstance(test, ast.Name):
+            deciding.add(id(test))
+    for stmt in fn.body:
+        for n in ast.walk(stmt):
+            if isinstance(n, (ast.If, ast.While, ast.IfExp, ast.Assert)):
+                decide(n.test)
+    for stmt in fn.body:
+        for n in ast.walk(stmt):
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda, ast.comprehension)) and any(
+                    isinstance(x, ast.Name) and x.id == "verify" for x in ast.walk(n)):
+                return False  # a closure
+            if (isinstance(n, ast.Name) and n.id == "verify" and (id(n) not in deciding or not isinstance(n.ctx, ast.Load))) \
+                    or (isinstance(n, ast.Attribute) and n.attr == "verify") or (isinstance(n, ast.keyword) and n.arg == "verify"):
+                return False
+        if _TLS_WORDS.search(ast.unparse(stmt)):
+            return False
+    return True
+
+
+def _python_call(fc, node, line, imported_embed, qual=lambda n: "<module>", tree=None) -> list:
     out = []
     name = _builtin_call_name(node.func) or dotted_name(node.func) or ""
     last = name.split(".")[-1]
@@ -10060,8 +10348,11 @@ def _python_call(fc, node, line, imported_embed, qual=lambda n: "<module>") -> l
     if last in SQL_METHODS and node.args and _dynamic_sql(node.args[0]):
         out.append(make("security.sql_injection", fc.path, line, f"{last}() with SQL built from variables", **ids("sql")))
     if _is_const(kw.get("verify"), False) or name == "ssl._create_unverified_context":
-        out.append(make("security.verification_disabled", fc.path, line, f"{name or 'call'}(... verify=False)"
-                if name != "ssl._create_unverified_context" else "unverified SSL context", **ids("verify")))
+        f = make("security.verification_disabled", fc.path, line, f"{name or 'call'}(... verify=False)"
+                if name != "ssl._create_unverified_context" else "unverified SSL context", **ids("verify"))
+        if tree is not None and isinstance(node.func, ast.Name) and name in _own_deciders(tree):
+            f.human = "off"  # its own option, not a request's: people only
+        out.append(f)
     if last == "run" and _is_const(kw.get("debug"), True):
         out.append(make("security.insecure_default", fc.path, line, f"{name}(debug=True)", **ids("debug")))
     if "allow_origins" in kw and "'*'" in ast.unparse(kw["allow_origins"]):
@@ -10578,6 +10869,16 @@ def _summary(res: Result, active, allowed, baselined, stage, sym, s, verbose=Fal
 
 
 AGENT_ASK = "stop and ask the human: a person must add the allow entry"
+# What an AI agent reads instead of a rule's hint, where the hint names AIGATE_ALLOW: that variable is ignored for an agent.
+AGENT_HINTS = {
+    "tests.assertions_removed": "Restore them. If the behaviour change is intended, stop and ask the human.",
+    "tests.deleted": "Restore it. If it was renamed or moved on purpose, stop and ask the human.",
+}
+
+
+def rule_hint(rule, agent) -> str:
+    """The general hint of a rule, for an AI agent or a person."""
+    return AGENT_HINTS.get(rule, RULES[rule].hint) if agent else RULES[rule].hint
 
 
 def shown_hint(res, f):
@@ -10589,6 +10890,8 @@ def shown_hint(res, f):
         return "Unstage it, or stop and ask the human to widen the scope."  # an agent cannot change its own scope
     if res.provenance[0] == "agent" and f.rule == "gate.not_scanned":  # it cannot edit .aigate/ either
         return "Split or shrink the file, or stop and ask the human to add it to [paths] ignore or raise [gate] file_time_limit."
+    if res.provenance[0] == "agent" and f.rule in AGENT_HINTS:
+        return AGENT_HINTS[f.rule]
     return f.hint
 
 
@@ -11031,6 +11334,14 @@ def agent_nothing(provenance, protocol=AGENT_PROTOCOL) -> str:
     return render_agent(empty, protocol)
 
 
+def finding_json(res: Result, f) -> dict:
+    return {"rule": f.rule, "action": f.action, "severity": f.meta.severity, "confidence": f.meta.confidence,
+            "path": f.path, "line": f.line, "message": f.message,
+            "hint": (shown_hint(res, f) if f.rule in ("scope.out_of_scope", "gate.not_scanned", *AGENT_HINTS) else f.hint) or f.meta.hint,
+            "fingerprint": f.fingerprint, "legacy_fingerprint": f.legacy_fingerprint,
+            "sensitive_path": f.sensitive, "allowed": f.allowed, "maturity": f.maturity}
+
+
 def report_json(res: Result, view=None) -> None:
     view = view or {}
     shown = res.findings if view.get("max") is None else res.findings[:view["max"]]
@@ -11051,12 +11362,7 @@ def report_json(res: Result, view=None) -> None:
         "verdict": res.verdict, "escalated": res.escalated, "risk": res.risk,
         "exit_code": 1 if res.verdict in ("fix", "block") else 0, "stats": res.stats, "notes": res.notes,
         "not_scanned": res.not_scanned,
-        "findings": [{"rule": f.rule, "action": f.action, "severity": f.meta.severity, "confidence": f.meta.confidence,
-                      "path": f.path, "line": f.line, "message": f.message,
-                "hint": (shown_hint(res, f) if f.rule in ("scope.out_of_scope", "gate.not_scanned") else f.hint) or f.meta.hint,
-                      "fingerprint": f.fingerprint, "legacy_fingerprint": f.legacy_fingerprint,
-                      "sensitive_path": f.sensitive, "allowed": f.allowed, "maturity": f.maturity}
-                     for f in shown],
+        "findings": [finding_json(res, f) for f in shown],
     }, indent=2))
 
 
@@ -11095,7 +11401,8 @@ def report_sarif(res: Result) -> None:
         if f.allowed:
             r["suppressions"] = [{"kind": "external", "justification": f.allowed}]
         results.append(r)
-    rules = [{"id": rid, "shortDescription": {"text": RULES[rid].title}, "help": {"text": RULES[rid].hint},
+    agent = res.provenance[0] == "agent"
+    rules = [{"id": rid, "shortDescription": {"text": RULES[rid].title}, "help": {"text": rule_hint(rid, agent)},
               "defaultConfiguration": {"level": level.get(RULES[rid].action, "note")},
               "properties": {"severity": RULES[rid].severity, "confidence": RULES[rid].confidence,
                              "maturity": RULES[rid].maturity}} for rid in used]
@@ -12970,7 +13277,7 @@ def review_report(res: Result) -> dict:
 
     def row(f):
         return {"rule": f.rule, "action": f.action, "severity": f.meta.severity, "confidence": f.meta.confidence,
-                "path": f.path, "line": f.line, "message": f.message, "fix": first_sentence(f.hint or f.meta.hint),
+                "path": f.path, "line": f.line, "message": f.message, "fix": first_sentence(f.hint or rule_hint(f.rule, res.provenance[0] == "agent")),
                 "fingerprint": f.fingerprint}
     funcs = info.get("functions") or []
     good = []
@@ -13043,7 +13350,7 @@ def render_review_text(rep) -> str:
     for f in rep["should_check"]:
         by_rule[f["rule"]].append(f)
     for rule, group in by_rule.items():
-        general = first_sentence(RULES[rule].hint)
+        general = first_sentence(rule_hint(rule, rep["provenance"]["kind"] == "agent"))
         out.append(f"  {rule} ({len(group)})" + (f"  fix: {general}" if general else ""))
         out += [f"    - {_where(f)}  {f['message']}" + (f" ({f['fix']})" if f["fix"] and f["fix"] != general else "")
                 for f in group]
@@ -13068,7 +13375,7 @@ def render_review_md(rep) -> str:
     for f in rep["should_check"]:
         by_rule[f["rule"]].append(f)
     for rule, group in by_rule.items():
-        general = first_sentence(RULES[rule].hint)
+        general = first_sentence(rule_hint(rule, rep["provenance"]["kind"] == "agent"))
         out.append(f"- **`{rule}`** ({len(group)})" + (f" - fix: {general}" if general else ""))
         out += [f"  - `{_where(f)}` - {f['message']}" + (f" ({f['fix']})" if f["fix"] and f["fix"] != general else "")
                 for f in group]
@@ -13374,7 +13681,8 @@ def run_check(args, env, collect=False):
 
 def _run_check(args, env, collect, hook):
     started = time.monotonic()
-    repo = Repo.discover()
+    past = getattr(args, "past", None)  # `replay`: (repository, configuration, run), one commit of the history
+    repo = past[0] if past else Repo.discover()
     if hook is not None:
         hook["repo"] = repo
         marker_clear(repo)  # whatever happens next, an older marker is never used again
@@ -13392,6 +13700,8 @@ def _run_check(args, env, collect, hook):
             runs = [(f"range {args.ci_label}", *run[1:]) for run in runs]
         base_rev = getattr(args, "ci_left", None) or runs[0][1]  # the range's left end, not the merge base
         pre = load_config(repo, base_rev if base_rev and base_rev != repo.empty_tree() else "__none__")
+    elif past:
+        pre, runs = past[1], [past[2]]
     else:
         pre = load_config(repo, "worktree", args.config)
     quick = detect_provenance(env, pre["provenance"]["agent_env"], pre["provenance"]["default"])
@@ -13436,7 +13746,9 @@ def _run_check(args, env, collect, hook):
         any_agent = any_agent or agent
         ranged = head is not None and not full  # a push or a range: --config then picks the config, never the baseline
         from_base = agent or ci  # config and baseline are those of the change's base (ci: for a person too)
-        if args.config and not ranged:
+        if past:  # today's configuration for every commit, and no baseline
+            cfg, bl_source = pre, None
+        elif args.config and not ranged:
             cfg, bl_source = pre, "worktree"
         elif from_base:  # an agent cannot loosen the gate for its own change
             # its change's base; for `check --all` (an audit of HEAD, not a change) HEAD itself
@@ -13480,7 +13792,7 @@ def _run_check(args, env, collect, hook):
                       deep=bool(getattr(args, "deep", False)), no_cache=bool(args.no_cache),
                       strict=bool(getattr(args, "strict", False)), hook=bool(args.staged or args.push), env=env)
         on_disk = os.path.exists(os.path.join(repo.root, BASELINE_PATH))
-        if not on_disk:
+        if not on_disk or past:
             bl_source = None  # no git reads for repositories without a baseline
         elif not baseline_applied(repo, bl_source) and not ci:
             baseline_pending = True  # written but not committed (or staged): the gate does not read it
@@ -13544,7 +13856,7 @@ def _run_check(args, env, collect, hook):
                 if sha in cut:  # a shallow clone hides its parent: the range's base is the nearest known one
                     parent = base
                 try:
-                    per_commit = collect_changes(repo, parent, sha)
+                    per_commit = changes if past else collect_changes(repo, parent, sha)
                     findings += check_secrets(ctx, per_commit, f" (commit {sha[:8]})")
                     findings += check_env_files(ctx, per_commit, f" (commit {sha[:8]})")
                 except Exception as e:
@@ -17254,6 +17566,13 @@ def detect_project(root, files) -> ProjectInfo:
     return ProjectInfo(langs, eco, list(dict.fromkeys(tests)), private, trusted)
 
 
+def project_info(repo) -> ProjectInfo:
+    """What `init` detects: the working tree, not only the index, so a new repository before its first `git add` is detected too
+    (.gitignore respected)."""
+    listed = run_git(repo.root, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
+    return detect_project(repo.root, [f for f in listed if f])
+
+
 def requires_for(version: str) -> str:
     """The minor range of a version for [gate] requires: 0.4.2 -> ">=0.4,<0.5"."""
     nums = release_numbers(version) or (0, 0)
@@ -17289,9 +17608,7 @@ def init_text(preset: str, info: ProjectInfo) -> str:
 def cmd_init(args) -> int:
     repo = Repo.discover()
     path = os.path.join(repo.root, CONFIG_PATH)
-    # the working tree, not only the index: a new repository before its first `git add` is detected (.gitignore respected)
-    files = [f for f in run_git(repo.root, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0") if f]
-    info = detect_project(repo.root, files)
+    info = project_info(repo)
     what = []
     if info.languages:
         what.append(", ".join(info.languages))
@@ -17819,6 +18136,226 @@ def refuse_for_agent(repo, what, why_not) -> int | None:
         return None
     print(f"aigate-lite: `{what}` refuses to run for an AI agent ({why.lstrip('$')}): {why_not}", file=sys.stderr)
     return 1
+
+
+# ---------- replay: what the gate would have stopped in this repository's own history
+
+REPLAY_REASONS = {  # why a commit was not checked: id -> the sentence of the report
+    "no_parent": "the first commit of a history has nothing to compare it with",
+    "shallow": "its parent is not in this shallow clone: git fetch --unshallow",
+    "time": "the time limit of {seconds:g} s was reached; --max-seconds 0 has none",
+    "interrupted": "stopped with Ctrl-C",
+    "error": "internal error: {detail}",
+}
+REPLAY_SHOWN = (10, 3)  # commits, and findings of each, without -v
+
+
+def hide_secrets(text) -> str:
+    """Free text (a commit subject, an excerpt in a message) with everything that looks like a credential cut down as in a finding."""
+    for _label, rx in PROVIDER_SECRETS:
+        text = rx.sub(lambda m: redact(m.group()), text)
+    text = JWT_RE.sub(lambda m: redact(m.group()), text)
+    for rx in (CONN_RE, GENERIC_ASSIGN):
+        text = rx.sub(lambda m: m.group().replace(m.group("val"), redact(m.group("val"))), text)
+    return text
+
+
+def one_line(text) -> str:
+    """Text of a commit as one line: no control or other invisible character, no secret."""
+    return hide_secrets("".join(c if c.isprintable() else " " for c in " ".join(str(text)[:4000].split())))
+
+
+def replay_commits(repo, args) -> tuple:
+    """(label, [(sha, parent or None, date)]) of the non-merge commits to replay, newest first."""
+    if args.range:
+        a, b = re.split(r"\.\.\.?", args.range, maxsplit=1) if ".." in args.range else (args.range, "HEAD")
+        start, head = repo.commit(a or "HEAD"), repo.commit(b or "HEAD")
+        if not head or not start:
+            raise range_error(repo, args.range, a if not start else b)
+        label, which = f"range {args.range}", [f"{start}..{head}"]
+    else:
+        head, last = repo.commit("HEAD"), args.last or 100
+        if not head:
+            raise GitError("this repository has no commits yet", "make a first commit, then replay the history")
+        label, which = f"last {_plural(last, 'commit')}", [f"--max-count={last}", head]
+    out = repo.git("log", "--no-show-signature", "--no-color", "--no-merges", "--date=short", "--format=%H %cd %P", *which, "--")
+    rows = [ln.split() for ln in out.splitlines() if ln.strip()]
+    return label, [(row[0], row[2] if len(row) > 2 else None, row[1]) for row in rows]
+
+
+def replay_one(repo, cfg, args, env, sha, parent):
+    """The result of `check --range PARENT..SHA` for one commit, or a string that says why there is none."""
+    args.past = (repo, cfg, (f"commit {sha[:8]}", parent, sha, [sha], None))
+    res = _run_check(args, env, True, None)
+    broken = next((f for f in res.findings if f.rule == "gate.error"), None)
+    return broken.message if broken else res
+
+
+def replay_entry(repo, sha, date, res) -> dict:
+    """A stopped commit as the JSON report shows it; the text and Markdown reports are made from the same data."""
+    suffix, found = f" (commit {sha[:8]})", []
+    for f in sorted((f for f in res.findings if not f.allowed), key=lambda f: (-ACTION_RANK[f.action], f.path, f.line or 0, f.rule)):
+        row = finding_json(res, f)
+        row["message"] = one_line(f.message.replace(suffix, ""))  # a key is found commit by commit: here the commit is known
+        found.append(row)
+    subject = repo.git("log", "-1", "--no-show-signature", "--no-color", "--format=%s", sha, "--")
+    return {"commit": sha, "date": date, "subject": one_line(subject),
+            "who": {"kind": "agent" if res.provenance[0] == "agent" else "person", "source": res.provenance[1]},
+            "verdict": res.verdict, "escalated": res.escalated, "risk": res.risk, "findings": found}
+
+
+def cmd_replay(args) -> int:
+    """Judge the commits of this repository's own history, each alone, and report the ones the gate would have stopped. It writes nothing in
+    the repository and exits 0 whatever it finds."""
+    started = time.monotonic()
+    repo = Repo.discover()
+    repo.past = True
+    cfg = load_config(repo, "worktree")
+    label, commits = replay_commits(repo, args)
+    # who made a commit, and what is allowed, comes from the commit and the config: nothing of this shell counts
+    shell = {*BUILTIN_AGENT_ENV, *(cfg["provenance"]["agent_env"] or ()), "GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME", "AIGATE_PROVENANCE", "AIGATE_ALLOW",
+             "AIGATE_SKIP"}
+    env = {k: v for k, v in os.environ.items() if k not in shell}
+    offline = not args.online or env.get("AIGATE_OFFLINE") == "1"
+    check = build_parser().parse_args(["check", "--range", "HEAD", "--no-commands", "--format", "json"])
+    check.offline, check.no_cache = offline, offline or _inside(os.path.abspath(default_cache_dir()), repo.root)
+    cut, stopped, skipped, dates, checked, ended = shallow_commits(repo), [], [], [], 0, None
+    notes = [f"{cfg.origin}: {p}" for p in cfg.problems]
+    tty = sys.stderr.isatty()
+    for n, (sha, parent, date) in enumerate(commits):
+        if ended is None and args.max_seconds and time.monotonic() - started >= args.max_seconds:
+            ended = "time"
+        why, detail = ended, ""
+        if why is None and (sha in cut or parent is None):
+            why = "shallow" if sha in cut else "no_parent"
+        if why is None:
+            if tty:
+                sys.stderr.write(f"\raigate-lite: commit {n + 1} of {len(commits)}")
+                sys.stderr.flush()
+            repo.forget()
+            _PERSON_TEST.clear()
+            try:
+                res = replay_one(repo, cfg, check, env, sha, parent)
+                if isinstance(res, str):
+                    why, detail = "error", res
+                elif res.verdict in ("fix", "block"):
+                    entry = replay_entry(repo, sha, date, res)
+            except KeyboardInterrupt:
+                why = ended = "interrupted"
+                repo.close()  # its answer may be half read
+            except Exception as e:  # one commit that cannot be judged must not end the report, and is never a pass
+                why, detail = "error", f"{type(e).__name__}: {e}"
+                repo.close()
+        if why:
+            skipped.append({"commit": sha, "reason": why, "detail": one_line(detail)[:300]})
+            continue
+        checked += 1
+        dates.append(date)
+        if res.verdict in ("fix", "block"):
+            stopped.append(entry)
+    if tty:
+        sys.stderr.write("\r" + " " * 50 + "\r")
+        sys.stderr.flush()
+    stopped.sort(key=lambda c: -ACTION_RANK[c["verdict"]])  # most serious first; the newest first among equals
+    by_commit, by_finding = Counter(), Counter()
+    for c in stopped:
+        rules = [f["rule"] for f in c["findings"] if f["action"] in ("fix", "block")]
+        by_finding.update(rules)
+        by_commit.update(set(rules))
+    agents = sum(c["who"]["kind"] == "agent" for c in stopped)
+    if not offline:
+        notes.append("registry and vulnerability data are of today, not of the time of the commit")
+    rep = {"tool": "aigate-lite", "version": __version__, "schema": 1, "schema_version": 1, "kind": "replay", "author": __author__, "url": __url__,
+           "tool_info": {"name": "aigate-lite", "version": __version__, "author": __author__, "license": __license__, "url": __url__},
+           "label": label, "config": cfg.origin, "offline": offline, "max_seconds": args.max_seconds,
+           "timed_out": ended == "time", "interrupted": ended == "interrupted",
+           "commits": {"selected": len(commits), "checked": checked, "stopped": len(stopped), "not_checked": len(skipped)},
+           "oldest": min(dates, default=None), "newest": max(dates, default=None),
+           "stopped_by": {"person": len(stopped) - agents, "agent": agents},
+           "by_rule": [{"rule": rule, "commits": n, "findings": by_finding[rule]}
+                       for rule, n in sorted(by_commit.items(), key=lambda e: (-e[1], -by_finding[e[0]], e[0]))],
+           "stopped": stopped, "not_checked": skipped, "notes": notes, "stats": {"seconds": round(time.monotonic() - started, 2)}}
+    try:
+        if args.format == "json":
+            print(json.dumps(rep, indent=2))
+        else:
+            installed = bool(_our_hooks(repo)) or os.path.exists(os.path.join(repo.root, CONFIG_PATH))
+            text = render_replay(rep, installed, symbols(sys.stdout), md=args.format == "md", verbose=args.verbose)
+            sys.stdout.write(text if symbols(sys.stdout) is SYMBOLS_UTF else "".join(ASCII_MAP.get(c, c) for c in text))
+        sys.stdout.flush()
+    except BrokenPipeError:
+        silence_stdout()
+    return 0
+
+
+def render_replay(rep, installed, sym, *, md=False, verbose=False) -> str:
+    """The text report, or the same content as a block of Markdown for an issue."""
+    dot, n, total = f" {sym['dot']} ", rep["commits"], len(rep["stopped"])
+    commits_shown, findings_shown = (total, None) if verbose else REPLAY_SHOWN
+
+    def code(text) -> str:  # in Markdown the words of a commit are data: no link, no mention, no HTML
+        return "`" + str(text).replace("`", "'") + "`" if md else str(text)
+
+    def place(f) -> str:
+        return one_line(_where(f))
+
+    head = [f"aigate-lite {rep['version']}", "replay", _plural(n["checked"], "commit")]
+    head += [f"{rep['oldest']} to {rep['newest']}"] if n["checked"] else []
+    out = [("### " + "aigate-lite replay" + "\n\n" if md else "") + dot.join([*head, "offline" if rep["offline"] else "online"])]
+    if total:
+        share = 100 * total / n["checked"]
+        who = rep["stopped_by"]
+        made = ", ".join(f"{count} by {name}" for count, name in ((who["person"], "a person"), (who["agent"], "an AI agent")) if count)
+        out.append(f"would have stopped {total} of {_plural(n['checked'], 'commit')} ({f'{share:.0f}' if share >= 1 else '<1'}%): {made}")
+    else:
+        out.append("nothing would have been stopped" if n["checked"] else "no commit was checked")
+    if total:
+        out.append("")
+        shown = rep["stopped"][:commits_shown]
+        loud = [[f for f in c["findings"] if f["action"] in ("fix", "block")] for c in shown]
+        rows = [f for found in loud for f in found[:findings_shown]]
+        wide = [max(len(f["rule"]) for f in rows), min(40, max(len(place(f)) for f in rows))]
+        room = max(30, terminal_columns() - 23)
+        for c, found in zip(shown, loud):
+            subject = c["subject"]
+            if md:
+                out.append(f"- `{c['commit'][:8]}` {c['date']} {code(subject[:120])}")
+            else:
+                out.append(f"  {c['commit'][:8]}  {c['date']}  {cut_text(subject, room, sym['ellipsis'])}")
+            for f in found[:findings_shown]:
+                out.append(f"  - {f['action'].upper()} `{f['rule']}` {code(place(f))}: {code(f['message'])}" if md else
+                           f"      {f['action'].upper():<5}  {f['rule']:<{wide[0]}}  {place(f):<{wide[1]}}  {f['message']}")
+            if len(found) > len(found[:findings_shown]):
+                out.append(f"{'  - ' if md else '      '}... and {len(found) - findings_shown} more (use -v)")
+        if total > len(shown):
+            out.append(f"{'- ' if md else '  '}... and {total - len(shown)} more (use -v)")
+        out += ["", "by rule:  " + dot.join(f"{code(r['rule'])} {r['commits']}" for r in rep["by_rule"])]
+    tail = []
+    for reason in REPLAY_REASONS:
+        rows = [e for e in rep["not_checked"] if e["reason"] == reason]
+        if rows:
+            why = REPLAY_REASONS[reason].format(seconds=rep["max_seconds"], detail=code(rows[0]["detail"]))
+            tail.append(f"not checked: {_plural(len(rows), 'commit')} ({why})")
+    tail += ["package checks did not run (use --online)"] if rep["offline"] else []
+    tail += [f"note: {note}" for note in rep["notes"]]
+    if total:
+        tail.append("These commits are already in your history, so some stops may be fine as they are.")
+        tail.append("next: " + code(f"aigate-lite explain {rep['by_rule'][0]['rule']}" if installed else "aigate-lite setup"))
+    out += [f"\n{line}" for line in tail] if md else tail
+    return "\n".join(out) + "\n"
+
+
+def cut_text(text, width, ellipsis) -> str:
+    """`text` in at most `width` columns (a wide character takes two)."""
+    import unicodedata
+    used, wide = 0, [2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text]
+    if sum(wide) <= width:
+        return text
+    for i, w in enumerate(wide):
+        if used + w > width - len(ellipsis):
+            return text[:i].rstrip() + ellipsis
+        used += w
+    return text
 
 
 # ---------- agents-md: the block for the agent file
@@ -18678,6 +19215,16 @@ def build_parser():
                 hint = unknown_command_hint(m.group(1), re.findall(r"[a-z][a-z-]*", m.group(2)))
                 hint = f"  {hint}\n" if hint else ""
             self.exit(2, f"aigate-lite: {message}\n{hint}  see: aigate-lite --help\n")
+
+    def positive(text) -> int:
+        if not re.fullmatch(r"\d{1,9}", text) or int(text) < 1:
+            raise argparse.ArgumentTypeError(f"{text!r} is not a number of commits (1 or more)")
+        return int(text)
+
+    def seconds(text) -> float:
+        if not re.fullmatch(r"\d{1,9}(\.\d*)?", text):
+            raise argparse.ArgumentTypeError(f"{text!r} is not a number of seconds (0 for no limit)")
+        return float(text)
     p = Parser(prog="aigate-lite", description="Commit-time gate for AI-written code. "
                                                "--debug (or AIGATE_DEBUG=1) shows tracebacks.",
                epilog=ATTRIBUTION, formatter_class=RawHelp)
@@ -18772,6 +19319,14 @@ def build_parser():
     r.add_argument("--offline", action="store_true", help="skip registry lookups")
     r.add_argument("--no-cache", action="store_true", help="ignore the local lookup, result and symbol caches")
     r.add_argument("--config", help="use this config file instead of .aigate/lite.toml")
+    h = sub.add_parser("replay", help="show what the gate would have stopped in this repository's own history (a report: it changes nothing)")
+    hw = h.add_mutually_exclusive_group()
+    hw.add_argument("--last", type=positive, metavar="N", help="the newest N commits that are not merges (default: 100)")
+    hw.add_argument("--range", metavar="BASE..HEAD", help="the commits of a range, e.g. v1.0..HEAD")
+    h.add_argument("--format", choices=("text", "json", "md"), default="text", help="md: a block to paste into an issue")
+    h.add_argument("--online", action="store_true", help="also look packages up, with the registry and vulnerability data of today")
+    h.add_argument("--max-seconds", type=seconds, metavar="S", default=60, help="stop after S seconds and report what was checked (default: 60, 0: no limit)")
+    h.add_argument("-v", "--verbose", action="store_true", help="show every stopped commit and every finding that stops it")
     u = sub.add_parser("setup", help="one step: install the hooks and write a starter config (the hooks run the installed "
             "aigate-lite; a loose script or an existing .aigate/ copy stays vendored)")
     u.add_argument("--preset", choices=PRESET_NAMES, default="balanced")
@@ -18859,13 +19414,13 @@ def main(argv=None) -> int:
         if getattr(args, "agent_protocol", None) is not None and args.format != "agent":
             raise UserError("--agent-protocol only applies to --format agent", "add --format agent (or leave --agent-protocol out)")
         global ANNOUNCE_REPO  # a hook run (check --staged / --push) starts at the top of the repository: nothing to say
-        ANNOUNCE_REPO = command in ("check", "audit", "review", "ci", "setup", "install", "unvendor", "uninstall", "init", "scope",
+        ANNOUNCE_REPO = command in ("check", "audit", "review", "ci", "replay", "setup", "install", "unvendor", "uninstall", "init", "scope",
                 "trust", "baseline", "fix", "agent-setup", "agents-md") and not (command == "check" and (args.staged or args.push or args.commit_msg))
         if args.command == "check":
             return run_check(args, dict(os.environ))
         return {"ci": cmd_ci, "review": cmd_review, "setup": cmd_setup, "audit": cmd_audit, "install": cmd_install, "unvendor": cmd_unvendor, "uninstall": cmd_uninstall, "init": cmd_init, "scope": cmd_scope,
                 "explain": cmd_explain, "trust": cmd_trust,
-                "doctor": cmd_doctor, "baseline": cmd_baseline, "agent-setup": cmd_agent_setup,
+                "doctor": cmd_doctor, "baseline": cmd_baseline, "replay": cmd_replay, "agent-setup": cmd_agent_setup,
                 "fix": cmd_fix, "agents-md": cmd_agents_md}[args.command](args)
     except UserError as e:
         if debug:

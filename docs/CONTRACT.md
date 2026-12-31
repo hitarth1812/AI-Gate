@@ -41,7 +41,7 @@ patch release.
 
 This page says what you can depend on when you run aigate-lite from a script, a CI job or an agent. Everything here is tested
 (`tests/test_json_contract.py`, `tests/test_output.py`, `tests/test_agent_format.py`, `tests/test_agent_protocol.py`, `tests/test_agents_md.py`, `tests/test_ci.py`,
-`tests/test_ci_command.py`, `tests/test_action.py`).
+`tests/test_ci_command.py`, `tests/test_action.py`, `tests/test_replay.py`).
 
 ## Exit codes
 
@@ -98,6 +98,24 @@ read (`cannot read the event file`), an unknown option (`ci` has no `--config` a
 - **`$GITHUB_OUTPUT`**: when set, `ci` appends three lines: `verdict=pass|warn|fix|block`, `risk=<0 to 100>`, `findings=<n>`
   (findings that count; allowed ones are not). Nothing is written when `ci` exits 2. A file that cannot be written is a
   one-line note on stderr and does not change the exit code.
+
+## `aigate-lite replay`
+
+A report on the history of the repository (`--last N`, default 100, or `--range BASE..HEAD`; `--format text|json|md`; `--online`; `--max-seconds S`, default 60, 0 for no
+limit; `-v`). It judges each non-merge commit alone against its first parent, with the result `check --range PARENT..COMMIT` gives for the same configuration. It writes nothing in the
+repository, never runs `[[commands]]`, reads no baseline and no task scope, and takes who made a commit from its author and trailers only.
+
+| Code | Meaning |
+|---|---|
+| `0` | the report was made, whatever it found, also when the time ran out, after Ctrl-C and when there was no commit to check |
+| `2` | usage error or git error (not a repository, no commits yet, an unknown range), as for every command |
+
+`--format json` is one document with `kind: "replay"` and `schema_version` 1. Its keys: `tool`, `version`, `schema`, `schema_version`, `kind`, `author`, `url`, `tool_info`, `label`,
+`config`, `offline`, `max_seconds`, `timed_out`, `interrupted`, `commits` (`selected`, `checked`, `stopped`, `not_checked`), `oldest` and `newest` (the dates of the checked commits, or
+null), `stopped_by` (`person`, `agent`), `by_rule` (a list of `rule`, `commits`, `findings`: only what stops a commit), `stopped`, `not_checked`, `notes` and `stats`.
+Each entry of `stopped` has `commit`, `date`, `subject`, `who` (`kind`: `person` or `agent`, and `source`), `verdict` (`fix` or `block`), `escalated`, `risk` and `findings`, which have the
+keys of a finding of `check` and include the warnings. Each entry of `not_checked` has `commit`, `reason` and `detail`; `reason` is `no_parent`, `shallow`, `time`, `interrupted` or
+`error`. A commit that could not be judged is in `not_checked`, never counted as fine. The text and `md` layouts may change.
 
 ## The check trailer
 

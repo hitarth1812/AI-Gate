@@ -1,0 +1,14 @@
+id = "seed-discarded-catch-cleanup-ts"
+source = "seeded"
+language = "typescript"
+origin = "authored from the documented rule: a cleanup call whose result nobody reads"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "code.swallowed_exception"
+path = "web/stream.ts"
+line = 4
+action = "warn"
+agent_action = "fix"

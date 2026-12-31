@@ -1,0 +1,18 @@
+id = "seed-table-test-ts-each-rewrite"
+source = "seeded"
+language = "typescript"
+origin = "authored from the documented rule: a plain test rewritten as a table test is still there"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "tests.deleted"
+path = "web/slug.test.ts"
+who = "person"
+
+[[must_fire]]
+rule = "tests.deleted"
+path = "web/slug.test.ts"
+action = "fix"
+who = "agent"

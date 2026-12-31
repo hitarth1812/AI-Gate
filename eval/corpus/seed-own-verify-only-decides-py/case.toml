@@ -1,0 +1,19 @@
+id = "seed-own-verify-only-decides-py"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: verify is a parameter of a function of the project that only decides with it"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "security.verification_disabled"
+path = "src/exports.py"
+who = "person"
+
+[[must_fire]]
+rule = "security.verification_disabled"
+path = "src/exports.py"
+line = 10
+action = "fix"
+who = "agent"

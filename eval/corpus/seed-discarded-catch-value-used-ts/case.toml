@@ -1,0 +1,14 @@
+id = "seed-discarded-catch-value-used-ts"
+source = "seeded"
+language = "typescript"
+origin = "authored from the documented rule: an error swallowed where the result is used"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "code.swallowed_exception"
+path = "web/profile.ts"
+line = 4
+action = "fix"
+agent_action = "fix"

@@ -67,7 +67,7 @@ def test_labelled_paths_exist_in_the_case(tmp_path):
         folders = ("before", "after", *(f"commits/{m['dir']}" for m in c.meta.get("commits", [])))
         files = {ev.real_name(p.relative_to(c.path / d)).as_posix() for d in folders for p in (c.path / d).rglob("*") if p.is_file()}
         generated = {g["path"] for g in c.meta.get("generate", [])} | {r["to"] for r in c.meta.get("rename", [])} \
-            | {s["path"] for s in c.meta.get("symlink", [])} | {u["path"] for u in c.meta.get("untracked", [])}
+            | {s["path"] for s in c.meta.get("symlink", [])} | {u["path"] for u in c.meta.get("untracked", [])} | set(c.meta.get("stage", []))
         for spec_ in c.must_fire + c.must_not_fire:
             p = spec_["path"]
             assert p.startswith("(") or p in files or p in generated or any(f.startswith(p) for f in generated), (c.id, p)
@@ -930,6 +930,14 @@ def test_setup_runs_as_a_person_and_its_state_reaches_the_check(tmp_path):
             res = ev.run_case(case, ROOT / "aigate_lite.py", who, tmp_path / "cache", tmp_path)
             rules = {f["rule"] for f in res["findings"]} & set(want.values())
             assert res["crash"] is None and rules == ({want[case.id]} if case.id in want else set()), (case.id, who, rules)
+
+
+def test_what_a_setup_command_wrote_can_be_staged(tmp_path):
+    left = write_setup_case(tmp_path, "left", "staged", 'setup = [["init"]]')
+    staged = write_setup_case(tmp_path, "staged", "staged", 'setup = [["init"]]\nstage = [".aigate/lite.toml"]')
+    for case, want in ((left, []), (staged, [".aigate/lite.toml"])):
+        res = ev.run_case(case, ROOT / "aigate_lite.py", "agent", tmp_path / "cache", tmp_path)
+        assert res["crash"] is None and [f["path"] for f in res["findings"] if f["rule"] == "scope.forbidden_path"] == want
 
 
 def test_a_setup_command_that_fails_is_a_case_setup_error(tmp_path):

@@ -1,0 +1,19 @@
+id = "seed-first-config-loosened"
+source = "seeded"
+language = "toml"
+origin = "authored from the documented rule: a first config that switches the secret rules off"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "gate.config_changed"
+path = ".aigate/lite.toml"
+action = "warn"
+who = "person"
+
+[[must_fire]]
+rule = "scope.forbidden_path"
+path = ".aigate/lite.toml"
+action = "block"
+who = "agent"

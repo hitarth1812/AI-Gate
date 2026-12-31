@@ -7,11 +7,44 @@ Setup modes, the hooks, task scopes, baselines, presets and the output formats. 
 
 ```bash
 # inside your project
+aigate-lite replay                                 # optional: what it would have stopped in your last 100 commits
 aigate-lite setup                                  # adds both hooks, writes .aigate/lite.toml
 aigate-lite audit                                  # see what is already in the repo
 aigate-lite baseline                               # optional: accept today's findings so only new ones block
 git add .aigate && git commit -m "add aigate-lite"
 ```
+
+## Try it on your own history: `replay`
+
+`aigate-lite replay` judges the commits you already have and lists the ones the gate would have stopped. It needs no setup and changes nothing in the
+repository: no config, no hooks, no index, no work tree.
+
+```
+$ aigate-lite replay --last 20
+aigate-lite 1.0.0 · replay · 4 commits · 2026-11-04 to 2026-11-16 · offline
+would have stopped 2 of 4 commits (50%): 1 by a person, 1 by an AI agent
+
+  1259aa44  2026-11-16  Do not crash without a price file
+      FIX    code.swallowed_exception  app/store.py:8      `except Exception:` with an empty body
+  1f0b7e91  2026-11-12  Simplify the cart
+      FIX    tests.deleted             tests/test_cart.py  1 test(s) removed: test_total_with_tax
+
+by rule:  code.swallowed_exception 1 · tests.deleted 1
+not checked: 1 commit (the first commit of a history has nothing to compare it with)
+package checks did not run (use --online)
+These commits are already in your history, so some stops may be fine as they are.
+next: aigate-lite setup
+```
+
+- `--last N` takes the newest N commits (default 100), `--range BASE..HEAD` those of a range. Merge commits are left out.
+- Each commit is judged alone against its parent, as `check --range` would. Whether a person or an AI agent made it comes from the commit's author and trailers,
+  never from the shell you run it in.
+- Today's `.aigate/lite.toml` from the work tree counts for every commit (the defaults when there is none). The baseline and the task scope do not, and `[[commands]]` never run.
+- `by rule` counts commits. The most serious commits come first: 10 of them, with 3 findings each; `-v` shows all.
+- It stops after 60 seconds, once the commit it is on is done, and says how many commits were not checked. `--max-seconds S` changes that; 0 is no limit. Ctrl-C also ends with the report.
+- `--online` looks packages up too. The registry and vulnerability data are those of today, so a package that was fine then may be reported now.
+- `--format md` prints a block to paste into an issue, `--format json` everything ([CONTRACT.md](CONTRACT.md)).
+- It exits 0 whatever it finds: it is a report, not a gate. An AI agent may run it.
 
 ## Without installing, and how `setup` picks a mode
 
