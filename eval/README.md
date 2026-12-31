@@ -113,7 +113,8 @@ that is huge, binary or oddly encoded is made at run time and never committed.
 Some rules depend on what a person did in the clone before the check. `setup = [["scope", "set", "src/**"]]` runs aigate-lite commands
 as a person (`["trust"]` and `["install"]` work the same way), `remove = [".git/hooks/pre-commit"]` then deletes files, and
 `[[untracked]] path/text` leaves a file that was never added. `mode = "hook"` is `staged` run as the pre-commit hook does
-(`check --staged`), which is when the installed hooks are compared with their record. All of it stays in the case's throw-away repository.
+(`check --staged`), which is when the installed hooks are compared with their record. `stage = [".aigate/lite.toml"]` then stages files
+those commands wrote, as the person would for the commit. All of it stays in the case's throw-away repository.
 
 **No provider-shaped secret and no invisible character is stored.** Write `@@AWS@@`, `@@GHTOKEN@@`, `@@STRIPE@@`,
 `@@SLACK@@`, `@@SLACKKEY@@` (a Slack token with no documentation-placeholder run in it), `@@PEMBEGIN@@`/`@@PEMBODY@@`/`@@PEMEND@@`, `@@ZWSP@@`, `@@RLO@@`, `@@LRI@@`, `@@PDI@@`; `run.py` fills them in.

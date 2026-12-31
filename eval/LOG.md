@@ -386,5 +386,9 @@ the tool was run on the cases:
 | `seed-first-config-loosened` | `gate.config_changed` WARN | `scope.forbidden_path` BLOCK |
 | `seed-first-config-notice-from-setup` | no `gate.config_changed` | `scope.forbidden_path` BLOCK |
 
-The last case holds only the file that is the same in every version. The config names the version of the tool, so a stored copy would be wrong after the next
-release; `tests/test_first_setup_commit.py` runs `setup` itself for that.
+The last case holds only the file that is the same in every version: the config names the version of the tool, so a stored copy would be wrong after the next
+release. An eleventh case, `seed-first-config-setup-commit`, runs `setup` itself and stages its three files with the new key `stage`: no `gate.config_changed` for a
+person, `scope.forbidden_path` BLOCK for each file for an AI agent.
+
+Training after the changes, families real, seeded and adversarial: 725 cases, failures none, agent-softer 0. The holdout was read once, at the end, as counts
+only: 147 cases of these families, 34 failing keys `{'UNDER': 9, 'FN': 18, 'FP': 6, 'OVER': 1}`, agent-softer 0. That is the number of the ratchet, so it did not move.

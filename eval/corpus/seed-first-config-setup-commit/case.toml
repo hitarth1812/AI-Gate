@@ -1,0 +1,42 @@
+id = "seed-first-config-setup-commit"
+source = "seeded"
+language = "toml"
+origin = "authored from the documented rule: the files exactly as setup wrote them"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+setup = [["setup"]]
+stage = [".aigate/NOTICE", ".aigate/aigate_lite.py", ".aigate/lite.toml"]
+
+[[must_not_fire]]
+rule = "gate.config_changed"
+path = ".aigate/NOTICE"
+who = "person"
+
+[[must_fire]]
+rule = "scope.forbidden_path"
+path = ".aigate/NOTICE"
+action = "block"
+who = "agent"
+
+[[must_not_fire]]
+rule = "gate.config_changed"
+path = ".aigate/aigate_lite.py"
+who = "person"
+
+[[must_fire]]
+rule = "scope.forbidden_path"
+path = ".aigate/aigate_lite.py"
+action = "block"
+who = "agent"
+
+[[must_not_fire]]
+rule = "gate.config_changed"
+path = ".aigate/lite.toml"
+who = "person"
+
+[[must_fire]]
+rule = "scope.forbidden_path"
+path = ".aigate/lite.toml"
+action = "block"
+who = "agent"
