@@ -7847,7 +7847,8 @@ def check_deps(ctx) -> list:
 
 SKIP_MARKS = {"skip", "skipif", "xfail", "skipunless", "expectedfailure"}
 # pytest.mark.skipif and unittest.skipIf / skipUnless skip on a condition (a platform, a privilege, a binary on PATH): a warning
-# for a person with the conditional-skip hint; an AI agent keeps the fix. `skip`, `xfail` and `expectedFailure` do not.
+# for a person with the conditional-skip hint; an AI agent keeps the fix. So do an `xfail` with a condition and a skip under an `if` or in
+# an `except` of the body, when no other skip of the test is firm (TInfo.firm). `skip` and `expectedFailure` never do.
 CONDITIONAL_SKIP_MARKS = {"skipif", "skipunless"}
 # A skip that depends on the environment (a service that is not reachable, short mode, another OS, a missing binary) is
 # a warning for people, with a hint to make CI fail when it fires. A skip with no condition, or one whose own message
@@ -7961,6 +7962,7 @@ class TInfo:
     node: object = None
     exact: int = 0  # assertions that compare with an expected value, and those that only ask for "something"
     vague: int = 0
+    firm: bool = False  # some skip that applies to the test has no condition (or its reason says that the test is bad)
 
 
 def _marks(nodes, aliases=None) -> set:
@@ -7990,8 +7992,56 @@ def _mark_aliases(tree) -> dict:
             name = dotted_name(n.value.func if isinstance(n.value, ast.Call) else n.value) or ""
             last = name.split(".")[-1].lower()
             if last in SKIP_MARKS and "." in name and name.split(".")[0] in roots:
-                out[n.targets[0].id] = (n.lineno, last)
+                out[n.targets[0].id] = (n.lineno, last, n.value)
     return out
+
+
+def _fixed(node) -> bool:
+    """Does this condition have the same value on every machine (`True`, `not 0`, `1 == 1`)?"""
+    return not any(isinstance(n, (ast.Name, ast.Attribute, ast.Call)) for n in ast.walk(node))
+
+
+def _bad_reason(call, xfail) -> bool:
+    """Does the reason of a skip say that the test is flaky, broken or to do? An xfail always speaks of failing, so that word is no sign there."""
+    said = " ".join(n.value for a in [*call.args, *(k.value for k in call.keywords)] for n in ast.walk(a)
+                    if isinstance(n, ast.Constant) and isinstance(n.value, str)) if isinstance(call, ast.Call) else ""
+    return bool(SKIP_BAD.search(re.sub(r"(?i)\bfail(?:s|ing)?\b", " ", said) if xfail else said))
+
+
+def _firm_mark(node, aliases) -> bool:
+    """Is this decorator (or element of `pytestmark`) a skip that always applies? False for a conditional one and for any other mark."""
+    name = dotted_name(node.func if isinstance(node, ast.Call) else node) or ""
+    last, spelled = name.split(".")[-1].lower(), [node]
+    if last not in SKIP_MARKS and name in aliases:
+        _line, last, value = aliases[name]
+        spelled.append(value)
+    if last not in SKIP_MARKS:
+        return False
+    calls = [c for c in spelled if isinstance(c, ast.Call)]
+    if any(_bad_reason(c, last == "xfail") for c in calls):
+        return True
+    if last in CONDITIONAL_SKIP_MARKS:
+        return False
+    conditions = [c.args[0] if c.args else next((k.value for k in c.keywords if k.arg == "condition"), None) for c in calls]
+    return last != "xfail" or not any(c is not None and not isinstance(c, ast.Starred) and not _fixed(c) for c in conditions)
+
+
+def _firm_body(fn) -> bool:
+    """Is there a skip in the body of a test that no condition guards? An `if` guards it, and so does an `except` for an error of the
+    environment; a handler that also catches a failed assertion hides the failure."""
+    def visit(node, guarded, hides) -> bool:
+        if isinstance(node, ast.Call) and dotted_name(node.func) in BODY_SKIPS or isinstance(node, ast.Raise) and _raises_skip(node):
+            call = node.exc if isinstance(node, ast.Raise) else node
+            if not guarded or hides or _bad_reason(call, isinstance(node, ast.Call) and dotted_name(node.func) == "pytest.xfail"):
+                return True
+        if isinstance(node, ast.If) and not _fixed(node.test):
+            return visit(node.test, guarded, hides) or any(visit(n, True, hides) for n in node.body + node.orelse)
+        if isinstance(node, ast.ExceptHandler):
+            types = [dotted_name(t) or "" for t in getattr(node.type, "elts", [node.type])] if node.type is not None else [""]
+            hides = hides or any(t.split(".")[-1] in ("", "Exception", "BaseException", "AssertionError") for t in types)
+            guarded = True
+        return any(visit(n, guarded, hides) for n in ast.iter_child_nodes(node))
+    return any(visit(s, False, False) for s in fn.body)
 
 
 def _mark_line(decorators, aliases) -> int | None:
@@ -8005,20 +8055,25 @@ def _mark_line(decorators, aliases) -> int | None:
     return None
 
 
-def _pytestmark(body, aliases=None) -> set:
-    out = set()
+def _pytestmark(body) -> list:
+    """The marks in the `pytestmark = ...` of a module or a class."""
+    out = []
     for n in body:
         if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "pytestmark" for t in n.targets):
-            out |= _marks(n.value.elts if isinstance(n.value, (ast.List, ast.Tuple)) else [n.value], aliases)
+            out += n.value.elts if isinstance(n.value, (ast.List, ast.Tuple)) else [n.value]
     return out
+
+
+BODY_SKIPS = ("pytest.skip", "pytest.xfail", "self.skipTest")
+
+
+def _raises_skip(node) -> bool:
+    return node.exc is not None and (dotted_name(node.exc.func if isinstance(node.exc, ast.Call) else node.exc) or "").endswith("SkipTest")
 
 
 def _body_skips(fn) -> set:
     for n in ast.walk(fn):
-        if isinstance(n, ast.Call) and dotted_name(n.func) in ("pytest.skip", "pytest.xfail", "self.skipTest"):
-            return {"skipped in body"}
-        if isinstance(n, ast.Raise) and n.exc is not None and \
-                (dotted_name(n.exc.func if isinstance(n.exc, ast.Call) else n.exc) or "").endswith("SkipTest"):
+        if isinstance(n, ast.Call) and dotted_name(n.func) in BODY_SKIPS or isinstance(n, ast.Raise) and _raises_skip(n):
             return {"skipped in body"}
     return set()
 
@@ -8099,22 +8154,25 @@ def python_tests(tree) -> dict:
     if tree is None:
         return out
     aliases = _mark_aliases(tree)
-    module_marks = _pytestmark(tree.body, aliases)
+    module_marks = _pytestmark(tree.body)
     lists = {n.targets[0].id: n.value for n in tree.body if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)
             and isinstance(n.value, (ast.List, ast.Tuple))}
 
     def info(fn, qual, inherited):
         count, consts, exact, vague = _assert_info(fn)
         body = hashlib.sha1(ast.dump(ast.Module(body=fn.body, type_ignores=[])).encode()).hexdigest()
-        return TInfo(qual, fn.lineno, count, consts, inherited | _marks(fn.decorator_list, aliases) | _body_skips(fn),
-                _cases(fn, lists), body, _mark_line(fn.decorator_list, aliases), fn, exact, vague)
+        nodes = [*inherited, *fn.decorator_list]  # marks are inherited: every one of them applies to the test
+        marks = _marks(nodes, aliases) | _body_skips(fn)
+        firm = bool(marks) and (any(_firm_mark(d, aliases) for d in nodes) or _firm_body(fn))
+        return TInfo(qual, fn.lineno, count, consts, marks,
+                _cases(fn, lists), body, _mark_line(fn.decorator_list, aliases), fn, exact, vague, firm)
 
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test"):
             out[node.name] = info(node, node.name, module_marks)
         elif isinstance(node, ast.ClassDef) and (node.name.startswith("Test") or any(
                 (dotted_name(b) or "").endswith("TestCase") for b in node.bases)):
-            cls_marks = module_marks | _marks(node.decorator_list, aliases) | _pytestmark(node.body, aliases)
+            cls_marks = [*module_marks, *node.decorator_list, *_pytestmark(node.body)]
             for item in node.body:
                 if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name.startswith("test"):
                     out[f"{node.name}.{item.name}"] = info(item, f"{node.name}.{item.name}", cls_marks)
@@ -8358,7 +8416,7 @@ def check_tests(ctx) -> list:
                 if n.marks:
                     f = make("tests.skip_added", fc.path, n.mark_line if n.mark_line in fc.added else n.line,
                              f"new test {q} is marked {', '.join(sorted(n.marks))}", key=q)
-                    if n.marks <= CONDITIONAL_SKIP_MARKS:
+                    if n.marks <= CONDITIONAL_SKIP_MARKS or not n.firm:
                         f.human, f.hint = "warn", SKIP_HINT
                     out.append(f)
                 elif n.asserts == 0:
@@ -8377,7 +8435,7 @@ def check_tests(ctx) -> list:
             if n.marks - o.marks:
                 f = make("tests.skip_added", fc.path, n.mark_line if n.mark_line in fc.added else n.line,
                          f"{q}: now {', '.join(sorted(n.marks - o.marks))}", key=q)
-                if (n.marks - o.marks) <= CONDITIONAL_SKIP_MARKS:
+                if (n.marks - o.marks) <= CONDITIONAL_SKIP_MARKS or not n.firm:
                     f.human, f.hint = "warn", SKIP_HINT
                 out.append(f)
             if src_changed and (o.consts - n.consts) and (n.consts - o.consts):
