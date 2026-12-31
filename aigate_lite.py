@@ -10019,7 +10019,7 @@ def _python_nodes(ctx, fc, tree, test) -> list:
                     any(a.name == "embed" for a in node.names):
                 imported_embed = True
         elif isinstance(node, ast.Call):
-            out += _python_call(fc, node, line, imported_embed, qual)
+            out += _python_call(fc, node, line, imported_embed, qual, tree)
         elif isinstance(node, ast.ExceptHandler):
             types = [] if node.type is None else (node.type.elts if isinstance(node.type, ast.Tuple) else [node.type])
             broad = node.type is None or any((dotted_name(t) or "").split(".")[-1] in ("Exception", "BaseException")
@@ -10081,7 +10081,61 @@ def _builtin_call_name(func) -> str | None:
     return None
 
 
-def _python_call(fc, node, line, imported_embed, qual=lambda n: "<module>") -> list:
+# What a function that weakens TLS or a signature check itself is likely to mention: its `verify` parameter is about that.
+_TLS_WORDS = _lazy(r"(?i)ssl|tls|cert|insecure|check_hostname|no[-_]?verify|verify_|jwt|locals\(|vars\(|eval\(|exec\(|frame")
+
+
+def _own_deciders(tree) -> frozenset:
+    """The functions of this module whose parameter `verify` only decides something in them (`if verify:`, `x if verify else y`). A name that
+    may be bound to anything else is left out. Read once for each file, whatever the number of calls."""
+    known = getattr(tree, "own_deciders", None)
+    if known is None:
+        bound: Counter = Counter()
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Name):
+                bound.update([] if isinstance(n.ctx, ast.Load) else [n.id])
+            elif isinstance(n, ast.arg):
+                bound[n.arg] += 1
+            elif isinstance(n, ast.alias):
+                bound.update({n.name, (n.asname or n.name).split(".")[0]})
+            else:  # definitions, `except ... as x`, the names in a `match`, `global x`
+                bound.update(x for x in (getattr(n, "name", None), getattr(n, "rest", None), *(getattr(n, "names", None) or ()))
+                             if isinstance(x, str))
+        known = tree.own_deciders = frozenset() if "*" in bound else frozenset(
+            n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and bound[n.name] == 1
+            and not n.decorator_list and "verify" in {a.arg for a in n.args.args + n.args.kwonlyargs} and _only_decides(n))
+    return known
+
+
+def _only_decides(fn) -> bool:
+    """Does this function use its parameter `verify` in conditions only? False whenever that is not certain."""
+    deciding = set()
+
+    def decide(test):
+        """Mark the plain uses of `verify` in a condition: alone, or under not / and / or / a comparison."""
+        parts = {ast.UnaryOp: lambda e: [e.operand], ast.BoolOp: lambda e: e.values, ast.Compare: lambda e: [e.left, *e.comparators]}
+        for part in parts.get(type(test), lambda e: ())(test):
+            decide(part)
+        if isinstance(test, ast.Name):
+            deciding.add(id(test))
+    for stmt in fn.body:
+        for n in ast.walk(stmt):
+            if isinstance(n, (ast.If, ast.While, ast.IfExp, ast.Assert)):
+                decide(n.test)
+    for stmt in fn.body:
+        for n in ast.walk(stmt):
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda, ast.comprehension)) and any(
+                    isinstance(x, ast.Name) and x.id == "verify" for x in ast.walk(n)):
+                return False  # a closure
+            if (isinstance(n, ast.Name) and n.id == "verify" and (id(n) not in deciding or not isinstance(n.ctx, ast.Load))) \
+                    or (isinstance(n, ast.Attribute) and n.attr == "verify") or (isinstance(n, ast.keyword) and n.arg == "verify"):
+                return False
+        if _TLS_WORDS.search(ast.unparse(stmt)):
+            return False
+    return True
+
+
+def _python_call(fc, node, line, imported_embed, qual=lambda n: "<module>", tree=None) -> list:
     out = []
     name = _builtin_call_name(node.func) or dotted_name(node.func) or ""
     last = name.split(".")[-1]
@@ -10107,8 +10161,11 @@ def _python_call(fc, node, line, imported_embed, qual=lambda n: "<module>") -> l
     if last in SQL_METHODS and node.args and _dynamic_sql(node.args[0]):
         out.append(make("security.sql_injection", fc.path, line, f"{last}() with SQL built from variables", **ids("sql")))
     if _is_const(kw.get("verify"), False) or name == "ssl._create_unverified_context":
-        out.append(make("security.verification_disabled", fc.path, line, f"{name or 'call'}(... verify=False)"
-                if name != "ssl._create_unverified_context" else "unverified SSL context", **ids("verify")))
+        f = make("security.verification_disabled", fc.path, line, f"{name or 'call'}(... verify=False)"
+                if name != "ssl._create_unverified_context" else "unverified SSL context", **ids("verify"))
+        if tree is not None and isinstance(node.func, ast.Name) and name in _own_deciders(tree):
+            f.human = "off"  # its own option, not a request's: people only
+        out.append(f)
     if last == "run" and _is_const(kw.get("debug"), True):
         out.append(make("security.insecure_default", fc.path, line, f"{name}(debug=True)", **ids("debug")))
     if "allow_origins" in kw and "'*'" in ast.unparse(kw["allow_origins"]):
