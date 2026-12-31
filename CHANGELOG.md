@@ -4,6 +4,9 @@
 
 ### Added
 
+- **`aigate-lite replay`** shows what the gate would have stopped in your last 100 commits, before you set anything up. It judges each commit alone, by its own author
+  and trailers, changes nothing in the repository, works offline and exits 0 whatever it finds. `--last`, `--range`, `--online`, `--max-seconds`,
+  `--format json` and `md`: see docs/USAGE.md.
 - **Rule maturity.** Every rule is `stable` or `experimental`. An experimental rule can never stop a person with a BLOCK: not through
   `[rules]`, not in a sensitive path and not through the risk score. Its findings are marked `[experimental]`, count half in the risk
   score, and `[gate] experimental = false` hides them all from a person's change. An AI agent still gets them. All 81 rules of 0.9 are

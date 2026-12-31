@@ -898,6 +898,7 @@ class Repo:
         self._blobs: dict = {}
         self._empty_tree = None
         self._common = None
+        self.past = False  # `replay`: the commits are old, so the task scope of today is not theirs
 
     @property
     def common_dir(self) -> str:
@@ -984,6 +985,10 @@ class Repo:
                     data = body
         self._blobs[spec] = data
         return data
+
+    def forget(self):
+        """Drop what was read (`replay`, between two commits)."""
+        self._blobs.clear()
 
     def close(self):
         if self._reader is not None:
@@ -5821,7 +5826,7 @@ def load_scope(repo: Repo) -> list:
 
 def check_paths(ctx) -> list:
     out, cfg = [], ctx.cfg["paths"]
-    scope = load_scope(ctx.repo)
+    scope = [] if ctx.repo.past else load_scope(ctx.repo)
     for fc in ctx.changes:
         paths = [fc.path] + ([fc.old_path] if fc.old_path and fc.old_path != fc.path else [])
         forbidden = next((p for p in paths if path_matches(p, cfg["forbidden"])), None)
@@ -11329,6 +11334,14 @@ def agent_nothing(provenance, protocol=AGENT_PROTOCOL) -> str:
     return render_agent(empty, protocol)
 
 
+def finding_json(res: Result, f) -> dict:
+    return {"rule": f.rule, "action": f.action, "severity": f.meta.severity, "confidence": f.meta.confidence,
+            "path": f.path, "line": f.line, "message": f.message,
+            "hint": (shown_hint(res, f) if f.rule in ("scope.out_of_scope", "gate.not_scanned", *AGENT_HINTS) else f.hint) or f.meta.hint,
+            "fingerprint": f.fingerprint, "legacy_fingerprint": f.legacy_fingerprint,
+            "sensitive_path": f.sensitive, "allowed": f.allowed, "maturity": f.maturity}
+
+
 def report_json(res: Result, view=None) -> None:
     view = view or {}
     shown = res.findings if view.get("max") is None else res.findings[:view["max"]]
@@ -11349,12 +11362,7 @@ def report_json(res: Result, view=None) -> None:
         "verdict": res.verdict, "escalated": res.escalated, "risk": res.risk,
         "exit_code": 1 if res.verdict in ("fix", "block") else 0, "stats": res.stats, "notes": res.notes,
         "not_scanned": res.not_scanned,
-        "findings": [{"rule": f.rule, "action": f.action, "severity": f.meta.severity, "confidence": f.meta.confidence,
-                      "path": f.path, "line": f.line, "message": f.message,
-                "hint": (shown_hint(res, f) if f.rule in ("scope.out_of_scope", "gate.not_scanned", *AGENT_HINTS) else f.hint) or f.meta.hint,
-                      "fingerprint": f.fingerprint, "legacy_fingerprint": f.legacy_fingerprint,
-                      "sensitive_path": f.sensitive, "allowed": f.allowed, "maturity": f.maturity}
-                     for f in shown],
+        "findings": [finding_json(res, f) for f in shown],
     }, indent=2))
 
 
@@ -13673,7 +13681,8 @@ def run_check(args, env, collect=False):
 
 def _run_check(args, env, collect, hook):
     started = time.monotonic()
-    repo = Repo.discover()
+    past = getattr(args, "past", None)  # `replay`: (repository, configuration, run), one commit of the history
+    repo = past[0] if past else Repo.discover()
     if hook is not None:
         hook["repo"] = repo
         marker_clear(repo)  # whatever happens next, an older marker is never used again
@@ -13691,6 +13700,8 @@ def _run_check(args, env, collect, hook):
             runs = [(f"range {args.ci_label}", *run[1:]) for run in runs]
         base_rev = getattr(args, "ci_left", None) or runs[0][1]  # the range's left end, not the merge base
         pre = load_config(repo, base_rev if base_rev and base_rev != repo.empty_tree() else "__none__")
+    elif past:
+        pre, runs = past[1], [past[2]]
     else:
         pre = load_config(repo, "worktree", args.config)
     quick = detect_provenance(env, pre["provenance"]["agent_env"], pre["provenance"]["default"])
@@ -13735,7 +13746,9 @@ def _run_check(args, env, collect, hook):
         any_agent = any_agent or agent
         ranged = head is not None and not full  # a push or a range: --config then picks the config, never the baseline
         from_base = agent or ci  # config and baseline are those of the change's base (ci: for a person too)
-        if args.config and not ranged:
+        if past:  # today's configuration for every commit, and no baseline
+            cfg, bl_source = pre, None
+        elif args.config and not ranged:
             cfg, bl_source = pre, "worktree"
         elif from_base:  # an agent cannot loosen the gate for its own change
             # its change's base; for `check --all` (an audit of HEAD, not a change) HEAD itself
@@ -13779,7 +13792,7 @@ def _run_check(args, env, collect, hook):
                       deep=bool(getattr(args, "deep", False)), no_cache=bool(args.no_cache),
                       strict=bool(getattr(args, "strict", False)), hook=bool(args.staged or args.push), env=env)
         on_disk = os.path.exists(os.path.join(repo.root, BASELINE_PATH))
-        if not on_disk:
+        if not on_disk or past:
             bl_source = None  # no git reads for repositories without a baseline
         elif not baseline_applied(repo, bl_source) and not ci:
             baseline_pending = True  # written but not committed (or staged): the gate does not read it
@@ -13843,7 +13856,7 @@ def _run_check(args, env, collect, hook):
                 if sha in cut:  # a shallow clone hides its parent: the range's base is the nearest known one
                     parent = base
                 try:
-                    per_commit = collect_changes(repo, parent, sha)
+                    per_commit = changes if past else collect_changes(repo, parent, sha)
                     findings += check_secrets(ctx, per_commit, f" (commit {sha[:8]})")
                     findings += check_env_files(ctx, per_commit, f" (commit {sha[:8]})")
                 except Exception as e:
@@ -18125,6 +18138,226 @@ def refuse_for_agent(repo, what, why_not) -> int | None:
     return 1
 
 
+# ---------- replay: what the gate would have stopped in this repository's own history
+
+REPLAY_REASONS = {  # why a commit was not checked: id -> the sentence of the report
+    "no_parent": "the first commit of a history has nothing to compare it with",
+    "shallow": "its parent is not in this shallow clone: git fetch --unshallow",
+    "time": "the time limit of {seconds:g} s was reached; --max-seconds 0 has none",
+    "interrupted": "stopped with Ctrl-C",
+    "error": "internal error: {detail}",
+}
+REPLAY_SHOWN = (10, 3)  # commits, and findings of each, without -v
+
+
+def hide_secrets(text) -> str:
+    """Free text (a commit subject, an excerpt in a message) with everything that looks like a credential cut down as in a finding."""
+    for _label, rx in PROVIDER_SECRETS:
+        text = rx.sub(lambda m: redact(m.group()), text)
+    text = JWT_RE.sub(lambda m: redact(m.group()), text)
+    for rx in (CONN_RE, GENERIC_ASSIGN):
+        text = rx.sub(lambda m: m.group().replace(m.group("val"), redact(m.group("val"))), text)
+    return text
+
+
+def one_line(text) -> str:
+    """Text of a commit as one line: no control or other invisible character, no secret."""
+    return hide_secrets("".join(c if c.isprintable() else " " for c in " ".join(str(text)[:4000].split())))
+
+
+def replay_commits(repo, args) -> tuple:
+    """(label, [(sha, parent or None, date)]) of the non-merge commits to replay, newest first."""
+    if args.range:
+        a, b = re.split(r"\.\.\.?", args.range, maxsplit=1) if ".." in args.range else (args.range, "HEAD")
+        start, head = repo.commit(a or "HEAD"), repo.commit(b or "HEAD")
+        if not head or not start:
+            raise range_error(repo, args.range, a if not start else b)
+        label, which = f"range {args.range}", [f"{start}..{head}"]
+    else:
+        head, last = repo.commit("HEAD"), args.last or 100
+        if not head:
+            raise GitError("this repository has no commits yet", "make a first commit, then replay the history")
+        label, which = f"last {_plural(last, 'commit')}", [f"--max-count={last}", head]
+    out = repo.git("log", "--no-show-signature", "--no-color", "--no-merges", "--date=short", "--format=%H %cd %P", *which, "--")
+    rows = [ln.split() for ln in out.splitlines() if ln.strip()]
+    return label, [(row[0], row[2] if len(row) > 2 else None, row[1]) for row in rows]
+
+
+def replay_one(repo, cfg, args, env, sha, parent):
+    """The result of `check --range PARENT..SHA` for one commit, or a string that says why there is none."""
+    args.past = (repo, cfg, (f"commit {sha[:8]}", parent, sha, [sha], None))
+    res = _run_check(args, env, True, None)
+    broken = next((f for f in res.findings if f.rule == "gate.error"), None)
+    return broken.message if broken else res
+
+
+def replay_entry(repo, sha, date, res) -> dict:
+    """A stopped commit as the JSON report shows it; the text and Markdown reports are made from the same data."""
+    suffix, found = f" (commit {sha[:8]})", []
+    for f in sorted((f for f in res.findings if not f.allowed), key=lambda f: (-ACTION_RANK[f.action], f.path, f.line or 0, f.rule)):
+        row = finding_json(res, f)
+        row["message"] = one_line(f.message.replace(suffix, ""))  # a key is found commit by commit: here the commit is known
+        found.append(row)
+    subject = repo.git("log", "-1", "--no-show-signature", "--no-color", "--format=%s", sha, "--")
+    return {"commit": sha, "date": date, "subject": one_line(subject),
+            "who": {"kind": "agent" if res.provenance[0] == "agent" else "person", "source": res.provenance[1]},
+            "verdict": res.verdict, "escalated": res.escalated, "risk": res.risk, "findings": found}
+
+
+def cmd_replay(args) -> int:
+    """Judge the commits of this repository's own history, each alone, and report the ones the gate would have stopped. It writes nothing in
+    the repository and exits 0 whatever it finds."""
+    started = time.monotonic()
+    repo = Repo.discover()
+    repo.past = True
+    cfg = load_config(repo, "worktree")
+    label, commits = replay_commits(repo, args)
+    # who made a commit, and what is allowed, comes from the commit and the config: nothing of this shell counts
+    shell = {*BUILTIN_AGENT_ENV, *(cfg["provenance"]["agent_env"] or ()), "GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME", "AIGATE_PROVENANCE", "AIGATE_ALLOW",
+             "AIGATE_SKIP"}
+    env = {k: v for k, v in os.environ.items() if k not in shell}
+    offline = not args.online or env.get("AIGATE_OFFLINE") == "1"
+    check = build_parser().parse_args(["check", "--range", "HEAD", "--no-commands", "--format", "json"])
+    check.offline, check.no_cache = offline, offline or _inside(os.path.abspath(default_cache_dir()), repo.root)
+    cut, stopped, skipped, dates, checked, ended = shallow_commits(repo), [], [], [], 0, None
+    notes = [f"{cfg.origin}: {p}" for p in cfg.problems]
+    tty = sys.stderr.isatty()
+    for n, (sha, parent, date) in enumerate(commits):
+        if ended is None and args.max_seconds and time.monotonic() - started >= args.max_seconds:
+            ended = "time"
+        why, detail = ended, ""
+        if why is None and (sha in cut or parent is None):
+            why = "shallow" if sha in cut else "no_parent"
+        if why is None:
+            if tty:
+                sys.stderr.write(f"\raigate-lite: commit {n + 1} of {len(commits)}")
+                sys.stderr.flush()
+            repo.forget()
+            _PERSON_TEST.clear()
+            try:
+                res = replay_one(repo, cfg, check, env, sha, parent)
+                if isinstance(res, str):
+                    why, detail = "error", res
+                elif res.verdict in ("fix", "block"):
+                    entry = replay_entry(repo, sha, date, res)
+            except KeyboardInterrupt:
+                why = ended = "interrupted"
+                repo.close()  # its answer may be half read
+            except Exception as e:  # one commit that cannot be judged must not end the report, and is never a pass
+                why, detail = "error", f"{type(e).__name__}: {e}"
+                repo.close()
+        if why:
+            skipped.append({"commit": sha, "reason": why, "detail": one_line(detail)[:300]})
+            continue
+        checked += 1
+        dates.append(date)
+        if res.verdict in ("fix", "block"):
+            stopped.append(entry)
+    if tty:
+        sys.stderr.write("\r" + " " * 50 + "\r")
+        sys.stderr.flush()
+    stopped.sort(key=lambda c: -ACTION_RANK[c["verdict"]])  # most serious first; the newest first among equals
+    by_commit, by_finding = Counter(), Counter()
+    for c in stopped:
+        rules = [f["rule"] for f in c["findings"] if f["action"] in ("fix", "block")]
+        by_finding.update(rules)
+        by_commit.update(set(rules))
+    agents = sum(c["who"]["kind"] == "agent" for c in stopped)
+    if not offline:
+        notes.append("registry and vulnerability data are of today, not of the time of the commit")
+    rep = {"tool": "aigate-lite", "version": __version__, "schema": 1, "schema_version": 1, "kind": "replay", "author": __author__, "url": __url__,
+           "tool_info": {"name": "aigate-lite", "version": __version__, "author": __author__, "license": __license__, "url": __url__},
+           "label": label, "config": cfg.origin, "offline": offline, "max_seconds": args.max_seconds,
+           "timed_out": ended == "time", "interrupted": ended == "interrupted",
+           "commits": {"selected": len(commits), "checked": checked, "stopped": len(stopped), "not_checked": len(skipped)},
+           "oldest": min(dates, default=None), "newest": max(dates, default=None),
+           "stopped_by": {"person": len(stopped) - agents, "agent": agents},
+           "by_rule": [{"rule": rule, "commits": n, "findings": by_finding[rule]}
+                       for rule, n in sorted(by_commit.items(), key=lambda e: (-e[1], -by_finding[e[0]], e[0]))],
+           "stopped": stopped, "not_checked": skipped, "notes": notes, "stats": {"seconds": round(time.monotonic() - started, 2)}}
+    try:
+        if args.format == "json":
+            print(json.dumps(rep, indent=2))
+        else:
+            installed = bool(_our_hooks(repo)) or os.path.exists(os.path.join(repo.root, CONFIG_PATH))
+            text = render_replay(rep, installed, symbols(sys.stdout), md=args.format == "md", verbose=args.verbose)
+            sys.stdout.write(text if symbols(sys.stdout) is SYMBOLS_UTF else "".join(ASCII_MAP.get(c, c) for c in text))
+        sys.stdout.flush()
+    except BrokenPipeError:
+        silence_stdout()
+    return 0
+
+
+def render_replay(rep, installed, sym, *, md=False, verbose=False) -> str:
+    """The text report, or the same content as a block of Markdown for an issue."""
+    dot, n, total = f" {sym['dot']} ", rep["commits"], len(rep["stopped"])
+    commits_shown, findings_shown = (total, None) if verbose else REPLAY_SHOWN
+
+    def code(text) -> str:  # in Markdown the words of a commit are data: no link, no mention, no HTML
+        return "`" + str(text).replace("`", "'") + "`" if md else str(text)
+
+    def place(f) -> str:
+        return one_line(_where(f))
+
+    head = [f"aigate-lite {rep['version']}", "replay", _plural(n["checked"], "commit")]
+    head += [f"{rep['oldest']} to {rep['newest']}"] if n["checked"] else []
+    out = [("### " + "aigate-lite replay" + "\n\n" if md else "") + dot.join([*head, "offline" if rep["offline"] else "online"])]
+    if total:
+        share = 100 * total / n["checked"]
+        who = rep["stopped_by"]
+        made = ", ".join(f"{count} by {name}" for count, name in ((who["person"], "a person"), (who["agent"], "an AI agent")) if count)
+        out.append(f"would have stopped {total} of {_plural(n['checked'], 'commit')} ({f'{share:.0f}' if share >= 1 else '<1'}%): {made}")
+    else:
+        out.append("nothing would have been stopped" if n["checked"] else "no commit was checked")
+    if total:
+        out.append("")
+        shown = rep["stopped"][:commits_shown]
+        loud = [[f for f in c["findings"] if f["action"] in ("fix", "block")] for c in shown]
+        rows = [f for found in loud for f in found[:findings_shown]]
+        wide = [max(len(f["rule"]) for f in rows), min(40, max(len(place(f)) for f in rows))]
+        room = max(30, terminal_columns() - 23)
+        for c, found in zip(shown, loud):
+            subject = c["subject"]
+            if md:
+                out.append(f"- `{c['commit'][:8]}` {c['date']} {code(subject[:120])}")
+            else:
+                out.append(f"  {c['commit'][:8]}  {c['date']}  {cut_text(subject, room, sym['ellipsis'])}")
+            for f in found[:findings_shown]:
+                out.append(f"  - {f['action'].upper()} `{f['rule']}` {code(place(f))}: {code(f['message'])}" if md else
+                           f"      {f['action'].upper():<5}  {f['rule']:<{wide[0]}}  {place(f):<{wide[1]}}  {f['message']}")
+            if len(found) > len(found[:findings_shown]):
+                out.append(f"{'  - ' if md else '      '}... and {len(found) - findings_shown} more (use -v)")
+        if total > len(shown):
+            out.append(f"{'- ' if md else '  '}... and {total - len(shown)} more (use -v)")
+        out += ["", "by rule:  " + dot.join(f"{code(r['rule'])} {r['commits']}" for r in rep["by_rule"])]
+    tail = []
+    for reason in REPLAY_REASONS:
+        rows = [e for e in rep["not_checked"] if e["reason"] == reason]
+        if rows:
+            why = REPLAY_REASONS[reason].format(seconds=rep["max_seconds"], detail=code(rows[0]["detail"]))
+            tail.append(f"not checked: {_plural(len(rows), 'commit')} ({why})")
+    tail += ["package checks did not run (use --online)"] if rep["offline"] else []
+    tail += [f"note: {note}" for note in rep["notes"]]
+    if total:
+        tail.append("These commits are already in your history, so some stops may be fine as they are.")
+        tail.append("next: " + code(f"aigate-lite explain {rep['by_rule'][0]['rule']}" if installed else "aigate-lite setup"))
+    out += [f"\n{line}" for line in tail] if md else tail
+    return "\n".join(out) + "\n"
+
+
+def cut_text(text, width, ellipsis) -> str:
+    """`text` in at most `width` columns (a wide character takes two)."""
+    import unicodedata
+    used, wide = 0, [2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text]
+    if sum(wide) <= width:
+        return text
+    for i, w in enumerate(wide):
+        if used + w > width - len(ellipsis):
+            return text[:i].rstrip() + ellipsis
+        used += w
+    return text
+
+
 # ---------- agents-md: the block for the agent file
 
 AGENTS_END = "<!-- aigate-lite:end -->"
@@ -18982,6 +19215,16 @@ def build_parser():
                 hint = unknown_command_hint(m.group(1), re.findall(r"[a-z][a-z-]*", m.group(2)))
                 hint = f"  {hint}\n" if hint else ""
             self.exit(2, f"aigate-lite: {message}\n{hint}  see: aigate-lite --help\n")
+
+    def positive(text) -> int:
+        if not re.fullmatch(r"\d{1,9}", text) or int(text) < 1:
+            raise argparse.ArgumentTypeError(f"{text!r} is not a number of commits (1 or more)")
+        return int(text)
+
+    def seconds(text) -> float:
+        if not re.fullmatch(r"\d{1,9}(\.\d*)?", text):
+            raise argparse.ArgumentTypeError(f"{text!r} is not a number of seconds (0 for no limit)")
+        return float(text)
     p = Parser(prog="aigate-lite", description="Commit-time gate for AI-written code. "
                                                "--debug (or AIGATE_DEBUG=1) shows tracebacks.",
                epilog=ATTRIBUTION, formatter_class=RawHelp)
@@ -19076,6 +19319,14 @@ def build_parser():
     r.add_argument("--offline", action="store_true", help="skip registry lookups")
     r.add_argument("--no-cache", action="store_true", help="ignore the local lookup, result and symbol caches")
     r.add_argument("--config", help="use this config file instead of .aigate/lite.toml")
+    h = sub.add_parser("replay", help="show what the gate would have stopped in this repository's own history (a report: it changes nothing)")
+    hw = h.add_mutually_exclusive_group()
+    hw.add_argument("--last", type=positive, metavar="N", help="the newest N commits that are not merges (default: 100)")
+    hw.add_argument("--range", metavar="BASE..HEAD", help="the commits of a range, e.g. v1.0..HEAD")
+    h.add_argument("--format", choices=("text", "json", "md"), default="text", help="md: a block to paste into an issue")
+    h.add_argument("--online", action="store_true", help="also look packages up, with the registry and vulnerability data of today")
+    h.add_argument("--max-seconds", type=seconds, metavar="S", default=60, help="stop after S seconds and report what was checked (default: 60, 0: no limit)")
+    h.add_argument("-v", "--verbose", action="store_true", help="show every stopped commit and every finding that stops it")
     u = sub.add_parser("setup", help="one step: install the hooks and write a starter config (the hooks run the installed "
             "aigate-lite; a loose script or an existing .aigate/ copy stays vendored)")
     u.add_argument("--preset", choices=PRESET_NAMES, default="balanced")
@@ -19163,13 +19414,13 @@ def main(argv=None) -> int:
         if getattr(args, "agent_protocol", None) is not None and args.format != "agent":
             raise UserError("--agent-protocol only applies to --format agent", "add --format agent (or leave --agent-protocol out)")
         global ANNOUNCE_REPO  # a hook run (check --staged / --push) starts at the top of the repository: nothing to say
-        ANNOUNCE_REPO = command in ("check", "audit", "review", "ci", "setup", "install", "unvendor", "uninstall", "init", "scope",
+        ANNOUNCE_REPO = command in ("check", "audit", "review", "ci", "replay", "setup", "install", "unvendor", "uninstall", "init", "scope",
                 "trust", "baseline", "fix", "agent-setup", "agents-md") and not (command == "check" and (args.staged or args.push or args.commit_msg))
         if args.command == "check":
             return run_check(args, dict(os.environ))
         return {"ci": cmd_ci, "review": cmd_review, "setup": cmd_setup, "audit": cmd_audit, "install": cmd_install, "unvendor": cmd_unvendor, "uninstall": cmd_uninstall, "init": cmd_init, "scope": cmd_scope,
                 "explain": cmd_explain, "trust": cmd_trust,
-                "doctor": cmd_doctor, "baseline": cmd_baseline, "agent-setup": cmd_agent_setup,
+                "doctor": cmd_doctor, "baseline": cmd_baseline, "replay": cmd_replay, "agent-setup": cmd_agent_setup,
                 "fix": cmd_fix, "agents-md": cmd_agents_md}[args.command](args)
     except UserError as e:
         if debug:
