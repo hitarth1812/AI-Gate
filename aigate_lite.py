@@ -3628,6 +3628,13 @@ class Lexed:
             got = self._code[hide] = _blank(self.text, self.kinds, hide)
         return got
 
+    def quoted_text(self):
+        """Code with comments blanked and every character of a string literal replaced by a quote (it is there, and it is no name)."""
+        got = self._code.get("quoted")
+        if got is None:
+            got = self._code["quoted"] = _blank(_blank(self.text, self.kinds, (COM,)), self.kinds, (STR,), '"')
+        return got
+
     def call_text(self):
         """Code for counting call arguments: comments blanked, and every character of a string literal replaced by `s`
         (so an argument that is a string still counts, and commas or parentheses inside it do not)."""
@@ -9500,6 +9507,93 @@ _SQL_RUN = _lazy(r"\.(?:query|execute|raw|\$queryRawUnsafe|\$executeRawUnsafe|Qu
 _SQL_WORD = _lazy(r"(?i)\b(?:select|insert|update|delete)\b")
 
 
+_JS_OPEN = {")": "(", "]": "[", "}": "{"}
+_JS_WORD_BACK = _lazy(r"[\w$]+\Z")
+_JS_GENERIC_BACK = _lazy(r"<[\w\s,.|&\[\]]*>\Z")
+# A statement cannot start after these words (after `else` and `do` it can); on a line of their own they still wait for an operand.
+_JS_WANTS_VALUE = frozenset("return throw yield typeof delete in of instanceof new await void case extends as satisfies default export const let var =".split())
+
+
+def _js_discarded(lx, start, end) -> bool:
+    """Is the call `...).catch(() => {})`, whose `.catch` begins at `start` and whose last `)` is before `end`, a statement of its own,
+    alone or after `await` / `void`? False when that is not certain."""
+    ct, floor = lx.quoted_text(), max(0, start - 20_000)
+    rest = ct[end:end + 2000]
+    after = rest.lstrip()
+    if after and after[0] not in ";}" and ("\n" not in rest[:len(rest) - len(after)] or not re.match(r"[\w$@#]", after)):
+        return False  # `.then(...)`, `, x`, `) `: somebody uses the result
+
+    def back(i) -> int:
+        while i > floor and ct[i - 1].isspace():
+            i -= 1
+        return i
+
+    def group(i) -> int:
+        """The index of the bracket that opens the group closing just before i, or -1."""
+        depth = 0
+        for j in range(i - 1, floor - 1, -1):
+            if ct[j] in ")]}":
+                depth += 1
+            elif ct[j] in "([{":
+                depth -= 1
+                if depth == 0:
+                    return j if ct[j] == _JS_OPEN[ct[i - 1]] else -1
+        return -1
+    i = start
+    while True:  # from right to left over one operand of the chain, then over the `.` before it
+        i = back(i)
+        while i > floor and ct[i - 1] in "!?":
+            i -= 1
+        calls = 0
+        while i > floor and ct[i - 1] in ")]":  # calls and indexes
+            i, calls = group(i), calls + 1
+            if i < 0:
+                return False
+            g = _JS_GENERIC_BACK.search(ct, max(floor, i - 200), i)
+            j = g.start() if g else i
+            if ct[j - 1:j].isspace() or not re.match(r"[\w$)\].!?]", ct[j - 1:j] or " "):
+                break  # `(...)` is an operand of its own
+            i = j
+            if ct[i - 2:i] == "?.":
+                i -= 2
+        w = _JS_WORD_BACK.search(ct, max(floor, i - 200), i)
+        if w and w.group(0) not in _JS_WANTS_VALUE:
+            i = w.start()
+        elif not calls:
+            return False
+        j = back(i)
+        if j > floor and ct[j - 1] == ".":
+            i = j - 1
+            continue
+        break
+    while True:  # the words before the operand
+        j = back(i)
+        w = _JS_WORD_BACK.search(ct, max(floor, j - 20), j)
+        if not w or w.group(0) not in ("await", "void", "new"):
+            break
+        i = w.start()
+    if j <= floor:
+        return floor == 0
+    c = ct[j - 1]
+    if lx.kinds[j - 1] == STR and lx.text[j - 1] == "{":
+        return False  # `${...}` in a template literal
+    if c == "{":
+        k = back(j - 1)
+        return ct[k - 1:k] not in ("=", "$", "(", ",", ":", "?", "[") and not (ct[k - 1:k] == ">" and k == j - 1)  # `={...}` and `>{...}` are JSX
+    if c in ";}":
+        return True
+    word = w.group(0) if w else ""
+    if word in ("else", "do"):
+        return True
+    if c == ")":
+        k = group(j)
+        head = _JS_WORD_BACK.search(ct, max(floor, back(k) - 20), back(k)) if k >= 0 else None
+        if head and head.group(0) in ("if", "while", "for"):
+            return True
+    # no semicolon: the line before ends a statement and this one starts with a name
+    return "\n" in ct[j:i] and (c in ")]\"" or bool(word)) and word not in _JS_WANTS_VALUE and re.match(r"[\w$]", ct[i]) is not None
+
+
 def _blocks(lines) -> list:
     blocks, cur, last = [], [], None
     for ln in sorted(lines):
@@ -9598,7 +9692,12 @@ def _code_lines_file(ctx, fc) -> list:
                 line = block[0] + pre.count("\n")
                 if lx is not None and lx.kind_at(line, m.start() - (pre.rfind("\n") + 1)) != CODE:
                     continue  # "catch {}" written inside a string
-                out.append(make("code.swallowed_exception", fc.path, line, "empty catch", key=m.group(0)))
+                f = make("code.swallowed_exception", fc.path, line, "empty catch", key=m.group(0))
+                if m.group(0)[0] == "." and "}" in m.group(0) and _trusted(lx, line, fc.added[line]):
+                    at = lx.starts[line - 1] + m.start() - (pre.rfind("\n") + 1)
+                    if _js_discarded(lx, at, at + len(m.group(0))):
+                        f.human = "warn"  # a cleanup call: people only
+                out.append(f)
     return out
 
 
