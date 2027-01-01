@@ -98,6 +98,10 @@ def ready_repo(kind: str) -> Path:
         path.mkdir()
         r = GitRepo(path, _made["folder"] / "home", ready=False)
         if kind == "init":
+            # no background tidying after the commit: it takes files away while a test copies the folder. Set for these commands only, so
+            # the repository a test gets has git's own defaults
+            r.env.update({"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "maintenance.auto", "GIT_CONFIG_VALUE_0": "false",
+                          "GIT_CONFIG_KEY_1": "gc.auto", "GIT_CONFIG_VALUE_1": "0"})
             r.write("README.md", "# demo\n")
             r.commit("init")
         _made[kind] = path

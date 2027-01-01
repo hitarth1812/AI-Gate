@@ -51,12 +51,28 @@ def test_requires_for_the_running_version_is_its_minor_range():
     assert aigate.requires_status(aigate.requires_for(aigate.__version__), aigate.__version__)[0] == "ok"
 
 
+@pytest.mark.parametrize("version,older,same", [
+    ("1.0.0rc1", ["0.9.0", "0.9.7"], ["1.0.0rc1", "1.0.0rc2", "1.0.0", "1.0.3"]),
+    ("1.2.0rc1", ["0.9.0", "1.0.0", "1.1.0", "1.1.9"], ["1.2.0rc1", "1.2.0", "1.2.4"]),
+    ("2.0.0b1", ["0.9.0", "1.0.0", "1.9.0"], ["2.0.0b1", "2.0.0rc1", "2.0.0"]),
+    ("1.0.1rc1", ["0.9.0"], ["1.0.0", "1.0.1rc1", "1.0.1"]),
+])
+def test_requires_for_a_release_candidate_accepts_it_and_its_release(version, older, same):
+    """`setup` writes this range: a plain ">=1.0" would make 1.0.0rc1 block every commit of the repository it was just set up in."""
+    text = aigate.requires_for(version)
+    assert aigate.parse_requires(text), text
+    assert [v for v in older if aigate.requires_status(text, v)[0] != "old"] == []
+    assert [v for v in same if aigate.requires_status(text, v)[0] != "ok"] == []
+    major, minor = aigate.release_numbers(version)[:2]
+    assert aigate.requires_status(text, f"{major}.{minor + 1}.0")[0] == "new"
+
+
 def test_version_is_single_sourced_and_pyproject_reads_it():
     import tomllib
     meta = tomllib.loads((SCRIPT.parent / "pyproject.toml").read_text(encoding="utf-8"))
     assert "version" not in meta["project"] and "version" in meta["project"]["dynamic"]
     assert meta["tool"]["setuptools"]["dynamic"]["version"] == {"attr": "aigate_lite.__version__"}
-    assert aigate.__version__ == "0.9.0"
+    assert aigate.__version__ == "1.0.0rc1"
 
 
 def stage(repo, files):

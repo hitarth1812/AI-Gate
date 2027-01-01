@@ -14,6 +14,7 @@ import pytest
 from conftest import SCRIPT, aigate
 
 VERSION = aigate.__version__
+OTHER = "9" * len(VERSION)                  # as long as the real version, so that an edit keeps the size of the file
 VERSION_LINE = aigate.VERSION_LINE          # what --version prints (it names the author since 0.2.2)
 
 POSIX = os.name != "nt"
@@ -103,10 +104,10 @@ def test_same_size_same_second_edit_is_recompiled(repo, tmp_path):
     env = env_for(repo, cache)
     assert via_loader(script, env, "--version").stdout.strip() == VERSION_LINE
     st = os.stat(script)
-    script.write_bytes(script.read_bytes().replace(f'__version__ = "{VERSION}"'.encode(), b'__version__ = "9.9.9"'))
+    script.write_bytes(script.read_bytes().replace(f'__version__ = "{VERSION}"'.encode(), f'__version__ = "{OTHER}"'.encode()))
     os.utime(script, ns=(st.st_atime_ns, st.st_mtime_ns))                    # a timestamp pyc would not notice
     assert os.stat(script).st_size == st.st_size
-    assert via_loader(script, env, "--version").stdout.strip() == VERSION_LINE.replace(VERSION, "9.9.9", 1)
+    assert via_loader(script, env, "--version").stdout.strip() == VERSION_LINE.replace(VERSION, OTHER, 1)
 
 
 def test_unusable_cache_dir_falls_back_silently(repo, tmp_path):
@@ -483,7 +484,7 @@ def test_a_person_gets_a_signed_seen_file_on_posix_and_an_edit_in_place_is_alway
     # an edit that keeps size, mtime and inode is looked at again (native Linux: the ctime changed; elsewhere: always hashed) ...
     st = os.stat(script)
     data = script.read_bytes()
-    edited = data.replace(f'__version__ = "{VERSION}"'.encode(), b'__version__ = "9.9.9"')
+    edited = data.replace(f'__version__ = "{VERSION}"'.encode(), f'__version__ = "{OTHER}"'.encode())
     assert len(edited) == len(data)
     script.write_bytes(edited)
     os.utime(script, ns=(st.st_atime_ns, st.st_mtime_ns))

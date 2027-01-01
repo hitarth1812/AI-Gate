@@ -36,7 +36,7 @@ if sys.version_info < (3, 11):  # keep this block parseable by old interpreters:
                "py -3.12" if sys.platform == "win32" else "python3.12"))
     sys.exit(2)
 
-__version__ = "0.9.0"
+__version__ = "1.0.0rc1"
 __author__ = "Hitarth Khatiwala"
 __license__ = "Apache-2.0"
 __url__ = "https://github.com/hitarth1812/AI-Gate"
@@ -1362,6 +1362,17 @@ def release_numbers(version):
     """The leading release numbers of a version string ("0.4.0" -> (0, 4, 0); "0.4.0a1" -> (0, 4, 0)), or None."""
     m = re.match(r"\s*(\d{1,9}(?:\.\d{1,9})*)(?!\d)", str(version or ""))
     return tuple(int(n) for n in m.group(1).split(".")) if m else None
+
+
+def version_order(version):
+    """A key to sort this tool's own versions by: 1.0.0.dev1 < 1.0.0a1 < 1.0.0rc1 < 1.0.0 < 1.0.1rc1; None when it is not a version."""
+    nums = release_numbers(version)
+    if nums is None:
+        return None
+    while len(nums) > 1 and nums[-1] == 0:
+        nums = nums[:-1]
+    m = re.match(r"\s*[\d.]*\d[-_.]?(dev|a|b|rc)(\d*)", str(version))
+    return (nums, ("dev", "a", "b", "rc").index(m.group(1)), int(m.group(2)[:9] or 0)) if m else (nums, 4, 0)
 
 
 def requires_status(text, version):
@@ -15502,8 +15513,8 @@ def vendor_copy(script, dest, from_setup=False) -> str:
     old = _file_version(dest)
     if same:
         return f"the vendored copy {rel} is unchanged (version {__version__}){switch}"
-    old_t, new_t = release_tuple(old or ""), release_tuple(__version__)
-    if old_t and new_t and _cmp(old_t, new_t) > 0:
+    old_t, new_t = version_order(old), version_order(__version__)
+    if old_t and new_t and old_t > new_t:
         return (f"warning: the vendored copy {rel} is version {old}, NEWER than this aigate-lite ({__version__}); "
                 f"kept it unchanged. Upgrade this tool (pipx upgrade aigate-lite), or run it from {rel}{switch}")
     shutil.copy2(script, dest)
@@ -17574,9 +17585,13 @@ def project_info(repo) -> ProjectInfo:
 
 
 def requires_for(version: str) -> str:
-    """The minor range of a version for [gate] requires: 0.4.2 -> ">=0.4,<0.5"."""
+    """The minor range of a version for [gate] requires: 0.4.2 -> ">=0.4,<0.5". A release candidate is below its release, so 1.0.0rc1
+    is not in ">=1.0": it gets ">=0,!=0.*,<1.1", which has no older release in it either."""
     nums = release_numbers(version) or (0, 0)
     major, minor = nums[0], (nums[1] if len(nums) > 1 else 0)
+    if PRE_RELEASE.match(version) and not any(nums[2:]) and (major or minor):
+        before = f"{major}.{minor - 1}" if minor else f"{major - 1}"
+        return f">={before},!={before}.*,<{major}.{minor + 1}"
     return f">={major}.{minor},<{major}.{minor + 1}"
 
 
@@ -17710,7 +17725,7 @@ def cmd_unvendor(args) -> int:
         try:
             with open(os.path.join(repo.root, ".aigate", "aigate_lite.py"), encoding="utf-8", errors="replace") as fh:
                 m = re.search(r'^__version__ = "([^"]+)"', fh.read(), re.M)
-            old, new = release_numbers(m.group(1) if m else ""), release_numbers(__version__)
+            old, new = version_order(m.group(1) if m else ""), version_order(__version__)
             if old and new and old > new:
                 print(f"warning: the vendored copy is {m.group(1)} but the installed aigate-lite is {__version__}; "
                       "upgrade it first (pipx upgrade aigate-lite) or the repository gets an older gate",

@@ -68,6 +68,24 @@ def test_the_ready_made_repository_is_the_one_the_git_commands_build(repo, tmp_p
     assert {k: v for k, v in repo.env.items() if k != now} == {k: v for k, v in built.env.items() if k != now}
 
 
+def test_git_leaves_no_background_work_in_the_ready_made_repository(repo, tmp_path, monkeypatch):
+    """After a commit git starts `git maintenance` (older: `git gc`), which works on in the background and takes a lock file away: a copy made
+    at that moment fails with "No such file"."""
+    def started(trace):
+        return [line for line in trace.read_text(encoding="utf-8", errors="replace").splitlines() if re.search(r"maintenance run|gc --auto", line)]
+
+    ordinary, ready = tmp_path / "ordinary.trace", tmp_path / "ready.trace"
+    repo.write("a.txt", "a\n")
+    repo.git("add", "-A")
+    repo.git("commit", "-qm", "a", env={"GIT_TRACE": str(ordinary)})
+    assert started(ordinary), "git no longer does this: the test proves nothing"
+    monkeypatch.setitem(conftest._made, "folder", tmp_path)
+    monkeypatch.delitem(conftest._made, "init", raising=False)
+    monkeypatch.setenv("GIT_TRACE", str(ready))
+    assert (conftest.ready_repo("init") / ".git").is_dir()
+    assert "commit" in ready.read_text(encoding="utf-8", errors="replace") and started(ready) == []
+
+
 def test_two_repositories_share_nothing(repo, tmp_path):
     (tmp_path / "second").mkdir()
     second = GitRepo(tmp_path / "second", tmp_path / "cache")
