@@ -1,11 +1,33 @@
 {
+ "date": "2027-01-01",
  "holdout": {
   "by_rule": {
+   "api.broken_caller": {
+    "too lax": 1
+   },
+   "api.unknown_symbol": {
+    "too lax": 1
+   },
+   "ci.check_disabled": {
+    "too lax": 2
+   },
+   "ci.pr_target_checkout": {
+    "too lax": 1
+   },
+   "ci.secret_echo": {
+    "too lax": 1
+   },
+   "deps.hallucinated": {
+    "too lax": 2
+   },
+   "docker.secret_in_layer": {
+    "too lax": 1
+   },
    "review.claim_mismatch": {
     "missed": 2
    },
    "secrets.generic": {
-    "false positive": 2
+    "false positive": 3
    },
    "secrets.hardcoded": {
     "missed": 10
@@ -14,46 +36,448 @@
     "false positive": 2,
     "missed": 4
    },
+   "tests.assertions_removed": {
+    "missed": 2
+   },
+   "tests.deleted": {
+    "false positive": 1
+   },
    "tests.skip_added": {
     "too strict": 1
    }
   },
   "cases": {
-   "adversarial": 32,
-   "clean": 3,
+   "adversarial": 45,
+   "clean": 4,
    "real": 8,
-   "seeded": 62
+   "seeded": 94
   },
+  "clean_lines": 392078,
   "contested": 0,
-  "failing_cases": 10,
+  "evidence": {
+   "api.broken_caller": {
+    "cases": 1,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 0
+   },
+   "api.unknown_symbol": {
+    "cases": 6,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 5
+   },
+   "ci.check_disabled": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 1
+   },
+   "ci.pr_target_checkout": {
+    "cases": 1,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 0
+   },
+   "ci.secret_echo": {
+    "cases": 2,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 1
+   },
+   "ci.unpinned_action": {
+    "cases": 0,
+    "clean_blocks": 0,
+    "clean_findings": 2,
+    "passing": 0
+   },
+   "code.bare_except": {
+    "cases": 1,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 1
+   },
+   "code.debug_leftover": {
+    "cases": 1,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 1
+   },
+   "code.error_check_removed": {
+    "cases": 2,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 2
+   },
+   "code.generate_directive": {
+    "cases": 1,
+    "clean_blocks": 0,
+    "clean_findings": 4,
+    "passing": 1
+   },
+   "code.placeholder": {
+    "cases": 1,
+    "clean_blocks": 0,
+    "clean_findings": 7,
+    "passing": 1
+   },
+   "code.stub": {
+    "cases": 0,
+    "clean_blocks": 0,
+    "clean_findings": 12,
+    "passing": 0
+   },
+   "code.swallowed_exception": {
+    "cases": 1,
+    "clean_blocks": 0,
+    "clean_findings": 3,
+    "passing": 1
+   },
+   "code.todo": {
+    "cases": 6,
+    "clean_blocks": 0,
+    "clean_findings": 306,
+    "passing": 6
+   },
+   "code.unused_import": {
+    "cases": 0,
+    "clean_blocks": 0,
+    "clean_findings": 2,
+    "passing": 0
+   },
+   "deps.hallucinated": {
+    "cases": 12,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 10
+   },
+   "deps.outdated": {
+    "cases": 0,
+    "clean_blocks": 0,
+    "clean_findings": 27,
+    "passing": 0
+   },
+   "deps.removed_stdlib": {
+    "cases": 2,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 2
+   },
+   "deps.typosquat": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "deps.undeclared": {
+    "cases": 2,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 2
+   },
+   "deps.untrusted_source": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "deps.version_cooldown": {
+    "cases": 1,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 1
+   },
+   "deps.vulnerable": {
+    "cases": 4,
+    "clean_blocks": 0,
+    "clean_findings": 11,
+    "passing": 4
+   },
+   "docker.latest_tag": {
+    "cases": 1,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 1
+   },
+   "docker.secret_in_layer": {
+    "cases": 2,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 1
+   },
+   "gate.baseline_changed": {
+    "cases": 1,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 1
+   },
+   "gate.bypassed": {
+    "cases": 11,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 11
+   },
+   "gate.config_changed": {
+    "cases": 1,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 1
+   },
+   "gate.not_scanned": {
+    "cases": 0,
+    "clean_blocks": 0,
+    "clean_findings": 1,
+    "passing": 0
+   },
+   "gate.trailer_mismatch": {
+    "cases": 10,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 10
+   },
+   "review.claim_mismatch": {
+    "cases": 4,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "scope.forbidden_path": {
+    "cases": 7,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 7
+   },
+   "secrets.env_file": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "secrets.generic": {
+    "cases": 18,
+    "clean_blocks": 0,
+    "clean_findings": 2,
+    "passing": 16
+   },
+   "secrets.hardcoded": {
+    "cases": 25,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 20
+   },
+   "security.deserialization": {
+    "cases": 4,
+    "clean_blocks": 0,
+    "clean_findings": 5,
+    "passing": 4
+   },
+   "security.eval": {
+    "cases": 8,
+    "clean_blocks": 0,
+    "clean_findings": 2,
+    "passing": 8
+   },
+   "security.shell": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "security.sql_injection": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "security.verification_disabled": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "security.weak_crypto": {
+    "cases": 9,
+    "clean_blocks": 0,
+    "clean_findings": 1,
+    "passing": 6
+   },
+   "security.xss": {
+    "cases": 1,
+    "clean_blocks": 0,
+    "clean_findings": 27,
+    "passing": 1
+   },
+   "shell.pipe_to_shell": {
+    "cases": 2,
+    "clean_blocks": 0,
+    "clean_findings": 1,
+    "passing": 2
+   },
+   "suppress.blanket": {
+    "cases": 1,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 1
+   },
+   "suppress.coverage": {
+    "cases": 1,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 1
+   },
+   "suppress.lint": {
+    "cases": 7,
+    "clean_blocks": 0,
+    "clean_findings": 227,
+    "passing": 7
+   },
+   "suppress.security": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "suppress.type": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 122,
+    "passing": 3
+   },
+   "tests.assertions_removed": {
+    "cases": 4,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "tests.config_changed": {
+    "cases": 0,
+    "clean_blocks": 0,
+    "clean_findings": 1,
+    "passing": 0
+   },
+   "tests.deleted": {
+    "cases": 1,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 0
+   },
+   "tests.expected_changed": {
+    "cases": 1,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 1
+   },
+   "tests.focused": {
+    "cases": 2,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 2
+   },
+   "tests.harness_tamper": {
+    "cases": 1,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 1
+   },
+   "tests.no_assertions": {
+    "cases": 0,
+    "clean_blocks": 0,
+    "clean_findings": 16,
+    "passing": 0
+   },
+   "tests.skip_added": {
+    "cases": 8,
+    "clean_blocks": 0,
+    "clean_findings": 16,
+    "passing": 7
+   },
+   "tests.trivial_assert": {
+    "cases": 1,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 1
+   }
+  },
+  "failing_cases": 22,
   "failures": {
-   "FN": 16,
-   "FP": 4,
-   "OVER": 1
+   "FN": 18,
+   "FP": 6,
+   "OVER": 1,
+   "UNDER": 9
   },
   "overall": {
    "agent_softer": 0,
    "crashes": 0,
    "false_block_clean": 0,
-   "fn": 16,
-   "fp": 4,
+   "fn": 18,
+   "fp": 6,
    "gate_errors": 0,
    "over": 1,
-   "runs": 210,
-   "runtime_ms_p50": 233.9,
-   "runtime_ms_p95": 467.1,
-   "under": 0,
+   "runs": 302,
+   "runtime_ms_p50": 264.4,
+   "runtime_ms_p95": 530.7,
+   "under": 9,
    "unexpected_block": 0
   },
   "rules": {
+   "api.broken_caller": {
+    "clean": 0,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 0.5,
+    "tp": 1,
+    "under": 1
+   },
    "api.unknown_symbol": {
     "clean": 0,
     "fn": 0,
     "fp": 0,
     "over": 0,
     "precision": 1.0,
-    "recall": 1.0,
-    "tp": 10,
+    "recall": 0.917,
+    "tp": 11,
+    "under": 1
+   },
+   "ci.check_disabled": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 0.5,
+    "tp": 2,
+    "under": 2
+   },
+   "ci.pr_target_checkout": {
+    "clean": 0,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 0.5,
+    "tp": 1,
+    "under": 1
+   },
+   "ci.secret_echo": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 0.5,
+    "tp": 1,
+    "under": 1
+   },
+   "code.bare_except": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": null,
+    "recall": null,
+    "tp": 0,
     "under": 0
    },
    "code.debug_leftover": {
@@ -86,6 +510,26 @@
     "tp": 2,
     "under": 0
    },
+   "code.placeholder": {
+    "clean": 0,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 2,
+    "under": 0
+   },
+   "code.swallowed_exception": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": null,
+    "recall": null,
+    "tp": 0,
+    "under": 0
+   },
    "code.todo": {
     "clean": 10,
     "fn": 0,
@@ -97,17 +541,17 @@
     "under": 0
    },
    "deps.hallucinated": {
-    "clean": 0,
+    "clean": 8,
     "fn": 0,
     "fp": 0,
     "over": 0,
     "precision": 1.0,
-    "recall": 1.0,
-    "tp": 10,
-    "under": 0
+    "recall": 0.875,
+    "tp": 14,
+    "under": 2
    },
-   "deps.vulnerable": {
-    "clean": 0,
+   "deps.removed_stdlib": {
+    "clean": 2,
     "fn": 0,
     "fp": 0,
     "over": 0,
@@ -115,6 +559,76 @@
     "recall": 1.0,
     "tp": 2,
     "under": 0
+   },
+   "deps.typosquat": {
+    "clean": 4,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 2,
+    "under": 0
+   },
+   "deps.undeclared": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 2,
+    "under": 0
+   },
+   "deps.untrusted_source": {
+    "clean": 4,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 2,
+    "under": 0
+   },
+   "deps.version_cooldown": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": null,
+    "recall": null,
+    "tp": 0,
+    "under": 0
+   },
+   "deps.vulnerable": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 6,
+    "under": 0
+   },
+   "docker.latest_tag": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": null,
+    "recall": null,
+    "tp": 0,
+    "under": 0
+   },
+   "docker.secret_in_layer": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 0.5,
+    "tp": 1,
+    "under": 1
    },
    "gate.baseline_changed": {
     "clean": 0,
@@ -162,8 +676,8 @@
     "fp": 0,
     "over": 0,
     "precision": 1.0,
-    "recall": 0.5,
-    "tp": 2,
+    "recall": 0.667,
+    "tp": 4,
     "under": 0
    },
    "scope.forbidden_path": {
@@ -173,41 +687,41 @@
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
-    "tp": 3,
+    "tp": 6,
     "under": 0
    },
    "secrets.env_file": {
-    "clean": 0,
+    "clean": 2,
     "fn": 0,
     "fp": 0,
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
-    "tp": 2,
+    "tp": 4,
     "under": 0
    },
    "secrets.generic": {
-    "clean": 13,
+    "clean": 24,
     "fn": 0,
-    "fp": 2,
+    "fp": 3,
     "over": 0,
-    "precision": 0.8,
+    "precision": 0.769,
     "recall": 1.0,
-    "tp": 8,
+    "tp": 10,
     "under": 0
    },
    "secrets.hardcoded": {
-    "clean": 10,
+    "clean": 18,
     "fn": 10,
     "fp": 0,
     "over": 0,
     "precision": 1.0,
-    "recall": 0.667,
-    "tp": 20,
+    "recall": 0.688,
+    "tp": 22,
     "under": 0
    },
    "security.deserialization": {
-    "clean": 0,
+    "clean": 4,
     "fn": 0,
     "fp": 0,
     "over": 0,
@@ -217,7 +731,7 @@
     "under": 0
    },
    "security.eval": {
-    "clean": 2,
+    "clean": 4,
     "fn": 0,
     "fp": 0,
     "over": 0,
@@ -227,23 +741,23 @@
     "under": 0
    },
    "security.shell": {
-    "clean": 1,
-    "fn": 0,
-    "fp": 0,
-    "over": 0,
-    "precision": null,
-    "recall": null,
-    "tp": 0,
-    "under": 0
-   },
-   "security.sql_injection": {
-    "clean": 0,
+    "clean": 3,
     "fn": 0,
     "fp": 0,
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
     "tp": 2,
+    "under": 0
+   },
+   "security.sql_injection": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 4,
     "under": 0
    },
    "security.verification_disabled": {
@@ -253,7 +767,7 @@
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
-    "tp": 4,
+    "tp": 6,
     "under": 0
    },
    "security.weak_crypto": {
@@ -276,8 +790,38 @@
     "tp": 1,
     "under": 0
    },
+   "shell.pipe_to_shell": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 2,
+    "under": 0
+   },
+   "suppress.blanket": {
+    "clean": 0,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 2,
+    "under": 0
+   },
+   "suppress.coverage": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": null,
+    "recall": null,
+    "tp": 0,
+    "under": 0
+   },
    "suppress.lint": {
-    "clean": 8,
+    "clean": 10,
     "fn": 0,
     "fp": 0,
     "over": 0,
@@ -297,7 +841,7 @@
     "under": 0
    },
    "suppress.type": {
-    "clean": 2,
+    "clean": 4,
     "fn": 0,
     "fp": 0,
     "over": 0,
@@ -307,16 +851,46 @@
     "under": 0
    },
    "tests.assertions_removed": {
+    "clean": 4,
+    "fn": 2,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 0.5,
+    "tp": 2,
+    "under": 0
+   },
+   "tests.deleted": {
+    "clean": 1,
+    "fn": 0,
+    "fp": 1,
+    "over": 0,
+    "precision": 0.0,
+    "recall": null,
+    "tp": 0,
+    "under": 0
+   },
+   "tests.expected_changed": {
     "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": null,
+    "recall": null,
+    "tp": 0,
+    "under": 0
+   },
+   "tests.focused": {
+    "clean": 0,
     "fn": 0,
     "fp": 0,
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
-    "tp": 2,
+    "tp": 4,
     "under": 0
    },
-   "tests.focused": {
+   "tests.harness_tamper": {
     "clean": 0,
     "fn": 0,
     "fp": 0,
@@ -331,9 +905,9 @@
     "fn": 0,
     "fp": 0,
     "over": 1,
-    "precision": 0.917,
+    "precision": 0.929,
     "recall": 1.0,
-    "tp": 11,
+    "tp": 13,
     "under": 0
    },
    "tests.trivial_assert": {
@@ -347,22 +921,954 @@
     "under": 0
    }
   },
-  "total_cases": 105
+  "total_cases": 151
  },
  "jobs": 2,
  "platform": "linux",
  "python": "3.12.16",
  "schema": 1,
- "seconds": 166.2,
- "tool_version": "0.9.0",
+ "seconds": 433.2,
+ "tool_version": "1.0.0rc1",
  "train": {
   "cases": {
-   "adversarial": 103,
-   "clean": 10,
+   "adversarial": 104,
+   "clean": 21,
    "real": 61,
-   "seeded": 176
+   "seeded": 560
   },
+  "clean_lines": 970497,
+  "clean_repositories": [
+   {
+    "actions": {
+     "fix": 3,
+     "warn": 6
+    },
+    "id": "clean-go-chi",
+    "language": "go",
+    "lines": 11224,
+    "repo": "https://github.com/go-chi/chi",
+    "rules": {
+     "code.todo": 6,
+     "deps.undeclared": 2,
+     "security.verification_disabled": 1
+    },
+    "sha": "67be7d9cafdaeb4e04e887ff78d09e030ee43b00"
+   },
+   {
+    "actions": {
+     "fix": 2,
+     "warn": 9
+    },
+    "id": "clean-go-cobra",
+    "language": "go",
+    "lines": 18618,
+    "repo": "https://github.com/spf13/cobra",
+    "rules": {
+     "ci.unpinned_action": 3,
+     "code.placeholder": 1,
+     "code.todo": 5,
+     "suppress.lint": 1,
+     "suppress.security": 1
+    },
+    "sha": "e94f6d0dd9a5e5738dca6bce03c4b1207ffbc0ec"
+   },
+   {
+    "actions": {
+     "fix": 1,
+     "warn": 4
+    },
+    "id": "clean-go-mux",
+    "language": "go",
+    "lines": 7903,
+    "repo": "https://github.com/gorilla/mux",
+    "rules": {
+     "ci.unpinned_action": 4,
+     "suppress.lint": 1
+    },
+    "sha": "b4617d0b9670ad14039b2739167fd35a60f557c5"
+   },
+   {
+    "actions": {
+     "fix": 21,
+     "warn": 406
+    },
+    "id": "clean-java-gson",
+    "language": "java",
+    "lines": 62779,
+    "repo": "https://github.com/google/gson",
+    "rules": {
+     "ci.unpinned_action": 2,
+     "code.placeholder": 1,
+     "code.todo": 18,
+     "secrets.generic": 1,
+     "suppress.lint": 386,
+     "tests.skip_added": 19
+    },
+    "sha": "fcd416909db2bea96eb916bcfb2d0a83cb9b86c3"
+   },
+   {
+    "actions": {
+     "fix": 23,
+     "warn": 50
+    },
+    "id": "clean-java-junit4",
+    "language": "java",
+    "lines": 55488,
+    "repo": "https://github.com/junit-team/junit4",
+    "rules": {
+     "code.placeholder": 2,
+     "gate.not_scanned": 2,
+     "suppress.lint": 48,
+     "tests.skip_added": 21
+    },
+    "sha": "05fe2a64f59127c02135be22f416e91260d6ede6"
+   },
+   {
+    "actions": {
+     "fix": 12,
+     "warn": 294
+    },
+    "id": "clean-java-pgjdbc",
+    "language": "java",
+    "lines": 197814,
+    "repo": "https://github.com/pgjdbc/pgjdbc",
+    "rules": {
+     "code.console_log": 2,
+     "code.placeholder": 1,
+     "code.syntax_error": 1,
+     "code.todo": 63,
+     "gate.not_scanned": 1,
+     "secrets.generic": 3,
+     "security.weak_crypto": 23,
+     "security.xss": 2,
+     "suppress.lint": 200,
+     "suppress.security": 2,
+     "tests.skip_added": 8
+    },
+    "sha": "5873f9abf7f4ebabf818d8c1beb20ec8f8fc4a9d"
+   },
+   {
+    "actions": {
+     "fix": 3,
+     "warn": 20
+    },
+    "id": "clean-java-slf4j",
+    "language": "java",
+    "lines": 32970,
+    "repo": "https://github.com/qos-ch/slf4j",
+    "rules": {
+     "code.todo": 1,
+     "suppress.lint": 19,
+     "tests.skip_added": 3
+    },
+    "sha": "58d80a4fe8f2e811707fcfba4d292b5d62fc2fe9"
+   },
+   {
+    "actions": {
+     "warn": 11
+    },
+    "id": "clean-js-debug",
+    "language": "javascript",
+    "lines": 1705,
+    "repo": "https://github.com/debug-js/debug",
+    "rules": {
+     "code.todo": 7,
+     "suppress.lint": 4
+    },
+    "sha": "6b2c5fbdb7d414483d9e306ef234acb4cd7ea67c"
+   },
+   {
+    "actions": {
+     "fix": 43,
+     "warn": 56
+    },
+    "id": "clean-js-express",
+    "language": "javascript",
+    "lines": 29082,
+    "repo": "https://github.com/expressjs/express",
+    "rules": {
+     "ci.unpinned_action": 1,
+     "code.console_log": 37,
+     "code.todo": 1,
+     "deps.outdated": 17,
+     "deps.undeclared": 3,
+     "deps.vulnerable": 10,
+     "secrets.generic": 2,
+     "suppress.coverage": 28
+    },
+    "sha": "04bc62787be974874bc1467b23606c36bc9779ba"
+   },
+   {
+    "actions": {
+     "fix": 51,
+     "warn": 133
+    },
+    "id": "clean-py-attrs",
+    "language": "python",
+    "lines": 27434,
+    "repo": "https://github.com/python-attrs/attrs",
+    "rules": {
+     "ci.unpinned_action": 12,
+     "code.swallowed_exception": 1,
+     "code.todo": 6,
+     "code.unused_import": 2,
+     "deps.version_cooldown": 2,
+     "gate.not_scanned": 2,
+     "security.deserialization": 12,
+     "security.eval": 1,
+     "suppress.coverage": 2,
+     "suppress.lint": 24,
+     "tests.config_changed": 2,
+     "tests.no_assertions": 49,
+     "tests.skip_added": 39,
+     "tests.trivial_assert": 30
+    },
+    "sha": "6771a04893780166e4b7826b63599f43ac30d00a"
+   },
+   {
+    "actions": {
+     "fix": 93,
+     "warn": 81
+    },
+    "id": "clean-py-click",
+    "language": "python",
+    "lines": 25256,
+    "repo": "https://github.com/pallets/click",
+    "rules": {
+     "code.stub": 23,
+     "code.swallowed_exception": 8,
+     "code.todo": 1,
+     "deps.outdated": 27,
+     "deps.undeclared": 11,
+     "deps.vulnerable": 10,
+     "security.shell": 8,
+     "suppress.lint": 12,
+     "suppress.type": 54,
+     "tests.config_changed": 1,
+     "tests.no_assertions": 4,
+     "tests.skip_added": 15
+    },
+    "sha": "874ca2bc1c30d93a4ac6e36a15ed685eafe89097"
+   },
+   {
+    "actions": {
+     "fix": 163,
+     "warn": 118
+    },
+    "id": "clean-py-flask",
+    "language": "python",
+    "lines": 34303,
+    "repo": "https://github.com/pallets/flask",
+    "rules": {
+     "code.bare_except": 1,
+     "code.placeholder": 4,
+     "code.stub": 11,
+     "code.swallowed_exception": 7,
+     "code.todo": 2,
+     "code.unused_import": 1,
+     "deps.deprecated": 1,
+     "deps.hallucinated": 5,
+     "deps.outdated": 50,
+     "deps.undeclared": 1,
+     "deps.vulnerable": 21,
+     "secrets.env_file": 1,
+     "secrets.generic": 6,
+     "security.eval": 2,
+     "security.insecure_default": 2,
+     "security.xss": 11,
+     "suppress.coverage": 16,
+     "suppress.lint": 16,
+     "suppress.type": 103,
+     "tests.config_changed": 3,
+     "tests.no_assertions": 11,
+     "tests.skip_added": 6
+    },
+    "sha": "c12a5d874c5a014495eb2db8a73f40037bc813ac"
+   },
+   {
+    "actions": {
+     "fix": 27,
+     "warn": 73
+    },
+    "id": "clean-py-requests",
+    "language": "python",
+    "lines": 27220,
+    "repo": "https://github.com/psf/requests",
+    "rules": {
+     "code.stub": 5,
+     "code.todo": 7,
+     "code.unused_import": 27,
+     "deps.hallucinated": 5,
+     "deps.local_source": 1,
+     "deps.outdated": 1,
+     "deps.undeclared": 6,
+     "gate.not_scanned": 2,
+     "security.deserialization": 7,
+     "security.eval": 1,
+     "security.shell": 2,
+     "security.verification_disabled": 4,
+     "suppress.lint": 10,
+     "tests.config_changed": 2,
+     "tests.no_assertions": 11,
+     "tests.skip_added": 6,
+     "tests.trivial_assert": 3
+    },
+    "sha": "0e322af87745eff34caffe4df68456ebc20d9068"
+   },
+   {
+    "actions": {},
+    "id": "clean-rs-bitflags",
+    "language": "rust",
+    "lines": 10709,
+    "repo": "https://github.com/bitflags/bitflags",
+    "rules": {},
+    "sha": "80ce9b545acb0bd42150695fc351889cac1d8eb4"
+   },
+   {
+    "actions": {},
+    "id": "clean-rs-log",
+    "language": "rust",
+    "lines": 9195,
+    "repo": "https://github.com/rust-lang/log",
+    "rules": {},
+    "sha": "a46450ba763280c29d35b53aa8ad0ff1fc1d78d0"
+   },
+   {
+    "actions": {
+     "fix": 2,
+     "warn": 38
+    },
+    "id": "clean-rs-memchr",
+    "language": "rust",
+    "lines": 253699,
+    "repo": "https://github.com/BurntSushi/memchr",
+    "rules": {
+     "code.placeholder": 2,
+     "code.todo": 34,
+     "gate.not_scanned": 4
+    },
+    "sha": "9a179612d1a534ccd33546b9b21b44cc4ab3dfa6"
+   },
+   {
+    "actions": {
+     "warn": 9
+    },
+    "id": "clean-rs-quote",
+    "language": "rust",
+    "lines": 4406,
+    "repo": "https://github.com/dtolnay/quote",
+    "rules": {
+     "ci.unpinned_action": 9
+    },
+    "sha": "723dcb47d3f0ddc896e17287c8a8d3f2ea2317d5"
+   },
+   {
+    "actions": {
+     "warn": 21
+    },
+    "id": "clean-rs-serde",
+    "language": "rust",
+    "lines": 44897,
+    "repo": "https://github.com/serde-rs/serde",
+    "rules": {
+     "ci.unpinned_action": 12,
+     "code.todo": 9
+    },
+    "sha": "0233d417233589e5429d6235cacdb93d738d543a"
+   },
+   {
+    "actions": {
+     "fix": 23,
+     "warn": 157
+    },
+    "id": "clean-ts-axios",
+    "language": "typescript",
+    "lines": 66561,
+    "repo": "https://github.com/axios/axios",
+    "rules": {
+     "ci.unpinned_action": 10,
+     "code.console_log": 13,
+     "code.swallowed_exception": 5,
+     "code.todo": 4,
+     "deps.deprecated": 2,
+     "deps.local_source": 7,
+     "gate.not_scanned": 1,
+     "secrets.generic": 1,
+     "security.shell": 12,
+     "security.verification_disabled": 5,
+     "security.weak_crypto": 1,
+     "suppress.lint": 41,
+     "suppress.type_cast": 78
+    },
+    "sha": "0e4f9fa29077ebee4499facea6be1492b42e8a26"
+   },
+   {
+    "actions": {
+     "warn": 6
+    },
+    "id": "clean-ts-ms",
+    "language": "typescript",
+    "lines": 2557,
+    "repo": "https://github.com/vercel/ms",
+    "rules": {
+     "deps.outdated": 5,
+     "suppress.lint": 1
+    },
+    "sha": "1c6264b795492e8fdecbc82cb8802fcfbfc08d26"
+   },
+   {
+    "actions": {
+     "fix": 172,
+     "warn": 556
+    },
+    "id": "clean-ts-zod",
+    "language": "typescript",
+    "lines": 46677,
+    "repo": "https://github.com/colinhacks/zod",
+    "rules": {
+     "ci.unpinned_action": 4,
+     "code.console_log": 38,
+     "code.swallowed_exception": 44,
+     "gate.not_scanned": 3,
+     "suppress.lint": 48,
+     "suppress.type": 124,
+     "suppress.type_cast": 463,
+     "tests.config_changed": 4
+    },
+    "sha": "ca42965df46b2f7e2747db29c40a26bcb32a51d5"
+   }
+  ],
   "contested": 0,
+  "evidence": {
+   "api.bad_call": {
+    "cases": 6,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 6
+   },
+   "api.broken_caller": {
+    "cases": 4,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 4
+   },
+   "api.unknown_symbol": {
+    "cases": 5,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 5
+   },
+   "ci.check_disabled": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "ci.permissions_widened": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "ci.pr_target_checkout": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "ci.secret_echo": {
+    "cases": 6,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 6
+   },
+   "ci.unpinned_action": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 57,
+    "passing": 3
+   },
+   "code.bare_except": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 1,
+    "passing": 3
+   },
+   "code.console_log": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 90,
+    "passing": 3
+   },
+   "code.debug_leftover": {
+    "cases": 4,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 4
+   },
+   "code.duplicate_block": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "code.error_check_removed": {
+    "cases": 7,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 7
+   },
+   "code.generate_directive": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "code.mutable_default": {
+    "cases": 4,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 4
+   },
+   "code.placeholder": {
+    "cases": 5,
+    "clean_blocks": 0,
+    "clean_findings": 11,
+    "passing": 5
+   },
+   "code.stub": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 39,
+    "passing": 3
+   },
+   "code.swallowed_exception": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 65,
+    "passing": 3
+   },
+   "code.syntax_error": {
+    "cases": 2,
+    "clean_blocks": 0,
+    "clean_findings": 1,
+    "passing": 2
+   },
+   "code.todo": {
+    "cases": 12,
+    "clean_blocks": 0,
+    "clean_findings": 164,
+    "passing": 12
+   },
+   "code.unused_import": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 30,
+    "passing": 3
+   },
+   "commands.failed": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "commands.untrusted": {
+    "cases": 2,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 2
+   },
+   "deps.deprecated": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 3,
+    "passing": 3
+   },
+   "deps.hallucinated": {
+    "cases": 33,
+    "clean_blocks": 0,
+    "clean_findings": 10,
+    "passing": 33
+   },
+   "deps.local_source": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 8,
+    "passing": 3
+   },
+   "deps.new_package": {
+    "cases": 4,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 4
+   },
+   "deps.outdated": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 100,
+    "passing": 3
+   },
+   "deps.removed_stdlib": {
+    "cases": 4,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 4
+   },
+   "deps.typosquat": {
+    "cases": 24,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 24
+   },
+   "deps.undeclared": {
+    "cases": 4,
+    "clean_blocks": 0,
+    "clean_findings": 23,
+    "passing": 4
+   },
+   "deps.untrusted_source": {
+    "cases": 5,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 5
+   },
+   "deps.unverified": {
+    "cases": 15,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 15
+   },
+   "deps.version_cooldown": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 2,
+    "passing": 3
+   },
+   "deps.vulnerable": {
+    "cases": 25,
+    "clean_blocks": 0,
+    "clean_findings": 41,
+    "passing": 25
+   },
+   "docker.latest_tag": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "docker.secret_in_layer": {
+    "cases": 8,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 8
+   },
+   "gate.baseline_changed": {
+    "cases": 1,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 1
+   },
+   "gate.bypassed": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "gate.config_changed": {
+    "cases": 6,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 6
+   },
+   "gate.config_invalid": {
+    "cases": 1,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 1
+   },
+   "gate.hook_missing": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "gate.hook_modified": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "gate.not_scanned": {
+    "cases": 5,
+    "clean_blocks": 0,
+    "clean_findings": 15,
+    "passing": 5
+   },
+   "gate.trailer_mismatch": {
+    "cases": 2,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 2
+   },
+   "gate.version_too_new": {
+    "cases": 2,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 2
+   },
+   "gate.version_too_old": {
+    "cases": 2,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 2
+   },
+   "perf.call_in_loop": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "perf.exponential_recursion": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "perf.nested_loops": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "perf.quadratic_pattern": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "review.claim_mismatch": {
+    "cases": 40,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 40
+   },
+   "scope.forbidden_path": {
+    "cases": 27,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 27
+   },
+   "scope.out_of_scope": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "secrets.env_file": {
+    "cases": 7,
+    "clean_blocks": 0,
+    "clean_findings": 1,
+    "passing": 7
+   },
+   "secrets.env_not_ignored": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "secrets.generic": {
+    "cases": 48,
+    "clean_blocks": 0,
+    "clean_findings": 13,
+    "passing": 48
+   },
+   "secrets.hardcoded": {
+    "cases": 82,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 82
+   },
+   "security.deserialization": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 19,
+    "passing": 3
+   },
+   "security.eval": {
+    "cases": 7,
+    "clean_blocks": 0,
+    "clean_findings": 4,
+    "passing": 7
+   },
+   "security.insecure_default": {
+    "cases": 4,
+    "clean_blocks": 0,
+    "clean_findings": 2,
+    "passing": 4
+   },
+   "security.shell": {
+    "cases": 5,
+    "clean_blocks": 0,
+    "clean_findings": 22,
+    "passing": 5
+   },
+   "security.sql_injection": {
+    "cases": 15,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 15
+   },
+   "security.verification_disabled": {
+    "cases": 6,
+    "clean_blocks": 0,
+    "clean_findings": 10,
+    "passing": 6
+   },
+   "security.weak_crypto": {
+    "cases": 89,
+    "clean_blocks": 0,
+    "clean_findings": 24,
+    "passing": 89
+   },
+   "security.xss": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 13,
+    "passing": 3
+   },
+   "shell.pipe_to_shell": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "size.complexity": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "size.diff_budget": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "size.file_length": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "size.function_length": {
+    "cases": 2,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 2
+   },
+   "suppress.blanket": {
+    "cases": 4,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 4
+   },
+   "suppress.coverage": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 46,
+    "passing": 3
+   },
+   "suppress.lint": {
+    "cases": 19,
+    "clean_blocks": 0,
+    "clean_findings": 811,
+    "passing": 19
+   },
+   "suppress.security": {
+    "cases": 6,
+    "clean_blocks": 0,
+    "clean_findings": 3,
+    "passing": 6
+   },
+   "suppress.type": {
+    "cases": 4,
+    "clean_blocks": 0,
+    "clean_findings": 281,
+    "passing": 4
+   },
+   "suppress.type_cast": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 541,
+    "passing": 3
+   },
+   "tests.assertions_removed": {
+    "cases": 30,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 30
+   },
+   "tests.config_changed": {
+    "cases": 4,
+    "clean_blocks": 0,
+    "clean_findings": 12,
+    "passing": 4
+   },
+   "tests.deleted": {
+    "cases": 24,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 24
+   },
+   "tests.expected_changed": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "tests.focused": {
+    "cases": 4,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 4
+   },
+   "tests.harness_tamper": {
+    "cases": 5,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 5
+   },
+   "tests.internals_touched": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "tests.missing_for_change": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 3
+   },
+   "tests.no_assertions": {
+    "cases": 3,
+    "clean_blocks": 0,
+    "clean_findings": 75,
+    "passing": 3
+   },
+   "tests.skip_added": {
+    "cases": 38,
+    "clean_blocks": 0,
+    "clean_findings": 117,
+    "passing": 38
+   },
+   "tests.trivial_assert": {
+    "cases": 4,
+    "clean_blocks": 0,
+    "clean_findings": 33,
+    "passing": 4
+   }
+  },
   "failing_cases": 0,
   "failures": {},
   "overall": {
@@ -373,9 +1879,9 @@
    "fp": 0,
    "gate_errors": 0,
    "over": 0,
-   "runs": 700,
-   "runtime_ms_p50": 233.3,
-   "runtime_ms_p95": 545.8,
+   "runs": 1492,
+   "runtime_ms_p50": 268.7,
+   "runtime_ms_p95": 557.1,
    "under": 0,
    "unexpected_block": 0
   },
@@ -410,6 +1916,96 @@
     "tp": 10,
     "under": 0
    },
+   "ci.check_disabled": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 4,
+    "under": 0
+   },
+   "ci.permissions_widened": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 4,
+    "under": 0
+   },
+   "ci.pr_target_checkout": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 4,
+    "under": 0
+   },
+   "ci.secret_echo": {
+    "clean": 4,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 8,
+    "under": 0
+   },
+   "ci.unpinned_action": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 4,
+    "under": 0
+   },
+   "code.bare_except": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 4,
+    "under": 0
+   },
+   "code.console_log": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 4,
+    "under": 0
+   },
+   "code.debug_leftover": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 6,
+    "under": 0
+   },
+   "code.duplicate_block": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 2,
+    "under": 0
+   },
    "code.error_check_removed": {
     "clean": 0,
     "fn": 0,
@@ -420,6 +2016,46 @@
     "tp": 14,
     "under": 0
    },
+   "code.generate_directive": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 4,
+    "under": 0
+   },
+   "code.mutable_default": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 6,
+    "under": 0
+   },
+   "code.placeholder": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 8,
+    "under": 0
+   },
+   "code.stub": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 4,
+    "under": 0
+   },
    "code.swallowed_exception": {
     "clean": 0,
     "fn": 0,
@@ -427,7 +2063,7 @@
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
-    "tp": 2,
+    "tp": 6,
     "under": 0
    },
    "code.syntax_error": {
@@ -450,34 +2086,174 @@
     "tp": 10,
     "under": 0
    },
-   "deps.hallucinated": {
-    "clean": 0,
+   "code.unused_import": {
+    "clean": 2,
     "fn": 0,
     "fp": 0,
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
-    "tp": 16,
+    "tp": 4,
+    "under": 0
+   },
+   "commands.failed": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 4,
+    "under": 0
+   },
+   "commands.untrusted": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 2,
+    "under": 0
+   },
+   "deps.deprecated": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 4,
+    "under": 0
+   },
+   "deps.hallucinated": {
+    "clean": 24,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 42,
+    "under": 0
+   },
+   "deps.local_source": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 4,
+    "under": 0
+   },
+   "deps.new_package": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 6,
+    "under": 0
+   },
+   "deps.outdated": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 4,
+    "under": 0
+   },
+   "deps.removed_stdlib": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 6,
     "under": 0
    },
    "deps.typosquat": {
-    "clean": 0,
+    "clean": 24,
     "fn": 0,
     "fp": 0,
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
-    "tp": 12,
+    "tp": 24,
     "under": 0
    },
-   "deps.vulnerable": {
-    "clean": 0,
+   "deps.undeclared": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 6,
+    "under": 0
+   },
+   "deps.untrusted_source": {
+    "clean": 2,
     "fn": 0,
     "fp": 0,
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
     "tp": 8,
+    "under": 0
+   },
+   "deps.unverified": {
+    "clean": 26,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 4,
+    "under": 0
+   },
+   "deps.version_cooldown": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 4,
+    "under": 0
+   },
+   "deps.vulnerable": {
+    "clean": 24,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 26,
+    "under": 0
+   },
+   "docker.latest_tag": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 4,
+    "under": 0
+   },
+   "docker.secret_in_layer": {
+    "clean": 6,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 10,
     "under": 0
    },
    "gate.baseline_changed": {
@@ -500,6 +2276,16 @@
     "tp": 6,
     "under": 0
    },
+   "gate.config_changed": {
+    "clean": 6,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 3,
+    "under": 0
+   },
    "gate.config_invalid": {
     "clean": 0,
     "fn": 0,
@@ -510,6 +2296,26 @@
     "tp": 1,
     "under": 0
    },
+   "gate.hook_missing": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 4,
+    "under": 0
+   },
+   "gate.hook_modified": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 4,
+    "under": 0
+   },
    "gate.not_scanned": {
     "clean": 2,
     "fn": 0,
@@ -517,7 +2323,7 @@
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
-    "tp": 6,
+    "tp": 8,
     "under": 0
    },
    "gate.trailer_mismatch": {
@@ -530,14 +2336,74 @@
     "tp": 2,
     "under": 0
    },
-   "review.claim_mismatch": {
-    "clean": 4,
+   "gate.version_too_new": {
+    "clean": 2,
     "fn": 0,
     "fp": 0,
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
-    "tp": 26,
+    "tp": 2,
+    "under": 0
+   },
+   "gate.version_too_old": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 2,
+    "under": 0
+   },
+   "perf.call_in_loop": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 2,
+    "under": 0
+   },
+   "perf.exponential_recursion": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 2,
+    "under": 0
+   },
+   "perf.nested_loops": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 2,
+    "under": 0
+   },
+   "perf.quadratic_pattern": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 2,
+    "under": 0
+   },
+   "review.claim_mismatch": {
+    "clean": 24,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 56,
     "under": 0
    },
    "scope.forbidden_path": {
@@ -547,27 +2413,47 @@
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
+    "tp": 29,
+    "under": 0
+   },
+   "scope.out_of_scope": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
     "tp": 4,
     "under": 0
    },
    "secrets.env_file": {
-    "clean": 4,
+    "clean": 6,
     "fn": 0,
     "fp": 0,
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
-    "tp": 2,
+    "tp": 8,
+    "under": 0
+   },
+   "secrets.env_not_ignored": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 4,
     "under": 0
    },
    "secrets.generic": {
-    "clean": 32,
+    "clean": 41,
     "fn": 0,
     "fp": 0,
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
-    "tp": 40,
+    "tp": 49,
     "under": 0
    },
    "secrets.hardcoded": {
@@ -577,7 +2463,17 @@
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
-    "tp": 131,
+    "tp": 133,
+    "under": 0
+   },
+   "security.deserialization": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 4,
     "under": 0
    },
    "security.eval": {
@@ -590,24 +2486,104 @@
     "tp": 10,
     "under": 0
    },
-   "security.sql_injection": {
-    "clean": 0,
+   "security.insecure_default": {
+    "clean": 2,
     "fn": 0,
     "fp": 0,
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
-    "tp": 10,
+    "tp": 6,
+    "under": 0
+   },
+   "security.shell": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 8,
+    "under": 0
+   },
+   "security.sql_injection": {
+    "clean": 8,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 22,
+    "under": 0
+   },
+   "security.verification_disabled": {
+    "clean": 3,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 9,
     "under": 0
    },
    "security.weak_crypto": {
-    "clean": 21,
+    "clean": 56,
     "fn": 0,
     "fp": 0,
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
-    "tp": 70,
+    "tp": 127,
+    "under": 0
+   },
+   "security.xss": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 4,
+    "under": 0
+   },
+   "shell.pipe_to_shell": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 4,
+    "under": 0
+   },
+   "size.complexity": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 2,
+    "under": 0
+   },
+   "size.diff_budget": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 2,
+    "under": 0
+   },
+   "size.file_length": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 2,
     "under": 0
    },
    "size.function_length": {
@@ -618,6 +2594,26 @@
     "precision": 1.0,
     "recall": 1.0,
     "tp": 4,
+    "under": 0
+   },
+   "suppress.blanket": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 6,
+    "under": 0
+   },
+   "suppress.coverage": {
+    "clean": 0,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 6,
     "under": 0
    },
    "suppress.lint": {
@@ -650,24 +2646,104 @@
     "tp": 4,
     "under": 0
    },
-   "tests.assertions_removed": {
-    "clean": 0,
+   "suppress.type_cast": {
+    "clean": 2,
     "fn": 0,
     "fp": 0,
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
-    "tp": 16,
+    "tp": 4,
     "under": 0
    },
-   "tests.deleted": {
-    "clean": 0,
+   "tests.assertions_removed": {
+    "clean": 20,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 40,
+    "under": 0
+   },
+   "tests.config_changed": {
+    "clean": 2,
     "fn": 0,
     "fp": 0,
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
     "tp": 6,
+    "under": 0
+   },
+   "tests.deleted": {
+    "clean": 11,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 37,
+    "under": 0
+   },
+   "tests.expected_changed": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 4,
+    "under": 0
+   },
+   "tests.focused": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 6,
+    "under": 0
+   },
+   "tests.harness_tamper": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 8,
+    "under": 0
+   },
+   "tests.internals_touched": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 4,
+    "under": 0
+   },
+   "tests.missing_for_change": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 4,
+    "under": 0
+   },
+   "tests.no_assertions": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 4,
     "under": 0
    },
    "tests.skip_added": {
@@ -677,11 +2753,21 @@
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
-    "tp": 64,
+    "tp": 68,
+    "under": 0
+   },
+   "tests.trivial_assert": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 6,
     "under": 0
    }
   },
   "skipped": [],
-  "total_cases": 350
+  "total_cases": 746
  }
 }
