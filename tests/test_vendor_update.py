@@ -1,5 +1,7 @@
 """0.5.1 Part C3: `setup` / `install --vendor` say in one message what happened to .aigate/aigate_lite.py, and never
 overwrite a vendored copy that is newer than the running tool."""
+import pytest
+
 from conftest import SCRIPT, aigate
 
 
@@ -60,3 +62,23 @@ def test_same_version_different_content_is_updated(repo):
     proc = repo.run("install", "--vendor")
     assert f"from version {aigate.__version__} to {aigate.__version__}" in proc.stdout
     assert "# local edit" not in p.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("older,newer", [("1.0.0rc1", "1.0.0"), ("1.0.0rc1", "1.0.0rc2"), ("1.0.0rc2", "1.0.0rc10"), ("1.0.0b3", "1.0.0rc1"),
+                                         ("1.0.0.dev1", "1.0.0a1"), ("0.9.0", "1.0.0rc1"), ("1.0.0", "1.0.1rc1"), ("1.0rc1", "1.0.0")])
+def test_a_release_candidate_is_older_than_its_release(older, newer):
+    assert aigate.version_order(older) < aigate.version_order(newer)
+
+
+def test_equal_versions_and_unreadable_ones():
+    assert aigate.version_order("1.0") == aigate.version_order("1.0.0") and aigate.version_order("weird") is None
+
+
+def test_a_release_candidate_does_not_replace_the_vendored_release(repo, monkeypatch):
+    released = write_copy(repo, "1.0.0")
+    before = released.read_bytes()
+    monkeypatch.setattr(aigate, "__version__", "1.0.0rc1")
+    said = aigate.vendor_copy(str(SCRIPT), str(released))
+    assert "version 1.0.0, NEWER than this aigate-lite (1.0.0rc1)" in said and released.read_bytes() == before
+    monkeypatch.setattr(aigate, "__version__", "1.0.1")
+    assert "updated the vendored copy" in aigate.vendor_copy(str(SCRIPT), str(released))

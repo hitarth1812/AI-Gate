@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased
+## 1.0.0rc1 — 2027-01-01: a stability promise, `replay`, checks for CI files and Dockerfiles, Rust and Java dependencies, fewer false alarms
+
+This is a release candidate: the same code becomes 1.0.0 after two weeks of use, unless something is found. `pip` and `pipx` install it only when you
+name it (`pipx install aigate-lite==1.0.0rc1`).
+
+### Upgrading from 0.9
+- `aigate-lite setup` in 0.9 wrote `requires = ">=0.9,<0.10"` under `[gate]` in `.aigate/lite.toml`, and running it again keeps that line. Change it to
+  `">=0.9,<1.1"` while you try the release candidate; until then every check reports `gate.version_too_new`.
+- With a vendored `.aigate/aigate_lite.py`: run `aigate-lite install --vendor` to update it. A teammate who pulls the new copy cannot commit until a person
+  there reviews it and runs `aigate-lite trust --gate`.
 
 ### Added
 
@@ -50,6 +59,8 @@
   - `gate.config_changed`: the commit that adds exactly what `aigate-lite setup` wrote has no finding. A first config that differs in any way still has.
 - An AI agent is no longer told to use `AIGATE_ALLOW` for `tests.deleted` and `tests.assertions_removed`: the variable is ignored for an agent. It is told to
   restore the test, or to stop and ask the human.
+- A pre-release of this tool can be set up and vendored: `setup` writes a `requires` range that accepts it (a plain `>=1.0` would have made 1.0.0rc1 block every
+  commit), and it no longer replaces the vendored copy of its own release.
 - **`review.claim_mismatch` is quiet about ordinary messages of a person.** It took "Fix typo.", issue links, "fix the tests", pull request form headings, and a
   function whose name is outside the shown lines for false claims. On 6,671 real commits of 11 public projects it warned 135 times before and
   18 times now. An AI agent keeps every one of these findings.
