@@ -1,0 +1,17 @@
+id = "seed-person-test-gone-code-py"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a test that went with the setting it is about"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "tests.deleted"
+path = "tests/test_conf.py"
+who = "person"
+
+[[must_not_fire]]
+rule = "tests.assertions_removed"
+path = "tests/test_conf.py"
+who = "person"

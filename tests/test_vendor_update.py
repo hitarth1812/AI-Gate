@@ -5,6 +5,9 @@ import pytest
 from conftest import SCRIPT, aigate
 
 
+RUNNING = aigate.__version__
+
+
 def copy_path(repo):
     return repo.path / ".aigate" / "aigate_lite.py"
 
@@ -76,9 +79,11 @@ def test_equal_versions_and_unreadable_ones():
 
 def test_a_release_candidate_does_not_replace_the_vendored_release(repo, monkeypatch):
     released = write_copy(repo, "1.0.0")
-    before = released.read_bytes()
+    before, tool = released.read_bytes(), repo.path / "tool.py"
+    tool.write_text(with_version("1.0.0rc1"), encoding="utf-8", newline="\n")
     monkeypatch.setattr(aigate, "__version__", "1.0.0rc1")
-    said = aigate.vendor_copy(str(SCRIPT), str(released))
+    said = aigate.vendor_copy(str(tool), str(released))
     assert "version 1.0.0, NEWER than this aigate-lite (1.0.0rc1)" in said and released.read_bytes() == before
+    tool.write_text(SCRIPT.read_text(encoding="utf-8").replace(f'__version__ = "{RUNNING}"', '__version__ = "1.0.1"', 1), encoding="utf-8", newline="\n")
     monkeypatch.setattr(aigate, "__version__", "1.0.1")
-    assert "updated the vendored copy" in aigate.vendor_copy(str(SCRIPT), str(released))
+    assert "updated the vendored copy" in aigate.vendor_copy(str(tool), str(released))

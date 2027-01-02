@@ -1,0 +1,12 @@
+id = "seed-client-verify-py-session"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: the certificate check of a client switched off"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "security.verification_disabled"
+path = "src/fetch.py"
+action = "fix"

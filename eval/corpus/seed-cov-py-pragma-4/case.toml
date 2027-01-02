@@ -10,4 +10,5 @@ label_status = "frozen"
 rule = "suppress.coverage"
 path = "shop/price.py"
 line = 6
-action = "fix"
+action = "warn"
+agent_action = "fix"

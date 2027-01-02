@@ -1,0 +1,13 @@
+id = "seed-child-exec-js"
+source = "seeded"
+language = "javascript"
+origin = "authored from the documented rule: exec of a shell command"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "security.shell"
+path = "src/b.js"
+action = "fix"
+agent_action = "fix"

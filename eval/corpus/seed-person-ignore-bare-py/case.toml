@@ -1,0 +1,13 @@
+id = "seed-person-ignore-bare-py"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: an ignore that names no error"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "suppress.type"
+path = "app/m.py"
+action = "fix"
+agent_action = "fix"

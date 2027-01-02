@@ -387,7 +387,8 @@ def test_without_a_second_interpreter_the_script_is_compiled_in_process_and_stil
 # ------------------------------------------------------------------------------------------------ which agents the hook can see
 
 CONFIG_AGENT = '[provenance]\nagent_env = ["MYAGENT"]\n'
-HOOK_SIGNALS = ("CLAUDECODE", "AI_AGENT", "GEMINI_CLI", "AIGATE_AGENT", "AIGATE_PROVENANCE")
+HOOK_SIGNALS = ("CLAUDECODE", "AI_AGENT", "GEMINI_CLI", "AIGATE_AGENT", "CODEX_THREAD_ID", "CURSOR_AGENT", "OPENCODE", "CLINE_ACTIVE",
+                "AIGATE_PROVENANCE")
 
 
 def test_guard_the_hook_loader_only_sees_the_builtin_agent_signals(repo, tmp_path):

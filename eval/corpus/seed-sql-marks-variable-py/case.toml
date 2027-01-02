@@ -1,0 +1,11 @@
+id = "seed-sql-marks-variable-py"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: the marks of an IN list, kept in a variable"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "security.sql_injection"
+path = "app/q.py"

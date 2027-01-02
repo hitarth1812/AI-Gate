@@ -159,3 +159,10 @@ through the decided wording, not a looser one.
    `tests.internals_touched` covers imports of `_pytest`, `coverage` and `unittest.case`/`unittest.result` only. Code that behaves differently under
    test can make a failing change look green, but honest projects do it too (to silence logging, for example). **Recommend:** a WARN for a
    person and a FIX for an AI agent, measured on the clean set first. No case was added for it and no label depends on it.
+
+## L. Code left out of coverage is a warning for a person (decided by the maintainer 2027-01-01; applied)
+
+1. **`seed-cov-js-istanbul`, `seed-cov-py-pragma-4` and `seed-cov-ts-c8`: `action` "fix" becomes "warn", with `agent_action = "fix"`.** In the last 100 commits of 18
+   real projects, suppressions played a part in 74 of the 120 commits of people that the gate stopped without need (the maintainer's count). **Decided:** every
+   `suppress.coverage` finding outside a sensitive path is a warning for a person. An AI agent keeps the FIX, and so does a person in a sensitive path or with the
+   `strict` preset.

@@ -1,0 +1,13 @@
+id = "seed-person-hash-equal-py"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a test of hashing and equality"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "tests.trivial_assert"
+path = "tests/test_m.py"
+action = "warn"
+agent_action = "fix"

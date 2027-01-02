@@ -21,7 +21,7 @@ def coverage(res):
 def test_a_person_is_not_escalated_in_examples_or_docs(repo, path):
     stage(repo, path)
     found = coverage(repo.check("--offline"))
-    assert found and found[0]["action"] == "fix", found          # the default action, not block
+    assert found and found[0]["action"] == "warn", found          # the default for a person, not block
 
 
 @pytest.mark.parametrize("path", ["examples/auth/index.js", "docs/auth/example.js"])

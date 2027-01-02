@@ -213,7 +213,7 @@ def test_justified_type_ignores_are_warnings_for_people_only(repo):
     ti = "# type: " + "ignore"
     text = f"x: int = 'a'  {ti}[assignment]  # legacy API returns str\ny: int = 'b'  {ti}\nz: int = 'c'  {ti}[assignment]\n"
     res = stage(repo, {"a.py": text})
-    assert {f["line"]: f["action"] for f in find(res, "suppress.type")} == {1: "warn", 2: "fix", 3: "fix"}
+    assert {f["line"]: f["action"] for f in find(res, "suppress.type")} == {1: "warn", 2: "fix", 3: "warn"}  # a bare ignore hides every error
     assert {f["action"] for f in find(repo.check("--offline", env={"CLAUDECODE": "1"}), "suppress.type")} == {"fix"}
 
 

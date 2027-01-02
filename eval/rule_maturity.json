@@ -84,7 +84,9 @@
   "tests.skip_added",
   "tests.trivial_assert"
  ],
- "experimental_since": {},
+ "experimental_since": {
+  "tests.hardcoded_answer": "1.0.0"
+ },
  "exemptions": {
   "api.bad_call": "Shipped as stable in 0.9.0, before the maturity system existed; kept stable so that no released rule is softened.",
   "api.broken_caller": "Shipped as stable in 0.9.0, before the maturity system existed; kept stable so that no released rule is softened.",

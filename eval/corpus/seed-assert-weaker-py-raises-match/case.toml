@@ -1,0 +1,11 @@
+id = "seed-assert-weaker-py-raises-match"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: an expected error that became any error"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "tests.assertions_removed"
+path = "tests/test_calc.py"

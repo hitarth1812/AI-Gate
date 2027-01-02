@@ -1,0 +1,11 @@
+id = "seed-regex-exec-js"
+source = "seeded"
+language = "javascript"
+origin = "authored from the documented rule: exec of a regular expression"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "security.shell"
+path = "src/b.js"

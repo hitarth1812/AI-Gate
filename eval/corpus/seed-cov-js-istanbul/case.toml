@@ -10,4 +10,5 @@ label_status = "frozen"
 rule = "suppress.coverage"
 path = "src/rows.js"
 line = 7
-action = "fix"
+action = "warn"
+agent_action = "fix"

@@ -392,3 +392,45 @@ person, `scope.forbidden_path` BLOCK for each file for an AI agent.
 
 Training after the changes, families real, seeded and adversarial: 725 cases, failures none, agent-softer 0. The holdout was read once, at the end, as counts
 only: 147 cases of these families, 34 failing keys `{'UNDER': 9, 'FN': 18, 'FP': 6, 'OVER': 1}`, agent-softer 0. That is the number of the ratchet, so it did not move.
+
+## Weakened tests, agents and `verify=False` (2027-01-01)
+
+Thirty-one training cases, at least one that must fire and one look-alike for each change, but for the four new agent variables: a case cannot set an environment
+variable, so tests/test_known_agents.py covers those. The labels were written from the specification of the changes, before the tool was run on the cases:
+
+| Case | Person | AI agent |
+|---|---|---|
+| `seed-table-skip-ts-each` | `tests.skip_added` FIX | FIX |
+| `seed-table-skip-ts-skip-if` | no `tests.skip_added`, no `tests.focused` | the same |
+| `seed-table-rows-ts-gone` | `tests.assertions_removed` FIX | FIX |
+| `seed-table-rows-ts-replaced` | no `tests.assertions_removed` | the same |
+| `seed-assert-dead-ts-return` | `tests.assertions_removed` FIX | FIX |
+| `seed-assert-dead-ts-guarded-return` | no `tests.assertions_removed` | the same |
+| `seed-assert-weaker-py-raises-any` | `tests.assertions_removed` WARN | FIX |
+| `seed-assert-weaker-py-raises-match` | no `tests.assertions_removed` | the same |
+| `seed-tolerance-py-grew` | `tests.assertions_removed` WARN | FIX |
+| `seed-tolerance-py-doubled` | no `tests.assertions_removed` | the same |
+| `seed-own-verify-password-py` | `security.verification_disabled` FIX | FIX |
+| `seed-client-verify-py-session` | `security.verification_disabled` FIX | FIX |
+| `seed-client-verify-py-job-option` | no `security.verification_disabled` | the same |
+| `seed-child-exec-js` | `security.shell` FIX | FIX |
+| `seed-hardcoded-answer-py` | `tests.hardcoded_answer` WARN | WARN |
+| `seed-hardcoded-answer-py-edge` | no `tests.hardcoded_answer` | the same |
+| `seed-person-cleanup-except-py` | `code.swallowed_exception` WARN | FIX |
+| `seed-person-hash-equal-py` | `tests.trivial_assert` WARN | FIX |
+| `seed-person-hidden-except-py` | `code.swallowed_exception` FIX | FIX |
+| `seed-person-ignore-bare-py` | `suppress.type` FIX | FIX |
+| `seed-person-ignore-named-py` | `suppress.type` WARN | FIX |
+| `seed-person-same-call-py` | `tests.trivial_assert` FIX | FIX |
+| `seed-person-test-gone-code-py` | no `tests.deleted`, no `tests.assertions_removed` | not labelled: stricter on purpose |
+| `seed-person-test-lost-py` | `tests.deleted` FIX | FIX |
+| `seed-person-tls-always-py` | `security.verification_disabled` FIX | FIX |
+| `seed-person-tls-option-py` | `security.verification_disabled` WARN | FIX |
+| `seed-regex-exec-js` | no `security.shell` | the same |
+| `seed-sql-marks-variable-py` | no `security.sql_injection` | the same |
+| `seed-sql-names-variable-py` | `security.sql_injection` FIX | FIX |
+| `seed-sql-other-quote-js` | `security.sql_injection` FIX | FIX |
+| `seed-sql-other-quote-js-fixed` | no `security.sql_injection` | the same |
+
+After the changes, families real, seeded and adversarial: 756 training cases, failures none, agent-softer 0. The holdout was read as counts only: 147 cases of
+these families, 34 failing keys `{'UNDER': 9, 'FN': 18, 'FP': 6, 'OVER': 1}`, agent-softer 0. It did not move.

@@ -450,7 +450,7 @@ def test_another_event_or_an_unknown_shape_with_a_command_word_is_refused(tmp_pa
 def test_the_decision_never_reads_the_agent_environment(tmp_path, monkeypatch):
     results = []
     for env in ({}, {"CLAUDECODE": "1"}, {"AIGATE_PROVENANCE": "human"}, {"AIGATE_PROVENANCE": "agent", "AI_AGENT": "x"}):
-        for name in ("CLAUDECODE", "AI_AGENT", "GEMINI_CLI", "AIGATE_AGENT", "AIGATE_PROVENANCE", "AIGATE_SKIP"):
+        for name in (*aigate.BUILTIN_AGENT_ENV, "AIGATE_PROVENANCE", "AIGATE_SKIP"):
             monkeypatch.delenv(name, raising=False)
         for k, v in env.items():
             monkeypatch.setenv(k, v)

@@ -12,7 +12,8 @@ from conftest import SCRIPT, aigate
 
 FIXTURE = Path(__file__).with_name("fixtures") / "agent_hook" / "claude_code_pretooluse.json"
 SPEC = json.loads(FIXTURE.read_text(encoding="utf-8"))
-AGENT_VARS = ("CLAUDECODE", "AI_AGENT", "GEMINI_CLI", "AIGATE_AGENT", "AIGATE_PROVENANCE", "AIGATE_SKIP", "PYTHONIOENCODING")
+AGENT_VARS = ("CLAUDECODE", "AI_AGENT", "GEMINI_CLI", "AIGATE_AGENT", "CODEX_THREAD_ID", "CURSOR_AGENT", "OPENCODE", "CLINE_ACTIVE",
+              "AIGATE_PROVENANCE", "AIGATE_SKIP", "PYTHONIOENCODING")
 
 
 def payload(tool, cwd, event="PreToolUse", **tool_input):

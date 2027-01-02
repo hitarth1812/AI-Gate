@@ -1,0 +1,11 @@
+id = "seed-hardcoded-answer-py-edge"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: code that returns exactly the answer a test expects"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "tests.hardcoded_answer"
+path = "src/shape.py"

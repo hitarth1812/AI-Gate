@@ -184,7 +184,7 @@ def test_setup_and_remove_refuse_for_an_ai_agent_and_touch_nothing(repo, tmp_pat
     before = (repo.path / FILE).read_bytes()
     proc = setup(repo, tmp_path, "--remove", "claude-code", CLAUDECODE="1")
     assert proc.returncode == 1 and (repo.path / FILE).read_bytes() == before
-    for var in ("AI_AGENT", "GEMINI_CLI", "AIGATE_AGENT"):
+    for var in ("AI_AGENT", "GEMINI_CLI", "AIGATE_AGENT", "CODEX_THREAD_ID", "CURSOR_AGENT", "OPENCODE", "CLINE_ACTIVE"):
         assert setup(repo, tmp_path, "--remove", "claude-code", **{var: "1"}).returncode == 1
     assert setup(repo, tmp_path, "--remove", "claude-code", AIGATE_PROVENANCE="agent").returncode == 1
     assert (repo.path / FILE).read_bytes() == before

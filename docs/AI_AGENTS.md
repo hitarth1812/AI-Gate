@@ -1,8 +1,8 @@
 # AI agents
 
 When an AI agent runs `git commit` itself, the gate notices it and becomes stricter. It detects agents
-through `CLAUDECODE`, `AI_AGENT`, `GEMINI_CLI` or `AIGATE_AGENT` in the environment, an `(aider)`
-author name, or AI co-author trailers in pushed commits. You can add your own variables under
+through a variable in the environment, an `(aider)` author name, or AI co-author trailers in pushed commits. The variables are
+`CLAUDECODE`, `AI_AGENT`, `GEMINI_CLI`, `CODEX_THREAD_ID` (Codex), `CURSOR_AGENT` (Cursor), `OPENCODE`, `CLINE_ACTIVE` (Cline) and `AIGATE_AGENT`. You can add your own variables under
 `[provenance] agent_env`. For agent commits:
 
 - `forbidden_for_agents` paths are blocked: `.aigate/`, CI workflows, hook configs and Claude Code's own settings files

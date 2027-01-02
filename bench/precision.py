@@ -15,6 +15,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+AGENT_VARS = ("CLAUDECODE", "AI_AGENT", "GEMINI_CLI", "CODEX_THREAD_ID", "CURSOR_AGENT", "OPENCODE", "CLINE_ACTIVE")  # cleared: the runs are a person's
 sys.path.insert(0, str(ROOT / "tests"))
 import precision_fixtures as fx          # noqa: E402
 
@@ -40,7 +41,7 @@ def measure(script, agent=False, extra=()):
     with tempfile.TemporaryDirectory() as tmp:
         repo, cache = Path(tmp) / "repo", Path(tmp) / "cache"
         repo.mkdir()
-        env = {k: v for k, v in os.environ.items() if not k.startswith("AIGATE_") and k not in ("CLAUDECODE", "AI_AGENT")}
+        env = {k: v for k, v in os.environ.items() if not k.startswith("AIGATE_") and k not in AGENT_VARS}
         env.update({"AIGATE_CACHE_DIR": str(cache), "HOME": str(cache), "GOENV": "off", "GIT_CONFIG_NOSYSTEM": "1"})
         git(repo, "init", "-q", "-b", "main", env=env)
         for key, val in (("user.email", "dev@example.com"), ("user.name", "Dev"), ("commit.gpgsign", "false")):
@@ -82,7 +83,7 @@ def measure_review(script, agent=False):
     with tempfile.TemporaryDirectory() as tmp:
         repo, cache = Path(tmp) / "repo", Path(tmp) / "cache"
         repo.mkdir()
-        env = {k: v for k, v in os.environ.items() if not k.startswith("AIGATE_") and k not in ("CLAUDECODE", "AI_AGENT")}
+        env = {k: v for k, v in os.environ.items() if not k.startswith("AIGATE_") and k not in AGENT_VARS}
         env.update({"AIGATE_CACHE_DIR": str(cache), "HOME": str(cache), "GOENV": "off", "GIT_CONFIG_NOSYSTEM": "1"})
         git(repo, "init", "-q", "-b", "main", env=env)
         for key, val in (("user.email", "dev@example.com"), ("user.name", "Dev"), ("commit.gpgsign", "false")):
