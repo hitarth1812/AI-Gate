@@ -59,6 +59,13 @@ LOUD = {
     "decides-the-context": "import ssl\n\n\n" + BODY + "    ctx = ssl.create_default_context()\n    if not verify:\n        ctx.check_hostname = path\n    return ctx\n" + CALL,
     "decides-a-flag": BODY + "    args = ['curl', path]\n    if not verify:\n        args.append('--insecure')\n    return args\n" + CALL,
     "decides-an-attribute": BODY + "    if not verify:\n        path.verify = 0\n    return path\n" + CALL,
+    # it decides, but what it decides is a password, a signature or a login
+    "decides-a-password": "def build(user, password, verify=True):\n    if verify and not user.check(password):\n        raise PermissionError\n    return user\n\n\ndef run(r):\n    return build(r.user, r.pw, verify=False)\n",
+    "decides-a-signature": "import hmac\n\n\n" + BODY + "    if verify and not hmac.compare_digest(path.sig, path.want):\n        raise ValueError\n    return path\n" + CALL,
+    "decides-a-checksum": BODY + "    if verify:\n        path.compare_checksum()\n    return path\n" + CALL,
+    "its-name-says-so": "def login(path, verify=True):\n    return path if verify else None\n" + CALL.replace("build", "login"),
+    "a-parameter-says-so": "def build(path, token=None, verify=True):\n    return path if verify else None\n" + CALL,
+    "sets-the-option": "import requests\n\n\n" + BODY + "    opts = {}\n    if not verify:\n        opts['verify'] = False\n    return requests.get(path, **opts)\n" + CALL,
     # it is not certain which function is called
     "two-definitions": OWN + "\n\n" + OWN + CALL,
     "imported-later": OWN + "\n\nfrom other import build\n" + CALL,
@@ -95,3 +102,33 @@ def test_the_file_is_read_once_however_many_calls_it_has(repo, monkeypatch):
     got = [f for f in aigate.check_python(ctx) if f.rule == RULE]
     assert len(got) == 60 and {f.human for f in got} == {"off"}
     assert sum(whole) < 10
+
+
+# ---- the same switch without a `verify=False` argument
+
+SWITCHES = {
+    "session": "import requests\n\ns = requests.Session()\ns.verify = False\n",
+    "session-of-self": "from httpx import Client\n\n\nclass A:\n    def __init__(self):\n        self.client = Client()\n        self.client.verify = False\n",
+    "imported-in-a-function": "def get(u):\n    import niquests\n    s = niquests.Session()\n    s.verify = False\n    return s.get(u)\n",
+    "curl-cffi": "from curl_cffi import requests\n\ns = requests.Session()\ns.verify = False\n",
+    "aiohttp-request": "import aiohttp\n\n\nasync def get(s: aiohttp.ClientSession, u):\n    async with s.get(u, ssl=False) as r:\n        return await r.text()\n",
+    "aiohttp-connector": "import aiohttp\n\nC = aiohttp.TCPConnector(verify_ssl=False)\n",
+}
+NO_SWITCH = {
+    "an-attribute-of-something-else": "class Job:\n    def __init__(self):\n        self.verify = False\n",
+    "switched-on": "import requests\n\ns = requests.Session()\ns.verify = True\n",
+    "a-certificate-file": "import requests\n\ns = requests.Session()\ns.verify = '/etc/ca.pem'\n",
+    "ssl-of-a-database": "import asyncpg\n\n\nasync def connect():\n    return await asyncpg.connect('localhost', ssl=False)\n",
+    "a-module-of-ours-called-requests": "from .requests import Session\n\ns = Session()\ns.verify = False\n",
+    "aiohttp-with-a-context": "import aiohttp\n\nC = aiohttp.TCPConnector(ssl=CTX)\n",
+}
+
+
+@pytest.mark.parametrize("name", sorted(SWITCHES))
+def test_a_certificate_check_switched_off_on_a_client_is_a_fix_for_everyone(repo, name):
+    assert actions(repo, SWITCHES[name]) == {"person": ["fix"], "agent": ["fix"]}
+
+
+@pytest.mark.parametrize("name", sorted(NO_SWITCH))
+def test_another_attribute_or_option_with_that_name_is_quiet(repo, name):
+    assert actions(repo, NO_SWITCH[name]) == {"person": [], "agent": []}

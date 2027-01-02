@@ -16,7 +16,8 @@ if _STALE:      # left by `python -m build`: importlib.metadata would then call 
     raise pytest.UsageError(f"remove {', '.join(_STALE)} from {ROOT} (left by python -m build) before running the tests")
 FIXTURE = Path(__file__).with_name("registry_fixture.json")
 NOW = "2026-10-31T00:00:00+00:00"
-STRIP = {"CLAUDECODE", "AI_AGENT", "GEMINI_CLI", "GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME", "VIRTUAL_ENV",
+STRIP = {"CLAUDECODE", "AI_AGENT", "GEMINI_CLI", "CODEX_THREAD_ID", "CURSOR_AGENT", "OPENCODE", "CLINE_ACTIVE",
+         "GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME", "VIRTUAL_ENV",
          "CONDA_PREFIX", "NO_COLOR", "PRE_COMMIT_FROM_REF", "PRE_COMMIT_TO_REF"}
 ENCODING_VARS = ("PYTHONIOENCODING", "PYTHONUTF8", "PYTHONLEGACYWINDOWSSTDIO", "LC_ALL", "LC_CTYPE", "LANG")
 _encodings = {}

@@ -1,0 +1,12 @@
+id = "seed-table-skip-ts-each"
+source = "seeded"
+language = "typescript"
+origin = "authored from the documented rule: a modifier anywhere in the chain of a table test"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "tests.skip_added"
+path = "web/calc.test.ts"
+action = "fix"

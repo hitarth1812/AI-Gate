@@ -210,7 +210,7 @@ AGENTS = {"AI_AGENT": {"AI_AGENT": "1"}, "CLAUDECODE": {"CLAUDECODE": "1"},
 def test_write_refuses_for_an_agent_and_writes_nothing(repo, name):
     if name == "configured agent_env":
         config(repo, '[provenance]\nagent_env = ["MY_OWN_BOT"]\n')
-    env = {k: "" for k in ("AI_AGENT", "CLAUDECODE", "GEMINI_CLI", "AIGATE_AGENT", "AIGATE_PROVENANCE")}
+    env = {k: "" for k in ("AI_AGENT", "CLAUDECODE", "GEMINI_CLI", "AIGATE_AGENT", "CODEX_THREAD_ID", "CURSOR_AGENT", "OPENCODE", "CLINE_ACTIVE", "AIGATE_PROVENANCE")}
     env = clean_env(repo, **{**env, **AGENTS[name]})
     for argv in (["--write"], ["--write", "AGENTS.md"], ["--write", "OTHER.md"]):
         proc = repo.run("agents-md", *argv, env=env)

@@ -9,14 +9,14 @@ settings, is in [RULES.md](RULES.md) (generated from the code).
 |---|---|
 | Exposed secrets | `secrets.hardcoded`: provider keys and private keys (block), also, in simple shapes, when the literal is decoded (base64, hex, rot13, reversed) or joined from literal pieces first; the message names the step (what is not found: see Limits in the README). `secrets.env_file`: `.env`, key and credential files (block). `secrets.generic`: credential-like literals and JWTs (fix). `secrets.env_not_ignored` (warn). |
 | Hallucinated or risky packages | `deps.hallucinated`: package or version not on PyPI/npm, in a manifest or an import (block). `deps.untrusted_source`: git/URL deps, custom indexes, odd lockfile URLs (block). `deps.new_package`: first release under 30 days (fix). `deps.version_cooldown`: version under 5 days (fix), with security bumps exempt. `deps.vulnerable`: OSV advisories for the pinned version (fix). `deps.undeclared` (fix). `deps.removed_stdlib`, e.g. `distutils` or `cgi` (fix). `deps.typosquat`, `deps.outdated` and `deps.deprecated` (warn). |
-| Weakened tests | Assertions or cases removed, or an exact assertion turned into one almost any result passes (warn for a person), skip/xfail added, tests deleted (renames are detected), `.only` focus, trivial asserts, test-config narrowing (all fix). `sitecustomize.py`, `.pth` files and `pytest11` entry points (block). Result-changing pytest hooks (fix). Expected values changed alongside source (warn). |
+| Weakened tests | Assertions, cases or table rows removed, or an exact assertion turned into one almost any result passes (warn for a person), skip/xfail added, tests deleted (renames are detected), `.only` focus, trivial asserts, test-config narrowing (all fix). `sitecustomize.py`, `.pth` files and `pytest11` entry points (block). Result-changing pytest hooks (fix). Expected values changed alongside source (warn). `tests.hardcoded_answer`: code that returns exactly the answer a test expects (warn, **experimental**). |
 | Placeholder or unsafe code | `... rest of the code` comments, `...` bodies, swallowed exceptions, debugger leftovers, syntax errors (fix). `eval`/`exec`, `shell=True`, pickle and unsafe YAML, SQL built with f-strings, `verify=False` (fix). Debug mode, wildcard CORS, weak crypto, raw HTML (warn). |
 | Silenced checkers | `# nosec`, `# type: ignore`, `@ts-ignore`, `# pragma: no cover`, whole-file disables (fix). `# noqa`, `eslint-disable-line` (warn). In `[paths] sensitive` these are one step stricter. |
 | Bloat and time complexity | Long or complex functions, long files, big diffs, duplicated blocks, unused imports (warn). Loops nested 3 or more deep, nested loops over the same list, `x in list` / `.pop(0)` / sorting inside loops, network or DB calls inside loops, branching recursion without a cache (warn). |
 | Scope creep | `scope.forbidden_path` (block). `scope.out_of_scope` against a declared task scope (fix). `gate.config_changed` (warn). `gate.baseline_changed` (warn): the change adds baseline entries; they do not apply to that change. |
 | Checks switched off or opened up in CI files, Dockerfiles and scripts (**experimental**) | `ci.check_disabled`, `ci.secret_echo`, `ci.pr_target_checkout`, `docker.secret_in_layer` (fix). `ci.unpinned_action`, `ci.permissions_widened`, `shell.pipe_to_shell`, `docker.latest_tag` (warn). See below. |
 
-`aigate-lite explain` lists all 89 rules. `aigate-lite explain <rule>` shows how to change or allow one.
+`aigate-lite explain` lists all 90 rules. `aigate-lite explain <rule>` shows how to change or allow one.
 
 **Language coverage.** Python gets every check, using its AST. Go and JavaScript/TypeScript are read with a lexer
 (strings and comments are never mistaken for code) and get secrets, dependencies, tests, suppressions,
@@ -72,15 +72,42 @@ Kotlin. For a person, `usedforsecurity=False`, a pause (`sleep(random...)`) and 
 **Tests that moved.** `tests.deleted` and `tests.assertions_removed` look at the whole change. For a person a test is not lost when it was renamed with
 most of its body, moved to another changed file, merged into a table (`parametrize`, `it.each`, `t.Run`), or removed together with the function or file
 it tests. An AI agent gets the finding in each of these cases. For both, an assertion after a `return`, under `if False:` or in a `try` that ignores the
-failure does not count, and neither does a removed row of a Go table or of a named `parametrize` list. Java test classes (`@Test`, `assertEquals`, `assertThat`) are
+failure does not count, and neither does a removed row of a Go table, of a named `parametrize` list or of a JavaScript or TypeScript table. In JavaScript,
+TypeScript and Go that means an assertion after a bare `return` in the same function body, or under `if (false)`; a `return` under a condition is fine. Java test classes (`@Test`, `assertEquals`, `assertThat`) are
 counted too.
 
-A table test in JavaScript and TypeScript (`it.each`, `test.each`, `it.for`) counts as one test, however many rows it has. Removed rows are not reported.
+A table test in JavaScript and TypeScript (`it.each`, `test.each`, `it.for`) counts as one test, however many rows it has. Its rows are compared with those of
+the table with the same title, so replaced rows are fine and fewer rows are `tests.assertions_removed`. Rows are read from a list or a template in the call, or
+from a list of the same file; rows that a function builds, or that come from another file, are not counted. `.skip`, `.fixme` and `.only` count anywhere in the
+chain (`it.skip.each`, `test.concurrent.only.each`).
+
+**Assertions that got weaker.** `tests.assertions_removed` also reports an exact check that became a vague one: `toBe(3)` that is now `toBeDefined()`,
+`pytest.raises(ValueError)` that is now `pytest.raises(Exception)` without `match=`, `toThrow(TypeError)` that is now `toThrow()`. In Python it compares
+tolerances (`approx`, `assert_allclose`, `isclose`, `assertAlmostEqual`, `abs(a - b) < x`) and reports one that is at least ten times as wide. Only numbers
+written in the test are compared. Both are a warning for a person and a FIX for an AI agent.
 
 **Milder for a person, a FIX for an AI agent.** A skip that depends on a condition is a warning: `skipif`, an `xfail` whose condition is not a constant, and a
 `pytest.skip()` in the test under an `if` or in an `except` handler for a specific error. When any other skip on the test is unconditional, or the reason says flaky,
 broken or TODO, it is a FIX. `.catch(() => {})` on a promise whose result nobody uses is a warning. `verify=False` in a call of a function of the same file is fine when
-that function only decides something with `verify` and never hands it on.
+that function only decides something with `verify` and never hands it on, and neither its name, its parameters nor its body say that it is about a certificate, a
+signature, a password or a permission. `session.verify = False` is reported in a file that imports `requests`, `httpx`, `niquests` or `curl_cffi`, and
+`ssl=False` in one that imports `aiohttp`.
+
+**Only for a person: these no longer stop a commit.** An AI agent gets a FIX for each of them, as before.
+- **Suppressions.** `# type: ignore[code]` and `# pyright: ignore[code]` that name the error, every `suppress.coverage` finding, and a `# noqa` whose `S` codes are all
+  in `S101`, `S311`, `S603` and `S607` are warnings. A bare `# type: ignore` stays a FIX. In `[paths] sensitive` and with `preset = "strict"` the named ones stay a FIX too.
+- **Certificate checks.** `verify=False` and the like are a warning in a test file, on a line that runs only when an option asks for it (`if args.insecure:`), and when the
+  same switch stood on a removed line of the file.
+- **Tests and rows that went with their code.** A removed test, assertion or table row that names code which is gone from the whole repository is not a finding. A new
+  test in the same place with as many assertions, and a change whose commit messages all start with "revert", are warnings.
+- **Errors that are not hidden.** An empty handler is a warning when the next statement raises, when it stands in a handler that raises again or in a `finally`, and when its
+  `try` is one cleanup call such as `close()`. A comment that explains the empty handler changes nothing.
+- **Generated files** get no finding for suppressions and swallowed errors, and a placeholder body in a test file is a warning unless it is itself a test.
+
+**Code that knows the answer (experimental).** `tests.hardcoded_answer` warns when a changed Python function returns a literal for exactly the input that a test gives it, and
+that literal is what the test expects: `if w == 7 and h == 9: return 63` next to `assert area(7, 9) == 63`. It reads `if` and `elif`, a conditional expression, `match` and a
+lookup in a dictionary, and the tests that name the function (`assert`, `assertEqual`, `parametrize` rows). Ordinary edge cases (0, 1, an empty value) and lines that were there
+before are never reported. Code in another language, a value computed from a constant, and a function that the test reaches only through another one are not seen.
 
 **Names that look like credentials.** For a person, `secrets.generic` is information only when the variable or the value says that it is something else: a header name, a
 selector, a file, a translation key, the name of a secret, a reference to a secret store. A random-looking value counts whatever the variable is called.

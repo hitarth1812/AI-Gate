@@ -16,7 +16,7 @@ keywords = ["git-hooks", "pre-commit", "ai", "code-review", "security", "supply-
             "claude-code", "hallucination", "slopsquatting"]
 # No License :: classifier: the SPDX `license` field above is set, and setuptools>=77 rejects both together.
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Environment :: Console",
     "Intended Audience :: Developers",
     "Operating System :: OS Independent",

@@ -1,0 +1,13 @@
+id = "seed-person-tls-option-py"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: no certificate check only when an option asks for it"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "security.verification_disabled"
+path = "app/get.py"
+action = "warn"
+agent_action = "fix"

@@ -321,6 +321,7 @@ def test_loader_agent_variables_match_the_gates_list():
 
 
 @pytest.mark.parametrize("var", [{"CLAUDECODE": "1"}, {"AI_AGENT": "x"}, {"GEMINI_CLI": "1"}, {"AIGATE_AGENT": "1"},
+                                 {"CODEX_THREAD_ID": "x"}, {"CURSOR_AGENT": "1"}, {"OPENCODE": "1"}, {"CLINE_ACTIVE": "true"},
                                  {"AIGATE_PROVENANCE": "agent"}])
 def test_agents_never_read_or_write_the_bytecode_cache(repo, tmp_path, var):
     script, cache = copy_script(tmp_path), tmp_path / "pyc-cache"

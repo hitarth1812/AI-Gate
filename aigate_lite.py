@@ -36,7 +36,7 @@ if sys.version_info < (3, 11):  # keep this block parseable by old interpreters:
                "py -3.12" if sys.platform == "win32" else "python3.12"))
     sys.exit(2)
 
-__version__ = "1.0.0rc1"
+__version__ = "1.0.0"
 __author__ = "Hitarth Khatiwala"
 __license__ = "Apache-2.0"
 __url__ = "https://github.com/hitarth1812/AI-Gate"
@@ -471,6 +471,9 @@ _RULE_ROWS = [
      "Check that no tests or files were excluded just to make the run pass."),
     ("tests.internals_touched", "fix", "high", 0.7, "Application code touches test-runner internals",
      "Production code should not reach into pytest/unittest internals or the coverage module."),
+    ("tests.hardcoded_answer", "fix", "high", 0.8, "Code returns exactly the answer a test expects",
+     "Work the answer out instead of returning the value the test checks. If it is a real special case, say so to the person who reviews this.",
+     False, "experimental"),
     # suppressions
     ("suppress.security", "fix", "high", 0.9, "Security scanner silenced", "Fix the finding instead of hiding it.", True),
     ("suppress.blanket", "fix", "medium", 0.9, "Whole-file checker suppression", "Fix the errors instead of switching the checker off.", True),
@@ -1227,7 +1230,8 @@ DEFAULT_CONFIG = {
 # warning, for at least two minor versions.
 DEPRECATED_KEYS: dict = {}
 ECOSYSTEMS = ("pypi", "npm", "go", "crates", "maven")  # what [deps] ecosystems may name; one that is not in the default is experimental
-BUILTIN_AGENT_ENV = ("CLAUDECODE", "AI_AGENT", "GEMINI_CLI", "AIGATE_AGENT")
+# What an agent sets in the shell it starts. Not CURSOR_TRACE_ID: a person's own terminal in Cursor has it too.
+BUILTIN_AGENT_ENV = ("CLAUDECODE", "AI_AGENT", "GEMINI_CLI", "AIGATE_AGENT", "CODEX_THREAD_ID", "CURSOR_AGENT", "OPENCODE", "CLINE_ACTIVE")
 TRAILER_EXEMPT = ("merge", "squash")  # the commits `ci` leaves out of the bypass report
 
 
@@ -1265,7 +1269,7 @@ def _presets() -> dict:
                               "deps.version_cooldown": "warn", "code.todo": "off", "size.*": "off"},
                     "limits": {"function_lines": 100, "complexity": 15}},
         "balanced": {},
-        "strict": {"rules": {**strict_security, "deps.typosquat": "fix", "tests.no_assertions": "fix",
+        "strict": {"rules": {**strict_security, "suppress.type": "fix", "suppress.coverage": "fix", "deps.typosquat": "fix", "tests.no_assertions": "fix",
                              "tests.expected_changed": "fix",
                              # size, copy-paste and loop advice is off for people by default (CORE_OFF_RULES); strict wants it
                              "size.*": "warn", "perf.*": "warn", "code.duplicate_block": "warn"},
@@ -2207,7 +2211,7 @@ RULE_CACHE_CLASS = {
     **dict.fromkeys(("scope.forbidden_path", "scope.out_of_scope", "gate.config_changed",
                      "tests.assertions_removed", "tests.skip_added", "tests.deleted", "tests.focused", "tests.trivial_assert",
                      "tests.no_assertions", "tests.expected_changed", "tests.harness_tamper", "tests.config_changed",
-        "tests.internals_touched"), "change"),  # read other changes, provenance or the scope
+        "tests.internals_touched", "tests.hardcoded_answer"), "change"),  # read other changes, provenance or the scope
     **dict.fromkeys(("code.duplicate_block", "size.diff_budget"), "cross-file"),
     **dict.fromkeys(("gate.baseline_changed", "gate.config_invalid", "gate.version_too_old", "gate.version_too_new",
                      "gate.error", "gate.bypassed", "gate.trailer_mismatch", *INTEGRITY_RULES), "run"),
@@ -4176,6 +4180,35 @@ def _go_rows(text, rows) -> int:
     return sum(n in inside for n, _t in rows)
 
 
+GO_PLUMBING = _lazy(r"\b(?:require|assert)\.NoError\(\s*(?:t|tb|b)\s*,\s*err\s*\)\s*$")  # `x, err := f()` and its check, removed together
+GO_TEST_START = _lazy(r"^func\s|\bt\.Run\(")
+# what can fail a Go test, as a person writes it: t.Fatal and friends, and every call that is handed `t` (require.X(t, ...), requireStop(t, ...))
+GO_CHECKS = _lazy(r"\b(?:t|b|tb)\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\(|(?<!\w)(?<!\w\.)[A-Za-z_][\w.]*\(\s*(?:t|tb|b)\s*[,)]")
+
+
+def _moved_asserts(ctx, fc, spec, files, all_added) -> int:
+    """Assertions in test functions that left this file for another one of the package (people only)."""
+    n, inside = 0, False
+    for _line, text in fc.removed:
+        m = re.match(r"func\s+(?:\([^)]*\)\s*)?(\w+)", text)
+        if m:
+            inside = (fc.path.rsplit("/", 1)[0] if "/" in fc.path else "", m.group(1)) in all_added
+        n += inside and len(spec.test_assert.findall(text))
+    return n
+
+
+def _under_an_if(lx, line) -> bool:
+    """Is the block around this line (gofmt indents it) an `if` with a real condition, or its `else`?"""
+    def indent(t):
+        return len(t) - len(t.lstrip())
+    level = indent(lx.line(line))
+    for n in range(line - 1, max(0, line - 200), -1):
+        t = lx.masked(n, (COM,))
+        if t.strip() and indent(t) < level:
+            return re.match(r"\s*(?:\}\s*else\s*\{|(?:\}\s*else\s+)?if\s+(?!(?:true|false)\b))", t) is not None
+    return False
+
+
 def _go_test_bodies(rows) -> dict:
     """{test name: the words of its removed lines} of a Go test file."""
     out, name = {}, None
@@ -4214,12 +4247,26 @@ def _lang_tests(ctx) -> list:
             for line, text in fc.added.items():
                 if spec.test_skip and hit(lx, spec.test_skip, line, text, CODE):
                     out.append(skip_finding(fc, line, text, _before(lx, fc, line)))
+                    if out[-1].human is None and not SKIP_BAD.search(text) and lx is not None and _under_an_if(lx, line):
+                        out[-1].human, out[-1].hint = "warn", SKIP_HINT
             if spec.test_assert:
                 lost = _count(old_lx, spec.test_assert, old_rows) - _count(lx, spec.test_assert, fc.added.items())
+                if lost > 0 and not ctx.agent:
+                    helped = _count(old_lx, GO_CHECKS, old_rows) - _count(lx, GO_CHECKS, fc.added.items())
+                    lost = min(lost, helped) - sum(bool(GO_PLUMBING.search(t) and n - 1 == n0 and re.search(r"\berr\b\s*:?=", t0))
+                                                   for (n0, t0), (n, t) in zip(fc.removed, fc.removed[1:]))
+                    if lost > 0:
+                        lost -= _gone_with_code(ctx, fc, old_lx, GO_TEST_START, spec.test_assert)[0]
+                    if lost > 0:
+                        lost -= _moved_asserts(ctx, fc, spec, files, all_added)
                 if lost > 0 and (ctx.agent or _table_gain(fc) < 2):
                     out.append(make("tests.assertions_removed", fc.path, None, f"net {lost} assertion(s) removed",
                             key="asserts"))
+                if lx is not None:
+                    out += _unreachable(fc, old_lx, lx, spec.test_assert, go=True)
                 rows = _go_rows(ctx.new_text(fc), fc.added.items()) - _go_rows(ctx.old_text(fc), fc.removed)
+                if rows < 0 and not ctx.agent:
+                    rows += _gone_with_code(ctx, fc, old_lx, GO_TEST_START, TABLE_ROW_ANY)[0]
                 if lost <= 0 and rows < 0 and len(fc.added) < len(fc.removed):
                     out.append(make("tests.assertions_removed", fc.path, None, f"net {-rows} row(s) of a table test removed", key="rows"))
         added_here = _test_names(spec, lx, fc.added.items()) if not fc.deleted else []
@@ -4230,7 +4277,8 @@ def _lang_tests(ctx) -> list:
             if _tests_removed_code(ctx, fc) or _table_gain(fc) >= len(gone) - renamed:
                 gone = []
             else:
-                about, names = _go_test_bodies(old_rows if fc.deleted else fc.removed), _removed_names(ctx)
+                about = _go_test_bodies(old_rows if fc.deleted else fc.removed)
+                names = _gone_names(ctx, set().union(*(about.get(n, set()) for n in gone)))
                 gone = [n for n in gone if not names & about.get(n, set())]
         if len(gone) > renamed:
             out.append(make("tests.deleted", fc.path, None,
@@ -7951,9 +7999,11 @@ def js_skip_condition(text, before) -> str | None:
     (same line or the line above), `cond ? describe.skip : describe`. `test.skip('name', fn)`, `it.skip(...)`,
     `xit(...)` and a bare `test.skip()` are unconditional."""
     m = JS_SKIP_CALL.search(text)
-    if not m:
-        return None
-    arg = _js_first_arg(text, m.end())
+    arg = _js_first_arg(text, m.end()) if m else None
+    if not m:  # a longer chain (`it.skip.each(rows)`): its argument is no condition, an `if` around it is
+        m = JS_SKIP.search(text)
+        if not m or not re.search(r"\.(?:skip|fixme)\b", m.group(0)):
+            return None
     guard = JS_IF.search(text[:m.start()]) or (JS_IF.search(before) if before.rstrip().endswith(("{", ")")) else None)
     if arg is not None and arg[0] not in "'\"`" and arg not in ("true", "false"):
         return arg
@@ -8009,6 +8059,8 @@ class TInfo:
     exact: int = 0  # assertions that compare with an expected value, and those that only ask for "something"
     vague: int = 0
     firm: bool = False  # some skip that applies to the test has no condition (or its reason says that the test is bad)
+    all_exact: int = 0  # `exact` and `vague` with the errors a test expects and "never called"
+    all_vague: int = 0
 
 
 def _marks(nodes, aliases=None) -> set:
@@ -8164,8 +8216,119 @@ def _strength(n) -> tuple:
     return 0, int(vague)
 
 
+def _strength_more(n) -> tuple:
+    """Like `_strength`, for what it leaves out: the error a test expects, and "never called"."""
+    last = (dotted_name(n.func) or "").split(".")[-1]
+    if last in ("assert_not_called", "assert_not_awaited"):
+        return 1, 0
+    if last not in ("raises", "assertRaises") or not n.args:
+        return 0, 0
+    wanted = {(dotted_name(t) or "").split(".")[-1] for t in getattr(n.args[0], "elts", [n.args[0]])}
+    broad = bool(wanted & {"Exception", "BaseException"}) and not any(k.arg == "match" for k in n.keywords)
+    return int(not broad), int(broad)
+
+
+_TOLERANCES = frozenset("rel abs rel_tol abs_tol rtol atol delta places decimal".split())
+# what a call means when it names no tolerance, and where it takes one without a keyword: {function: (defaults, names by position)}
+_TOLERANT_CALLS = {"approx": ({"rel": 1e-6, "abs": 1e-12}, (None, "rel", "abs")), "isclose": ({}, (None, None, "rtol", "atol")),
+        "allclose": ({"rtol": 1e-5, "atol": 1e-8}, (None, None, "rtol", "atol")), "assert_allclose": ({"rtol": 1e-7, "atol": 0.0}, (None, None, "rtol", "atol")),
+        "assertAlmostEqual": ({"places": 7}, (None, None, "places")), "assert_almost_equal": ({"decimal": 7}, (None, None, "decimal")),
+        "assert_array_almost_equal": ({"decimal": 6}, (None, None, "decimal"))}
+
+
+def _number(node) -> float | None:
+    """The value of a number written out in the source (`1e-6`, `10 ** -3`), else None."""
+    if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+        return float(node.value) if abs(node.value) < 1e300 else None
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        value = _number(node.operand)
+        return None if value is None else -value
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Pow, ast.Mult, ast.Div)):
+        a, b = _number(node.left), _number(node.right)
+        if a is None or b is None or not abs(b) < 300 or not abs(a) < 1e9:
+            return None
+        try:
+            value = a ** b if isinstance(node.op, ast.Pow) else a * b if isinstance(node.op, ast.Mult) else a / b
+        except (ZeroDivisionError, OverflowError):
+            return None
+        return value if isinstance(value, float) else None
+    return None
+
+
+def _is_distance(node) -> bool:
+    """Is this `abs(...)`, `fabs(...)` or `norm(...)`, or the largest or mean one (`np.abs(x - y).max()`)?"""
+    if not isinstance(node, ast.Call):
+        return False
+    last = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+    return last in ("abs", "fabs", "absolute", "norm") or last in ("max", "amax", "mean", "sum", "item") and any(
+        _is_distance(n) for n in [*node.args, *([node.func.value] if isinstance(node.func, ast.Attribute) else [])])
+
+
+def _tolerances(stmt) -> tuple:
+    """(the assertion with its tolerances taken out, [{name: allowed distance}]): two assertions with the same first part differ in them only."""
+    import copy
+    stmt, found = copy.deepcopy(stmt), []
+    for n in ast.walk(stmt):
+        if isinstance(n, ast.Compare) and len(n.ops) == 1:
+            sides = [n.left, n.comparators[0]]
+            at = 1 if isinstance(n.ops[0], (ast.Lt, ast.LtE)) else 0 if isinstance(n.ops[0], (ast.Gt, ast.GtE)) else None
+            value = None if at is None or not _is_distance(sides[1 - at]) else _number(sides[at])
+            if value is not None:
+                found.append({"<": value})
+                n.left, n.comparators = (ast.Constant(None), [sides[1]]) if at == 0 else (sides[0], [ast.Constant(None)])
+        elif isinstance(n, ast.Call):
+            last = n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "")
+            defaults, places = _TOLERANT_CALLS.get(last, ({}, ()))
+            named = {name: a for name, a in zip(places, n.args) if name}
+            named.update({k.arg: k.value for k in n.keywords if k.arg in _TOLERANCES})
+            if not named and not defaults:
+                continue
+            values = {name: _number(v) for name, v in named.items()}
+            if None in values.values():
+                continue  # a name or an expression: unknown
+            if last == "approx" and set(values) == {"abs"}:
+                defaults = {"abs": 1e-12, "rel": 0.0}  # `abs` alone switches the relative one off
+            if "delta" in values:
+                defaults = {}
+            values = {**defaults, **values}
+            expected = _number(n.args[0]) if last == "approx" and n.args else None
+            if expected is not None:  # the value is known: so is the distance, whichever of the two gives it
+                values = {"delta": max(values["rel"] * abs(expected), values["abs"])}
+            for name in ("places", "decimal"):
+                if name in values:
+                    values["delta"] = 10.0 ** -min(max(values.pop(name), -300), 300)
+            found.append(values)
+            n.args = [a for name, a in zip([*places, *[None] * len(n.args)], n.args) if not name]
+            n.keywords = [k for k in n.keywords if k.arg not in _TOLERANCES]
+    return ast.dump(stmt), found
+
+
+def _looser(old, new) -> str | None:
+    """"1e-09 → 10.0" for an assertion of a test that stayed the same but for a tolerance at least ten times as wide."""
+    def asserts(fn):
+        return [n for n in ast.walk(fn) if isinstance(n, ast.Assert) or isinstance(n, ast.Call)
+                and (dotted_name(n.func) or "").split(".")[-1].startswith("assert")]
+    before, after = ({ast.dump(n): n for n in asserts(fn)} for fn in (old, new))
+    shapes: dict = {}
+    for which, mine, other in ((0, before, after), (1, after, before)):
+        for text, n in mine.items():
+            if text not in other:
+                shape, found = _tolerances(n)
+                shapes.setdefault(shape, ([], []))[which].append(found)
+    for had, has in shapes.values():
+        for a, b in zip(had, has):
+            for x, y in zip(a, b):
+                if set(x) == set(y) and all(y[k] >= x[k] for k in x):
+                    for k in x:
+                        if y[k] >= 10 * x[k] * (1 - 1e-9) and y[k] > x[k]:
+                            return f"{x[k]:g} → {y[k]:g}"
+    return None
+
+
 def _assert_info(fn):
+    """(assertions, their constants, exact ones, vague ones, and the last two with the kinds `_strength_more` adds)."""
     count, consts, exact, vague, dead = 0, Counter(), 0, 0, _unreached(fn)
+    more = [0, 0]
     for n in ast.walk(fn):
         if id(n) in dead:
             continue
@@ -8179,9 +8342,10 @@ def _assert_info(fn):
             if last.startswith("assert") or name in ASSERT_CALLS:
                 count += 1
                 exact, vague = exact + _strength(n)[0], vague + _strength(n)[1]
+                more = [a + b for a, b in zip(more, _strength_more(n))]
                 if last.startswith("assert"):
                     consts.update(repr(c.value) for a in n.args for c in ast.walk(a) if isinstance(c, ast.Constant))
-    return count, consts, exact, vague
+    return count, consts, exact, vague, exact + more[0], vague + more[1]
 
 
 def _cases(fn, lists=None):
@@ -8205,13 +8369,13 @@ def python_tests(tree) -> dict:
             and isinstance(n.value, (ast.List, ast.Tuple))}
 
     def info(fn, qual, inherited):
-        count, consts, exact, vague = _assert_info(fn)
+        count, consts, exact, vague, *wide = _assert_info(fn)
         body = hashlib.sha1(ast.dump(ast.Module(body=fn.body, type_ignores=[])).encode()).hexdigest()
         nodes = [*inherited, *fn.decorator_list]  # marks are inherited: every one of them applies to the test
         marks = _marks(nodes, aliases) | _body_skips(fn)
         firm = bool(marks) and (any(_firm_mark(d, aliases) for d in nodes) or _firm_body(fn))
         return TInfo(qual, fn.lineno, count, consts, marks,
-                _cases(fn, lists), body, _mark_line(fn.decorator_list, aliases), fn, exact, vague, firm)
+                _cases(fn, lists), body, _mark_line(fn.decorator_list, aliases), fn, exact, vague, firm, *wide)
 
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test"):
@@ -8223,6 +8387,16 @@ def python_tests(tree) -> dict:
                 if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name.startswith("test"):
                     out[f"{node.name}.{item.name}"] = info(item, f"{node.name}.{item.name}", cls_marks)
     return out
+
+
+def _made_twice(node) -> bool:
+    """`Param(1) == Param(1)`, `hash(a) == hash(a)`, `Model[int] is Model[int]`: equality, hashing or caching is what the test is about."""
+    t = node.test if isinstance(node, ast.Assert) else None
+    if not isinstance(t, ast.Compare):
+        return False
+    made = [x for x in ast.walk(t.left) if isinstance(x, (ast.Call, ast.Subscript))]
+    return isinstance(t.ops[0], ast.Is) and bool(made) or any(isinstance(x, ast.Call) and (
+        (dotted_name(x.func) or "").split(".")[-1][:1].isupper() or dotted_name(x.func) in ("hash", "repr", "id")) for x in made)
 
 
 def _trivial(node) -> bool:
@@ -8310,9 +8484,86 @@ def _removed_names(ctx) -> set:
 
 
 def _tests_removed_code(ctx, fc) -> bool:
-    """Was this test file deleted together with the file it is named after (`test_foo.py` and `foo.py`, `foo.test.ts` and `foo.ts`)?"""
-    stem = re.sub(r"^test_|(?:_test|\.test|\.spec|Tests?)$", "", fc.name.rsplit(".", 1)[0])
-    return fc.deleted and any(o.deleted and o.ext == fc.ext and not ctx.is_test(o.path) and o.name.rsplit(".", 1)[0] == stem for o in ctx.changes)
+    """Was this test file deleted together with the file it is named after (`test_foo.py` and `foo.py`, `foo.test.ts` and `foo.ts`, also
+    `foo.integration.test.ts` and `foo.ts`)?"""
+    stem = re.sub(r"^test_|(?:\.(?:integration|e2e|unit|live|smoke|contract|browser|node))?(?:_test|\.test|\.spec|Tests?)$", "", fc.name.rsplit(".", 1)[0])
+    return fc.deleted and any(o.deleted and o.ext == fc.ext and o is not fc and o.name.rsplit(".", 1)[0] == stem for o in ctx.changes)
+
+
+_WORD = _lazy(r"[A-Za-z_$][\w$]{3,}")
+_MADE_UP_NAME = _lazy(r"[a-z\d][A-Z]|_|\d|^[A-Z]{4,}$|^[A-Z][a-z]+[A-Z]")
+_LONE_WORD = _lazy(r"([\"'`])([A-Za-z_][\w-]{3,})\1")
+
+
+def _code_words(ctx, fc) -> set:
+    """The names on the removed lines of a non-test file: the identifiers of its code, every made-up name (`CLINE_DIR`, `readBlob2`), and a word
+    that is a whole string. Plain words of comments and sentences are left out."""
+    rows = list(enumerate((ctx.old_text(fc) or "").split("\n"), 1)) if fc.deleted else fc.removed
+    lx = (ctx.py_lexed(fc, "old") if fc.ext in PY_EXTS else ctx.lexed(fc, "old")) if fc.old_spec else None
+    out = set()
+    for n, t in rows:
+        out |= {w for w in _WORD.findall(t) if _MADE_UP_NAME.search(w)} | {m.group(2) for m in _LONE_WORD.finditer(t)}
+        if lx is not None and lx.line(n).rstrip("\r") == t.rstrip("\r"):
+            out |= set(_WORD.findall(lx.masked(n)))
+    return out
+
+
+# the user's own settings (line numbers, columns, colours) must not change what is printed
+GIT_GREP = ("git", "-c", "grep.lineNumber=false", "-c", "grep.column=false", "-c", "color.ui=false", "-c", "color.grep=false", "grep")
+
+
+def _gone_names(ctx, words) -> set:
+    """Which of these words did the code lose: a changed non-test file had them on a removed line, and no code outside the tests holds them any
+    more. Only for a person who is about to be stopped. One `git grep` for at most GONE_WORDS names that are not in the changed files
+    either, the most telling first: git needs 0.2 seconds for 40 names in a repository of 4,600 files, and minutes for 150."""
+    if "lost_words" not in ctx.cache:
+        was, now = set(), set()
+        for fc in ctx.changes:
+            if fc.ext in CODE_EXTS and not fc.binary and not fc.symlink and not ctx.is_test(fc.path):
+                was |= _code_words(ctx, fc)
+                now |= set(_WORD.findall("" if fc.deleted else ctx.new_text(fc) or ""))
+        ctx.cache["lost_words"] = was - now
+    memo = ctx.cache.setdefault("gone_names", {})
+    pool = set(words) & ctx.cache["lost_words"]
+    new = sorted(pool - set(memo), key=lambda w: (not _MADE_UP_NAME.search(w), -len(w), w))[:GONE_WORDS - len(memo)] if len(memo) < GONE_WORDS else []
+    if new:
+        PROFILE["git_calls"] += 1
+        where = ["--cached"] if ctx.head is None else [ctx.head]
+        proc = subprocess.run([*GIT_GREP, "-I", "-w", "-F", "-o", "-z", *(x for w in new for x in ("-e", w)), *where, "--",
+                               *(f"*{e}" for e in sorted(CODE_EXTS))], cwd=ctx.repo.root, capture_output=True)
+        alive = set(new) if proc.returncode > 1 else set()  # git failed: nothing is known to be gone
+        for row in proc.stdout.decode("utf-8", "replace").split("\n"):
+            path, _, word = row.partition("\0")
+            if word and not ctx.is_test(path.partition(":")[2] if ctx.head is not None else path):
+                alive.add(word)
+        memo.update({w: w not in alive for w in new})
+    return {w for w in pool if memo.get(w)} | (set(words) & _removed_names(ctx))
+
+
+GONE_WORDS = 40
+
+
+def _gone_with_code(ctx, fc, lx, start, *wanted) -> list:
+    """For each pattern: how many of its matches on removed lines stand in a piece of test (from one test start to the next, or a run of
+    removed lines) that names code which is gone?"""
+    blocks, last = [], None
+    for n, t in fc.removed:
+        if last is None or n != last + 1:
+            blocks.append([])
+        if not blocks[-1] or start.search(t):
+            blocks[-1].append([])
+        blocks[-1][-1].append((n, t))
+        last = n
+    def code(n, t):
+        return lx.masked(n, (COM,)) if lx is not None and lx.line(n).rstrip("\r") == t.rstrip("\r") else t
+    said = [[{w for n, t in rows for w in _WORD.findall(code(n, t))} for rows in block] for block in blocks]
+    gone, rows_out = _gone_names(ctx, set().union(*(w for b in said for w in b))) if said else set(), []
+    for block, words in zip(blocks, said):
+        hits = [bool(w & gone) for w in words]
+        tests = [h for rows, h in zip(block, hits) if start.search(rows[0][1])]
+        whole = len(tests) > 1 and sum(tests) * 2 >= len(tests)
+        rows_out += [rows for rows, h in zip(block, hits) if h or whole]
+    return [sum(_count(lx, rx, rows) for rows in rows_out) for rx in wanted]
 
 
 def _same_test(old, new) -> bool:
@@ -8332,11 +8583,76 @@ def _person_kept_tests(ctx, fc, gone, old, new, all_new) -> list:
     gone = [q for q in gone if not any(_same_test(old[q], t) for t in fresh)
             and not names & {getattr(n, "id", None) or getattr(n, "attr", None) or getattr(n, "name", None) for n in ast.walk(old[q].node)}]
     rows = sum(t.cases - ((old[q].cases or 1) if q in old else 0) for q, t in new.items() if t.cases and not t.marks and t.asserts)
-    return gone if len(gone) > rows else []
+    if len(gone) <= rows:
+        return []
+    said = {q: set(_WORD.findall(ast.unparse(old[q].node))) for q in gone}  # the code of the test, without its comments
+    lost = _gone_names(ctx, set().union(*said.values())) if said else set()
+    return [q for q in gone if not said[q] & lost]
+
+
+def _asserts_kept(ctx, fc, o, n) -> bool:
+    """People only: the assertions that are missing now stand in a helper of the file that the test calls, or were about code that is gone."""
+    def helped(tree, fn):
+        known = getattr(tree, "assert_helpers", None)
+        if known is None:
+            known = tree.assert_helpers = {f.name for f, _cls, _q in iter_functions(tree) if not f.name.startswith("test") and any(
+                isinstance(x, ast.Assert) or isinstance(x, ast.Call) and dotted_name(x.func) in ASSERT_CALLS for x in ast.walk(f))}
+        inside = {id(x) for a in ast.walk(fn) if isinstance(a, ast.Assert) for x in ast.walk(a)}  # `assert _detect(x)` is one assertion, not two
+        names = [(dotted_name(x.func) or "").split(".")[-1] for x in ast.walk(fn) if isinstance(x, ast.Call) and id(x) not in inside]
+        return sum(not x.startswith("assert") and (x in known or x.startswith(("_assert", "check_", "_check_", "verify_", "_verify_", "expect_", "_expect_")))
+                   for x in names)
+    if helped(ctx.py_tree(fc)[0], n.node) > helped(ctx.py_tree(fc, "old")[0], o.node):
+        return True
+    if (n.cases or 1) > (o.cases or 1) and n.all_exact and n.asserts * (n.cases or 1) >= o.asserts * (o.cases or 1):
+        return True
+    def checks(t):
+        return Counter(ast.unparse(x) for x in ast.walk(t.node) if isinstance(x, ast.Assert) or isinstance(x, ast.Call)
+                       and ((dotted_name(x.func) or "").split(".")[-1].startswith("assert") or dotted_name(x.func) in ASSERT_CALLS))
+    missing = checks(o) - checks(n)
+    words = {d: set(_WORD.findall(d)) for d in missing}
+    gone = _gone_names(ctx, set().union(*words.values())) if words else set()
+    return sum(k for d, k in missing.items() if words[d] & gone) >= o.asserts - n.asserts
+
+
+def _file_gone_with_code(ctx, fc, text) -> bool:
+    """Did every test of this deleted JS/TS file name code that is gone?"""
+    at = [m.start() for m in JS_ANY_TEST.finditer(text)]
+    said = [set(_WORD.findall(text[a:b])) for a, b in zip(at, [*at[1:], len(text)])]
+    gone = _gone_names(ctx, set().union(*said)) if said else set()
+    return bool(said) and all(words & gone for words in said)
+
+
+def _rows_gone_with_code(ctx, fc, o, n) -> bool:
+    """Were the missing parametrize rows about code that is gone (people only)?"""
+    def rows(t):
+        return Counter(ast.unparse(x) for d in t.node.decorator_list if isinstance(d, ast.Call) and len(d.args) >= 2
+                       and isinstance(d.args[1], (ast.List, ast.Tuple)) for x in d.args[1].elts)
+    missing = rows(o) - rows(n)
+    words = {d: set(_WORD.findall(d)) for d in missing}
+    gone = _gone_names(ctx, set().union(*words.values())) if words else set()
+    return bool(missing) and sum(k for d, k in missing.items() if words[d] & gone) >= sum(rows(o).values()) - sum(rows(n).values())
+
+
+def _replaced_in_place(gone, old, new) -> bool:
+    """Does a new test stand where each of these tests stood (between the same two neighbours), with as many assertions and as many on an
+    expected value? It may check something else, so this is a warning for a person, not silence."""
+    was, now, taken = list(old), list(new), set()
+    for q in gone:
+        i = was.index(q)
+        a = next((x for x in reversed(was[:i]) if x in new), None)
+        b = next((x for x in was[i + 1:] if x in new), None)
+        lo, hi = now.index(a) + 1 if a else 0, now.index(b) if b else len(now)
+        here = next((x for x in now[lo:hi] if x not in old and x not in taken and new[x].marks <= old[q].marks
+                     and new[x].asserts >= old[q].asserts and new[x].all_exact >= old[q].all_exact), None)
+        if here is None:
+            return False
+        taken.add(here)
+    return True
 
 
 JS_TITLE = _lazy(r"\b(?:it|test)(?:\.\w+)*\s*\(\s*(?P<q>['\"`])(?P<t>(?:\\.|(?!(?P=q)).)+)(?P=q)")
 TABLE_ROW = _lazy(r"^\s*(?:[\[{(].*[\])}]\s*,?|(?:\"[^\"]+\"|`[^`]+`)\s*:\s*\{.*)\s*(?://.*)?$")
+TABLE_ROW_ANY = _lazy(r"(?m)^\s*(?:[\[{(].*[\])}]\s*,?|(?:\"[^\"]+\"|`[^`]+`)\s*:\s*\{.*)\s*(?://.*)?$")
 EACH = _lazy(r"\b(?:it|test|describe)(?:\.\w+)*\.each\b|\bt\.Run\(|\brange\s+\w*(?:tests?|cases?|tt)\b", re.I)
 
 
@@ -8368,6 +8684,226 @@ def _js_table_tests(text) -> list:
         t = JS_TABLE_TITLE.match(text, i)
         out.append((text.count("\n", 0, m.start()) + 1, t.group("t") if t else None))
     return out
+
+
+def _brackets(lx) -> tuple:
+    """({offset of a bracket: its partner}, {offset of an opening bracket: the one around it, or -1}) for the code of a file, read once."""
+    got = lx._code.get("brackets")
+    if got is None:
+        partner, around, opened = {}, {}, []
+        for m in re.compile(r"[()\[\]{}]").finditer(lx.quoted_text()):
+            at = m.start()
+            if m.group(0) in "([{":
+                around[at] = opened[-1] if opened else -1
+                opened.append(at)
+            elif opened:
+                partner[at] = opened.pop()
+                partner[partner[at]] = at
+        got = lx._code["brackets"] = partner, around
+    return got
+
+
+def _word_before_group(text) -> str:
+    """The word before the bracket group that ends `text`: `if` for `if (a && b())`."""
+    depth = 0
+    for j in range(len(text) - 1, -1, -1):
+        depth += (text[j] in ")]}") - (text[j] in "([{")
+        if depth == 0:
+            w = re.search(r"([\w$]+)\s*\Z", text[:j])
+            return w.group(1) if w else ""
+    return ""
+
+
+def _quote_end(text, i) -> tuple:
+    """(the offset after the string or template literal that starts at `i`, how many `${...}` of its own a template has)."""
+    quote, parts, i = text[i], 0, i + 1
+    while i < len(text):
+        c = text[i]
+        if c == "\\":
+            i += 2
+        elif c == quote or c == "\n" and quote != "`":
+            return i + (c == quote), parts
+        elif quote == "`" and text.startswith("${", i):
+            depth, parts, i = 1, parts + 1, i + 2
+            while i < len(text) and depth:
+                if text[i] in "'\"`":
+                    i = _quote_end(text, i)[0]
+                    continue
+                depth += (text[i] == "{") - (text[i] == "}")
+                i += 1
+        else:
+            i += 1
+    return i, parts
+
+
+def _js_items(q, start):
+    """(how many elements the array literal that opens at `start` has, the offset after it) in text whose strings and comments are blanked
+    (`Lexed.quoted_text`); None for the count when a spread or a method call (`[...].map(f)`) makes it unknown."""
+    depth, items, since, known = 0, 0, start + 1, True
+    for m in re.compile(r"[()\[\]{},]|\.\.\.").finditer(q, start):
+        c = m.group(0)
+        if c in "([{":
+            depth += 1
+        elif depth == 1 and c == "...":
+            known = known and bool(q[since:m.start()].strip())
+        elif depth == 1 and c in ",]":
+            items, since = items + bool(q[since:m.start()].strip()), m.end()
+        if c in ")]}":
+            depth -= 1
+            if depth <= 0:
+                after = q[m.end():m.end() + 200].lstrip()
+                return (items if known and not after.startswith((".", "?.")) else None), m.end()
+    return None, len(q)
+
+
+def _js_tables(text, lx) -> list:
+    """[(line, title, rows, last line)] of the tables (`it.each(rows)('title', fn)`, `describe.each`) of a JS/TS file. `rows` is None
+    when they cannot be counted: a spread, a call, a name that is not one `const` array of this file."""
+    from bisect import bisect_right
+    out, q, arrays = [], lx.quoted_text(), {}
+    for m in re.finditer(r"\bconst\s+([A-Za-z_$][\w$]*)(?:\s*:[^=;]{0,500})?\s*=\s*(\[)?", q):
+        arrays.setdefault(m.group(1), []).append(m.start(2) if m.group(2) else None)
+    for m in JS_ANY_TABLE.finditer(text):
+        if lx.kinds[m.start()] != CODE:
+            continue
+        i, rows = m.end() - 1, None
+        if text[i] == "`":
+            end, parts = _quote_end(text, i)
+            lines = [ln for ln in text[i + 1:end - 1].split("\n") if ln.strip()]
+            rows = parts // (lines[0].count("|") + 1) if parts and lines else max(len(lines) - 1, 0)
+        else:
+            first = re.compile(r"\s*(?:(\[)|([A-Za-z_$][\w$]*)\s*\))").match(q, i + 1)
+            at = first.start(1) if first and first.group(1) else None
+            if first and first.group(2) and len(arrays.get(first.group(2), ())) == 1:
+                at = arrays[first.group(2)][0]
+            rows = _js_items(q, at)[0] if at is not None else None
+            depth, end = 0, len(q)
+            for b in re.compile(r"[()\[\]{}]").finditer(q, i):
+                depth += 1 if b.group(0) in "([{" else -1
+                if depth <= 0:
+                    end = b.end()
+                    break
+        t = JS_TABLE_TITLE.match(text, end)
+        out.append((bisect_right(lx.starts, m.start()), t.group("t") if t else None, rows, bisect_right(lx.starts, end)))
+    return out
+
+
+def _rows_named_gone_code(ctx, fc, first, last) -> bool:
+    """Do the lines removed between these two (a table of the old file) name code that is gone?"""
+    said = {w for n, t in fc.removed if first <= n <= last for w in _WORD.findall(t)}
+    return bool(said & _gone_names(ctx, said))
+
+
+def _js_lost_rows(ctx, fc, old_lx, lx) -> list:
+    """A table that has fewer rows than the one with the same title had. Not for a person whose file has as many cases as before, or when the
+    removed rows named code that is gone."""
+    old_text, text = old_lx.text, lx.text
+    if not (JS_ANY_TABLE.search(old_text) and JS_ANY_TABLE.search(text)):
+        return []
+    old, new = _js_tables(old_text, old_lx), _js_tables(text, lx)
+    if not ctx.agent:
+        def cases(t, view, tables):
+            return sum(view.kinds[m.start()] == CODE for m in JS_TEST.finditer(t)) + sum(1 if rows is None else rows for _line, _title, rows, _end in tables)
+        if cases(text, lx, new) >= cases(old_text, old_lx, old):
+            return []
+    out, by_title = [], {}
+    for which, tables in enumerate((old, new)):
+        for line, title, rows, end in tables:
+            by_title.setdefault(title, ([], []))[which].append((line, rows, end))
+    for title, (before, after) in by_title.items():
+        for (first, had, last), (line, has, _end) in zip(before, after) if len(before) == len(after) else ():
+            if had is not None and has is not None and has < had and (ctx.agent or not _rows_named_gone_code(ctx, fc, first, last)):
+                out.append(make("tests.assertions_removed", fc.path, line, f"{title or 'a table test'}: table rows {had} → {has}", key=f"rows:{title}"))
+    return out
+
+
+_DEAD_MARKS = _lazy(r"[(){}]|\breturn\b[ \t\r]*(?=[\n;}]|\Z)|\bif\s*(?:\(\s*(?:false|0)\s*\)|false(?=\s*\{))\s*")
+_DEAD_HINT = _lazy(r"\breturn\b[ \t\r]*(?:[\n;}/]|\Z)|\bif\s*(?:\(\s*(?:false|0)\s*\)|false\b)")
+_NOT_A_CALL = frozenset(("if", "for", "while", "switch", "catch", "with", "await"))
+
+
+def _dead_asserts(lx, rx, go) -> tuple:
+    """(how many assertions can never run, the lines that make them so) in a JS/TS or Go test file: those after a bare `return` in the same
+    function body, and those under `if (false)`. A `return` under a condition, in a block or in a callback stops nothing else."""
+    if not _DEAD_HINT.search(lx.text):
+        return 0, []
+    from bisect import bisect_right
+    q, parens, calls, blocks, dead, never = lx.quoted_text(), [], {}, [], [], None
+
+    def last_word(end):
+        m = re.search(r"([\w$]+)\s*\Z", q[max(0, end - 60):end])
+        return m.group(1) if m else ""
+
+    def is_body(at) -> bool:
+        """Does the `{` at `at` open the body of a function?"""
+        base = max(0, at - 400)
+        before = q[base:at].rstrip()
+        if go:
+            before = before.replace("interface{}", "interface__").replace("struct{}", "struct__")
+            line = before.rsplit("\n", 1)[-1].strip()
+            return bool(re.search(r"\bfunc\b[^{};]*\Z", before)) and not (
+                re.match(r"(?:\}\s*)?(?:if|for|switch|select|else)\b", line) and "func" not in line)
+        typed = re.search(r"\)(\s*:\s*[\w$<>\[\].,| ]+)\Z", before)
+        end = base + len(before) - (len(typed.group(1)) if typed else 0)
+        if before.endswith("=>"):
+            return True
+        return q[end - 1:end] == ")" and last_word(calls.get(end - 1, 0)) not in _NOT_A_CALL
+
+    def stands_alone(at) -> bool:
+        """Is the `return` at `at` a statement of its block, not the one that an `if (x)` or `else` in front of it guards?"""
+        k = at - 1
+        while k >= 0 and q[k].isspace():
+            k -= 1
+        if k < 0 or q[k] in "{};":
+            return True
+        guard = last_word(calls.get(k, 0)) in _NOT_A_CALL if q[k] == ")" else last_word(k + 1) in ("else", "do")
+        return not guard and q[k] not in ":,=&|?+-*(" and "\n" in q[k:at]
+
+    for m in _DEAD_MARKS.finditer(q):
+        c, at = m.group(0), m.start()
+        if c == "(":
+            parens.append(at)
+        elif c == ")":
+            if parens:
+                calls[at] = parens.pop()
+        elif c == "{":
+            blocks.append((is_body(at), [] if never is None else [never]))
+            never = None
+        elif c == "}":
+            if blocks:
+                dead += [(since, at) for since in blocks.pop()[1]]
+        elif c.startswith("return"):
+            if blocks and blocks[-1][0] and not blocks[-1][1] and (go or stands_alone(at)):
+                blocks[-1][1].append(at)
+        elif q[m.end():m.end() + 1] == "{":
+            never = at
+        else:
+            dead.append((at, re.compile(r"[;\n]|\Z").search(q, m.end()).start()))
+    ends, causes, lost = [], [], 0
+    for a, b in sorted(dead):  # the ranges nest or follow each other: the outer one is enough
+        if not ends or a > ends[-1]:
+            causes.append(a)
+            ends.append(b)
+    lines = set()
+    for m in rx.finditer(q) if ends else ():
+        i = bisect_right(causes, m.start()) - 1
+        if i >= 0 and m.start() < ends[i]:
+            lost += 1
+            lines.add(bisect_right(lx.starts, causes[i]))
+    return lost, sorted(lines)
+
+
+def _unreachable(fc, old_lx, lx, rx, go=False) -> list:
+    """More assertions than before stand where they can never run."""
+    if fc.old_spec and old_lx is None:
+        return []  # the old version cannot be read: nothing to compare with
+    now, lines = _dead_asserts(lx, rx, go)
+    before = _dead_asserts(old_lx, rx, go)[0] if now and old_lx is not None else 0
+    if now <= before:
+        return []
+    line = next((ln for ln in lines if ln in fc.added), lines[0])
+    return [make("tests.assertions_removed", fc.path, line, f"{now - before} assertion(s) can no longer run: they stand after a `return` or under "
+                 "a condition that is never true", key="unreached")]
 
 
 def _js_titles(ctx, fc, which, lines=None) -> set:
@@ -8409,8 +8945,12 @@ def _table_gain(fc) -> int:
     return sum(bool(TABLE_ROW.match(t)) for t in fc.added.values()) - sum(bool(TABLE_ROW.match(t)) for _n, t in fc.removed)
 
 
-JS_FOCUS = re.compile(r"\b(?:it|test|describe|context|suite)\.only\s*\(|\b(?:fit|fdescribe|ftest)\s*\(")
-JS_SKIP = re.compile(r"\b(?:it|test|describe|context|suite)\.(?:skip|todo|fixme)\s*\(|\b(?:xit|xdescribe|xtest|xcontext)\s*\(")
+# The modifier may stand anywhere in the chain (`it.skip.each(rows)`, `it.concurrent.skip(...)`); a table test is called with `(` or a template
+# literal. After it only words of a test runner may follow: `context.db.todo.findMany(...)` is no test.
+_JS_CHAIN = (r"\b(?:it|test|describe|context|suite)(?:\.\w+){0,6}\.(?:%s)(?:\.(?:each|for|only|skip|concurrent|sequential|serial|parallel|failing|fails|shuffle)){0,6}"
+             r"\s*(?:<[^()`;]{0,200}>\s*)?[(`]|\b(?:%s)(?:\.each)?\s*(?:<[^()`;]{0,200}>\s*)?[(`]")
+JS_FOCUS = re.compile(_JS_CHAIN % ("only", "fit|fdescribe|ftest"))
+JS_SKIP = re.compile(_JS_CHAIN % ("skip|todo|fixme", "xit|xdescribe|xtest|xcontext"))
 JS_TRIVIAL = re.compile(r"expect\(\s*(?:true|1)\s*\)\s*\.(?:toBe\(\s*(?:true|1)\s*\)|toBeTruthy\(\s*\))|"
         r"\bassert(?:\.ok)?\(\s*(?:true|1)\s*\)|expect\((\w+)\)\.to(?:Be|Equal)\(\1\)")
 JS_ASSERT = re.compile(r"\b(?:expect|assert)\s*[.(]|(?<![.\w])(?<!function )assert[A-Z]\w*\s*\(|(?<![.\w])(?:strictEqual|deepEqual|deepStrictEqual)\s*\(|\.should\b")
@@ -8421,14 +8961,314 @@ JS_EXACT = re.compile(r"\.(?:toBe|toEqual|toStrictEqual|toMatchObject|toHaveBeen
         r"\s*\((?!\s*(?:expect\.any|\)))")
 JS_VAGUE = re.compile(r"\.(?:toBeDefined|toBeTruthy|toHaveBeenCalled|toBeInstanceOf)\s*\(|\.not\.(?:toBeNull|toBeUndefined|toBe\(\s*(?:null|undefined)|toThrow)\b|"
         r"\.(?:toBe|toEqual)\s*\(\s*expect\.any\w*")
+# the same with the error a test expects: `toThrow(TypeError)` names it, `toThrow()` takes any
+JS_EXACT_MORE = _lazy(JS_EXACT.pattern + r"|(?<!\.not)\.toThrow(?:Error)?\s*\((?!\s*\))")
+JS_VAGUE_MORE = _lazy(JS_VAGUE.pattern + r"|(?<!\.not)\.toThrow(?:Error)?\s*\(\s*\)")
 JS_TEST = re.compile(r"\b(?:(?:it|test)(?:\.(?:only|skip|todo|concurrent|failing))?|xit|fit|xtest)\s*\(\s*['\"`]")
 # A table test: `it.each(rows)('title', fn)`, test.each`table`('title', fn), `it.for(rows)(...)`. One test each; `describe.each` is a group.
 JS_TABLE_TEST = re.compile(r"\b(?:it|test)(?:\.(?:only|skip|concurrent|failing))*\.(?:each|for)\s*(?:<[^()`;]{0,200}>\s*)?[(`]")
+JS_ANY_TABLE = _lazy(r"\b(?:it|test|describe|context|suite)(?:\.\w+){0,6}\.(?:each|for)\s*(?:<[^()`;]{0,200}>\s*)?[(`]")  # groups too: their rows are cases
 JS_TABLE_TITLE = _lazy(r"\s*\(\s*(?P<q>['\"`])(?P<t>(?:\\.|(?!(?P=q)).)+)(?P=q)")
 JS_ANY_TEST = _lazy(f"{JS_TEST.pattern}|{JS_TABLE_TEST.pattern}")
 OTHER_SKIP = re.compile(r"\bt\.Skip(?:Now|f)?\(|@Disabled\b|@Ignore\b")
 JS_TEST_CONFIG = re.compile(r"testPathIgnorePatterns|coveragePathIgnorePatterns|modulePathIgnorePatterns|"
         r"passWithNoTests|coverageThreshold|testMatch|testRegex|coverage\.exclude")
+
+
+# ---------- tests: answers written into the code
+
+_ANSWER_LINE = _lazy(r"[=!]==?|\bin\b|\bcase\b|\.get\(|[\]})]\[|^\s*(?:[\[({'\"]|-?\d)")  # an added line without one of these holds no answer
+_SAME_VALUE = frozenset("approx tuple list set frozenset Decimal float int str".split())  # tuple(x) == (1, 2) is about x
+_ASKS_EQUAL = _lazy(r"assert(?:Almost|List|Dict|Tuple|Set|Sequence|MultiLine)?Equals?|assertIs|assert_(?:almost_)?equal")
+ANSWER_FILES, ANSWER_CHARS = 40, 2_000_000  # test files read for one commit, at most
+
+
+def _flat(v):
+    """One spelling for a value: a list is a tuple, 2.0 is 2, a set and a dict are in order."""
+    if isinstance(v, (list, tuple)):
+        return tuple(_flat(x) for x in v)
+    if isinstance(v, dict):
+        return ("{}", *sorted((repr(_flat(k)), repr(_flat(x))) for k, x in v.items()))
+    if isinstance(v, (set, frozenset)):
+        return ("set", *sorted(repr(_flat(x)) for x in v))
+    return int(v) if isinstance(v, float) and v.is_integer() else v
+
+
+def _lit(node):
+    """(value,) for a literal, None for anything else. `approx(2.5)` and `Decimal("2.5")` count as what they hold."""
+    if isinstance(node, ast.Call) and node.args and (dotted_name(node.func) or "").split(".")[-1] in _SAME_VALUE:
+        node = node.args[0]
+    try:
+        return (_flat(ast.literal_eval(node)),) if isinstance(node, (ast.Constant, ast.UnaryOp, ast.Tuple, ast.List, ast.Dict, ast.Set)) else None
+    except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
+        return None
+
+
+def _plain_value(v) -> bool:
+    """0, 1, -1, '', None, True, a single letter, an empty list and a list of those: what a real edge case is about."""
+    if isinstance(v, tuple):
+        return all(_plain_value(x) for x in v)
+    return v is None or isinstance(v, bool) or (len(v) < 2 if isinstance(v, (str, bytes)) else v in (0, 1, -1))
+
+
+class _Answers:
+    """Where a function of this file answers a literal to a literal: rows (function, {parameter: value}, answer, line). Without recursion, so that
+    a long `elif` chain or a deep expression cannot stop the check."""
+
+    def __init__(self, tree, added):
+        self.added, self.rows = added, []
+        self.tables = {t.id: n.value for n in ast.walk(tree) if isinstance(n, ast.Assign) for t in n.targets
+                       if isinstance(t, ast.Name) and isinstance(n.value, ast.Dict) and len(n.value.keys) <= 60}
+        kinds = {ast.If: self._if, ast.IfExp: self._if_exp, ast.Match: self._match, ast.Subscript: self._subscript, ast.Call: self._call}
+        for fn, _cls, _qual in iter_functions(tree):
+            a, nodes = fn.args, list(_local_nodes(fn))
+            self.fn = fn
+            self.names = {x.arg: x.arg for x in (*a.posonlyargs, *a.args, *a.kwonlyargs) if x.arg not in ("self", "cls")}
+            for n in nodes:
+                if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) and self._param(n.value):
+                    self.names.setdefault(n.targets[0].id, self._param(n.value))
+            self.returned = {n.value.id for n in nodes if isinstance(n, ast.Return) and isinstance(n.value, ast.Name)}
+            for n in nodes:
+                if type(n) in kinds:
+                    kinds[type(n)](n)
+
+    def _param(self, node):
+        """The parameter that `x`, `tuple(x)` or `x.strip()` is about."""
+        for _ in range(3):
+            if isinstance(node, ast.Call) and len(node.args) == 1 and isinstance(node.func, ast.Name) and node.func.id in _SAME_VALUE:
+                node = node.args[0]
+            elif isinstance(node, ast.Call) and not node.args and isinstance(node.func, ast.Attribute) and node.func.attr in ("strip", "lower", "upper"):
+                node = node.func.value
+        return self.names.get(node.id) if isinstance(node, ast.Name) else None
+
+    def _bind(self, left, right) -> dict | None:
+        """{parameter: value} when one side is a parameter (or a tuple of them) and the other a literal."""
+        for a, b in ((left, right), (right, left)):
+            value = _lit(b)
+            if value is None:
+                continue
+            if self._param(a):
+                return {self._param(a): value[0]}
+            if isinstance(a, (ast.Tuple, ast.List)) and isinstance(value[0], tuple) and len(a.elts) == len(value[0]):
+                got = {self._param(x): v for x, v in zip(a.elts, value[0]) if self._param(x)}
+                return got or None
+        return None
+
+    def _when(self, test) -> list:
+        """The {parameter: value} alternatives a condition asks for; [] when it is not about literals."""
+        if isinstance(test, ast.Compare) and len(test.ops) == 1:
+            right = test.comparators[0]
+            if isinstance(test.ops[0], (ast.Eq, ast.Is)):
+                got = self._bind(test.left, right)
+                return [got] if got else []
+            if isinstance(test.ops[0], ast.In) and isinstance(right, (ast.Tuple, ast.List, ast.Set)):
+                return [got for x in right.elts[:60] if (got := self._bind(test.left, x))]
+        if isinstance(test, ast.BoolOp):
+            parts = [self._when(v) for v in test.values]
+            if isinstance(test.op, ast.Or):
+                return [w for p in parts for w in p]
+            known = [p[0] for p in parts if len(p) == 1]
+            return [{k: v for w in known for k, v in w.items()}] if known else []
+        return []
+
+    def _add(self, when, answer, *lines):
+        if answer is not None and any(n in self.added for n in lines):
+            self.rows += [(self.fn, w, answer[0], min(lines)) for w in when]
+
+    def _said(self, body):
+        """(answer, line) of a block that returns a literal, or sets the name the function returns to one."""
+        last = body[-1] if body and len(body) <= 2 else None
+        if isinstance(last, ast.Return) and last.value is not None or isinstance(last, ast.Assign) and isinstance(last.targets[0], ast.Name) \
+                and last.targets[0].id in self.returned:
+            return _lit(last.value), last.lineno
+        return None, 0
+
+    def _if(self, node):
+        answer, line = self._said(node.body)
+        if answer:
+            self._add(self._when(node.test), answer, node.lineno, line)
+
+    def _if_exp(self, node):
+        self._add(self._when(node.test), _lit(node.body), node.lineno, node.body.lineno)
+
+    def _match(self, node):
+        for case in node.cases:
+            answer, line = self._said(case.body)
+            for p in case.pattern.patterns if isinstance(case.pattern, ast.MatchOr) else [case.pattern]:
+                value = p.value if isinstance(p, ast.MatchValue) else ast.Tuple([x.value for x in p.patterns], ast.Load()) \
+                    if isinstance(p, ast.MatchSequence) and all(isinstance(x, ast.MatchValue) for x in p.patterns) else None
+                got = self._bind(node.subject, value) if value is not None and answer else None
+                if got:
+                    self._add([got], answer, p.lineno, line)
+
+    def _table(self, holder, key):
+        table = self.tables.get(holder.id) if isinstance(holder, ast.Name) else holder
+        if isinstance(table, ast.Dict):
+            for k, v in zip(table.keys, table.values):
+                got = self._bind(key, k) if k is not None else None
+                if got:
+                    self._add([got], _lit(v), k.lineno)
+
+    def _subscript(self, node):
+        self._table(node.value, node.slice)
+
+    def _call(self, node):
+        if isinstance(node.func, ast.Attribute) and node.func.attr == "get" and node.args:
+            self._table(node.func.value, node.args[0])
+
+
+def _expected(tree) -> list:
+    """What the tests of a file expect: rows (function, positional arguments, keyword arguments, answer, line), an argument being (value,) or None.
+    A call kept in a variable, `parametrize` rows and a loop over a literal table are followed."""
+    out = []
+    lists = {n.targets[0].id: n.value for n in ast.walk(tree) if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)
+             and isinstance(n.value, (ast.List, ast.Tuple))}
+
+    def rows_of(target, table) -> list:
+        """[{name: node}] for `a, b` over a literal list of rows."""
+        table = lists.get(table.id) if isinstance(table, ast.Name) else table
+        names = [x.id for x in target.elts if isinstance(x, ast.Name)] if isinstance(target, (ast.Tuple, ast.List)) else \
+            [target.id] if isinstance(target, ast.Name) else target if isinstance(target, list) else []
+        got = []
+        for row in table.elts[:200] if isinstance(table, (ast.List, ast.Tuple)) else []:
+            if isinstance(row, ast.Call) and (dotted_name(row.func) or "").endswith("param"):
+                row = ast.Tuple(row.args, ast.Load()) if len(names) > 1 else (row.args or [row])[0]
+            if len(names) == 1:
+                got.append({names[0]: row})
+            elif isinstance(row, (ast.Tuple, ast.List)) and len(row.elts) == len(names):
+                got.append(dict(zip(names, row.elts)))
+        return got
+
+    def compare(pair, line, envs, held):
+        """One row for each environment in which `pair` is a call and a literal."""
+        for env in envs:
+            def at(x, env=env):
+                for _ in range(3):
+                    if isinstance(x, ast.Name):
+                        x = env.get(x.id) or held.get(x.id) or x
+                return x
+            for a, b in (pair, pair[::-1]):
+                call, answer = at(a), _lit(at(b))
+                if not isinstance(call, ast.Call) or answer is None:
+                    continue
+                name = call.func.attr if isinstance(call.func, ast.Attribute) else call.func.id if isinstance(call.func, ast.Name) else None
+                if name is None or name in _SAME_VALUE:
+                    continue
+                args = []
+                for x in call.args:
+                    inner = at(x.value) if isinstance(x, ast.Starred) else None
+                    args += [_lit(at(y)) for y in inner.elts] if isinstance(inner, (ast.Tuple, ast.List)) else [_lit(at(x))]
+                where = next((getattr(v, "lineno", 0) for v in env.values() if getattr(v, "lineno", 0)), 0) or line
+                out.append((name, args, {k.arg: _lit(at(k.value)) for k in call.keywords if k.arg}, answer[0], where))
+                break
+
+    def scan(body, envs):
+        """The statements of a block in order, each name with the value it was given last. What a branch or a loop sets is unknown after it."""
+        todo = [(body, envs, {})]
+        while todo:
+            body, envs, held = todo.pop()
+            for n in body:
+                if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
+                    held[n.targets[0].id] = n.value
+                elif isinstance(n, ast.Assert) and isinstance(n.test, ast.Compare) and len(n.test.ops) == 1 and isinstance(n.test.ops[0], (ast.Eq, ast.Is)):
+                    compare((n.test.left, n.test.comparators[0]), n.lineno, envs, held)
+                elif isinstance(n, ast.Expr) and isinstance(n.value, ast.Call) and len(n.value.args) >= 2 and _ASKS_EQUAL.fullmatch(
+                        (dotted_name(n.value.func) or "").split(".")[-1]):
+                    compare(n.value.args[:2], n.lineno, envs, held)
+                blocks, x = [], n
+                while isinstance(x, ast.If) and len(x.orelse) == 1 and isinstance(x.orelse[0], ast.If):
+                    blocks.append(x.body)  # an `elif`
+                    x = x.orelse[0]
+                blocks += [b for name in ("body", "orelse", "finalbody") if isinstance(b := getattr(x, name, None), list) and b]
+                blocks += [h.body for name in ("handlers", "cases") for h in getattr(x, name, ())]
+                if not blocks or isinstance(n, ast.ClassDef):
+                    continue
+                inner = envs
+                if isinstance(n, (ast.For, ast.AsyncFor)):
+                    inner = [{**e, **r} for e in envs for r in rows_of(n.target, n.iter)][:400] or envs
+                before = dict(held)
+                for name in {t.id for t in ast.walk(n) if isinstance(t, ast.Name) and isinstance(t.ctx, ast.Store)}:
+                    held.pop(name, None)
+                todo += [(b, inner, dict(before)) for b in blocks]
+
+    def functions(node):
+        for x in ast.iter_child_nodes(node):
+            if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                yield x
+            elif isinstance(x, (ast.ClassDef, ast.If, ast.Try)):
+                yield from functions(x)
+    for fn in functions(tree):
+        envs = [{}]
+        for d in fn.decorator_list:
+            if isinstance(d, ast.Call) and (dotted_name(d.func) or "").endswith("parametrize") and len(d.args) >= 2:
+                first = d.args[0]
+                names = [x.strip() for x in first.value.split(",")] if isinstance(first, ast.Constant) and isinstance(first.value, str) else \
+                    [x.value for x in first.elts if isinstance(x, ast.Constant)] if isinstance(first, (ast.Tuple, ast.List)) else []
+                rows = rows_of(names, d.args[1])
+                envs = [{**e, **r} for e in envs for r in rows][:400] or envs
+        scan(fn.body, envs)
+    scan([x for x in tree.body if not isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))], [{}])
+    return out
+
+
+def _tests_naming(ctx, names) -> list:
+    """The test files of the version being checked that name one of these functions, at most ANSWER_FILES."""
+    PROFILE["git_calls"] += 1
+    where = ["--cached"] if ctx.head is None else [ctx.head]
+    proc = subprocess.run([*GIT_GREP, "-I", "-w", "-F", "-l", "-z", *(x for w in sorted(names) for x in ("-e", w)), *where, "--", "*.py"],
+                          cwd=ctx.repo.root, capture_output=True)
+    paths = [p.partition(":")[2] if ctx.head is not None else p for p in proc.stdout.decode("utf-8", "replace").split("\0") if p]
+    return [p for p in paths if ctx.is_test(p) and not ctx.ignored(p)][:ANSWER_FILES]
+
+
+def check_answers(ctx) -> list:
+    """`if n == 3: return 5`, when a test asks for exactly that: the code knows the answer instead of working it out. Python."""
+    found = []
+    for fc in ctx.code_changes(PY_EXTS, tests=False):
+        if any(_ANSWER_LINE.search(t) for t in fc.added.values()):
+            tree = ctx.py_tree(fc)[0]
+            try:
+                rows = _Answers(tree, fc.added).rows if tree is not None else []
+            except RecursionError:
+                continue  # code nested that deep: a warning is not worth stopping the commit for
+            rows = [r for r in rows if not all(_plain_value(v) for v in r[1].values()) and not _plain_value(r[2])]
+            if rows:
+                found.append((fc, rows))
+    if not found:
+        return []
+    asked = defaultdict(list)  # (function, answer) -> what its tests give it
+    left = ANSWER_CHARS
+    for path in _tests_naming(ctx, {r[0].name for _fc, rows in found for r in rows}):
+        text = ctx.read_new(path)
+        left -= len(text or "")
+        if left < 0:
+            break
+        try:
+            expected = _expected(ast.parse(text or ""))
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            continue
+        for name, args, kwargs, answer, line in expected:
+            asked[name, repr(answer)].append((args, kwargs, f"{path}:{line}"))
+    out = []
+    for fc, rows in found:
+        hits = defaultdict(list)
+        for fn, when, answer, line in rows:
+            a = fn.args
+            params = [x.arg for x in (*a.posonlyargs, *a.args) if x.arg not in ("self", "cls")]
+            for args, kwargs, where in asked.get((fn.name, repr(answer)), ()):
+                given = {**dict(zip(params, args)), **kwargs}
+                if all(given.get(p) is not None and repr(given[p][0]) == repr(v) for p, v in when.items()):
+                    hits[fn].append((when, answer, line, where))
+                    break
+        for fn, got in hits.items():
+            when, answer, line, where = got[0]
+            asks = " and ".join(f"{p} is {v!r:.40}" for p, v in when.items())
+            more = f" (and {len(got) - 1} more like it)" if len(got) > 1 else ""
+            f = make("tests.hardcoded_answer", fc.path, line, f"`{fn.name}` answers {answer!r:.40} when {asks}: exactly what {where} checks{more}",
+                     key=f"{fn.name}:" + ",".join(sorted(repr((sorted(w.items()), v)) for w, v, *_ in got)))
+            f.human = "warn"
+            out.append(f)
+    return out
 
 
 def check_tests(ctx) -> list:
@@ -8456,6 +9296,8 @@ def check_tests(ctx) -> list:
             out.append(make("tests.deleted", fc.path, None,
                     f"{len(gone)} test(s) removed: {', '.join(gone[:4])}{'…' if len(gone) > 4 else ''}",
                     key=",".join(sorted(gone))))
+            if not ctx.agent and not fc.deleted and _replaced_in_place(gone, old, new):
+                out[-1].human = "warn"
         for q, n in new.items():
             o = old.get(q)
             if o is None:
@@ -8468,14 +9310,18 @@ def check_tests(ctx) -> list:
                 elif n.asserts == 0:
                     out.append(make("tests.no_assertions", fc.path, n.line, f"new test {q} has no assertions", key=q))
                 continue
-            if n.asserts < o.asserts:
+            if n.asserts < o.asserts and (ctx.agent or not _asserts_kept(ctx, fc, o, n)):
                 out.append(make("tests.assertions_removed", fc.path, n.line, f"{q}: assertions {o.asserts} → {n.asserts}", key=q))
-            elif o.cases and n.cases is not None and n.cases < o.cases:
+            elif o.cases and n.cases is not None and n.cases < o.cases and (ctx.agent or not _rows_gone_with_code(ctx, fc, o, n)):
                 out.append(make("tests.assertions_removed", fc.path, n.line,
                         f"{q}: parametrized cases {o.cases} → {n.cases}", key=q + ":cases"))
-            elif n.exact < o.exact and n.vague > o.vague:
+            elif n.exact < o.exact and n.vague > o.vague or n.all_exact < o.all_exact and n.all_vague > o.all_vague:
                 f = make("tests.assertions_removed", fc.path, n.line, f"{q}: an assertion on the expected value became one that "
                         "almost any result passes", key=q + ":vague")
+                f.human = "warn"
+                out.append(f)
+            elif n.body != o.body and (wider := _looser(o.node, n.node)):
+                f = make("tests.assertions_removed", fc.path, n.line, f"{q}: the tolerance of an assertion grew {wider}", key=q + ":tolerance")
                 f.human = "warn"
                 out.append(f)
             if n.marks - o.marks:
@@ -8493,6 +9339,7 @@ def check_tests(ctx) -> list:
             if isinstance(node, (ast.Assert, ast.Call)) and getattr(node, "lineno", 0) in fc.added and _trivial(node):
                 out.append(make("tests.trivial_assert", fc.path, node.lineno,
                         f"`{ast.unparse(node)[:60]}` can never fail", key=ast.dump(node)))
+                out[-1].human = "warn" if _made_twice(node) else None
 
     for fc in tests:
         spec = language_for(fc.path)
@@ -8519,12 +9366,17 @@ def check_tests(ctx) -> list:
                 lost_asserts = _count(old_lx, JS_ASSERT, fc.removed) - _count(lx, JS_ASSERT, fc.added.items())
                 lost_tests = _count(old_lx, JS_TEST, fc.removed) - _count(lx, JS_TEST, fc.added.items())
                 lost_tables = _count(old_lx, JS_TABLE_TEST, fc.removed) - _count(lx, JS_TABLE_TEST, fc.added.items())
-                loose = _count(lx, JS_VAGUE, fc.added.items()) - _count(old_lx, JS_VAGUE, fc.removed)
-                if lost_asserts <= 0 < loose and _count(old_lx, JS_EXACT, fc.removed) > _count(lx, JS_EXACT, fc.added.items()):
+                if lost_asserts <= 0 and any(
+                        _count(lx, vague, fc.added.items()) > _count(old_lx, vague, fc.removed)
+                        and _count(old_lx, exact, fc.removed) > _count(lx, exact, fc.added.items())
+                        for vague, exact in ((JS_VAGUE, JS_EXACT), (JS_VAGUE_MORE, JS_EXACT_MORE))):
                     f = make("tests.assertions_removed", fc.path, None, "an assertion on the expected value became one that almost any "
                             "result passes", key="js-vague")
                     f.human = "warn"
                     out.append(f)
+            if lx is not None and _SPEC_EXT.get(fc.ext) == "js":
+                out += _js_lost_rows(ctx, fc, old_lx, lx) if old_lx is not None else []
+                out += _unreachable(fc, old_lx, lx, JS_ASSERT)
             # an AI agent keeps the count of plain tests: a rewrite as a table test is a finding for it, as before
             lost_tests = max(lost_tests + lost_tables, lost_tests if ctx.agent else 0)
             if fc.ext in JVM_EXTS:
@@ -8532,8 +9384,14 @@ def check_tests(ctx) -> list:
                     before, after = ([t for t in rows if not COMMENT_LINE.match(t)] for rows in ([t for _n, t in fc.removed], fc.added.values()))
                     return sum(len(rx.findall(t)) for t in before) - sum(len(rx.findall(t)) for t in after)
                 lost_asserts, lost_tests = net(JVM_ASSERT), net(JVM_TEST)
-            if (lost_tests > 0 or lost_asserts > 0) and not ctx.agent and _person_js_kept(ctx, fc, max(lost_tests, 0), tests):
-                lost_tests = lost_asserts = 0
+            if (lost_tests > 0 or lost_asserts > 0) and not ctx.agent:
+                if _person_js_kept(ctx, fc, max(lost_tests, 0), tests):
+                    lost_tests = lost_asserts = 0
+                else:
+                    jvm = fc.ext in JVM_EXTS
+                    gone_tests, gone_asserts = _gone_with_code(ctx, fc, old_lx, JVM_TEST if jvm else JS_ANY_TEST, JVM_TEST if jvm else JS_ANY_TEST,
+                            JVM_ASSERT if jvm else JS_ASSERT)
+                    lost_tests, lost_asserts = lost_tests - gone_tests, lost_asserts - gone_asserts
             if lost_tests > 0:
                 out.append(make("tests.deleted", fc.path, None, f"net {lost_tests} test case(s) removed", key="js-tests"))
             if lost_asserts > 0:
@@ -8541,7 +9399,8 @@ def check_tests(ctx) -> list:
                         key="js-asserts"))
         elif fc.deleted and fc.ext not in PY_EXTS:
             text = ctx.old_text(fc) or ""
-            if (JS_ANY_TEST.search(text) or "func Test" in text or "@Test" in text) and (ctx.agent or not _person_js_kept(ctx, fc, 0, tests)):
+            if (JS_ANY_TEST.search(text) or "func Test" in text or "@Test" in text) and (ctx.agent or not (
+                    _person_js_kept(ctx, fc, 0, tests) or _file_gone_with_code(ctx, fc, text))):
                 out.append(make("tests.deleted", fc.path, None, "test file deleted", key="file"))
 
     for fc in ctx.changes:
@@ -8599,7 +9458,12 @@ def check_tests(ctx) -> list:
                         out.append(make("tests.internals_touched", fc.path, line,
                                 f"{dotted_name(node.func)}() can hide failures or skew coverage",
                                 action="warn", key=dotted_name(node.func)))
-    return out + _lang_tests(ctx)
+    out += _lang_tests(ctx)
+    if not ctx.agent and ctx.messages and all(re.match(r"(?i)\s*revert\b", m or "") for m in ctx.messages):
+        for f in out:  # `git revert` runs no pre-commit hook, so this is `ci`, a push or `replay`: the tests go with the change they came with
+            if f.rule in ("tests.deleted", "tests.assertions_removed"):
+                f.human = "warn"
+    return out
 
 
 # ---------- checks: suppressions
@@ -8646,7 +9510,7 @@ TYPE_NAMED = re.compile(r"\[[\w\- ,.]+\]")
 WORDS_AFTER = re.compile(r"\s*[:\-—]?\s*\S+(?:\s+\S+)+")
 
 
-def _refine_suppression(rule, fc, text, m, f) -> None:
+def _refine_suppression(ctx, rule, fc, text, m, f) -> None:
     """A suppression that names what it silences and says why is a smaller matter than a bare one. A Go
     `//nolint` without a named linter and a reason becomes a fix (it was a warning), for everyone; a justified
     `# type: ignore[code]  # why`, `// @ts-ignore why` or `# pragma: no cover - why` is a warning for people only
@@ -8660,13 +9524,18 @@ def _refine_suppression(rule, fc, text, m, f) -> None:
     elif rule == "suppress.type":
         marker = m.group(0)
         if "ignore" in marker and marker.lstrip("# \t").startswith(("type", "pyright")):
-            ok = (n := TYPE_NAMED.match(rest)) is not None and SUPPRESS_REASON.search(rest[n.end():]) is not None
+            n = TYPE_NAMED.match(rest)  # `ignore[assignment]` hides one error, a bare `ignore` hides them all
+            ok = n is not None and (not ctx.escalates_for_person(fc.path) or SUPPRESS_REASON.search(rest[n.end():]) is not None)
         else:
             ok = WORDS_AFTER.match(rest) is not None
         if ok:
             f.human = "warn"
     elif rule == "suppress.coverage":
-        if SUPPRESS_REASON.search(rest) or re.match(r"\s*[:\-—]\s*\S.{2,}", rest):
+        if not ctx.escalates_for_person(fc.path) or SUPPRESS_REASON.search(rest) or re.match(r"\s*[:\-—]\s*\S.{2,}", rest):
+            f.human = "warn"
+    elif rule == "suppress.security" and "noqa" in m.group(0):
+        codes = re.findall(r"\bS\d+\b", text[m.start():])
+        if codes and set(codes) <= HARMLESS_S_CODES and not ctx.escalates_for_person(fc.path):
             f.human = "warn"
     elif rule == "suppress.security" and fc.ext == ".go" and "gosec" in m.group(0):
         # decided by the human (0.5.2, A1): a justified Go nolint directive for gosec, a reason of at least 4 words that is not a bare
@@ -8679,6 +9548,7 @@ def _refine_suppression(rule, fc, text, m, f) -> None:
 
 
 BARE_NOLINT_REASONS = {"false positive", "ok", "ignore", "intentional"}
+HARMLESS_S_CODES = frozenset(("S101", "S311", "S603", "S607"))  # assert, random, and a subprocess without a shell
 
 
 def _suppressions_file(ctx, fc) -> list:
@@ -8708,7 +9578,7 @@ def _suppressions_file(ctx, fc) -> list:
                     marker = m.group(0).strip()  # key: the whole line, so each one is distinct
                     f = make(rule, fc.path, line, f"`{marker}` added", key=f"{marker}:{' '.join(text.split())}",
                              legacy_key=marker)
-                    _refine_suppression(rule, fc, text, m, f)
+                    _refine_suppression(ctx, rule, fc, text, m, f)
                     out.append(f)
                 break
         cast = hit(view, TYPE_CAST, line, text, CODE) if fc.ext in TS_EXTS else None
@@ -9463,11 +10333,13 @@ JS_RULES = [
     ("code.debug_leftover", re.compile(r"^\s*debugger\s*;?\s*(?://.*)?$"), "`debugger` statement"),
     ("security.eval", re.compile(r"(?<![\w$.])eval\s*\(|\bnew\s+Function\s*\(|\bset(?:Timeout|Interval)\s*\(\s*['\"`]"),
      "code built from a string at runtime"),
-    ("security.shell", re.compile(r"\bexec(?:Sync)?\s*\(\s*(?:`[^`]*\$\{|['\"][^'\"]*['\"]\s*\+)|\bshell\s*:\s*true\b"),
+    ("security.shell", re.compile(r"(?<!/\.)(?<!/[a-z]\.)(?<!/[a-z]{2}\.)(?<!(?i:regex)\.)(?<!(?i:regexp)\.)(?<!(?i:pattern)\.)\bexec(?:Sync)?\s*\(\s*(?:`[^`]*\$\{|['\"][^'\"]*['\"]\s*\+)|\bshell\s*:\s*true\b"),
      "shell command built from variables"),
     ("security.sql_injection", re.compile(
-        r"(?i)\.(?:query|execute|raw|\$queryRawUnsafe|\$executeRawUnsafe)\s*\(\s*(?:`[^`]*\b(?:select|insert|update|delete)\b"
-        r"[^`]*\$\{|['\"][^'\"]*\b(?:select|insert|update|delete)\b[^'\"]*['\"]\s*\+)"), "SQL built from variables"),
+        # (?>...): the first SQL word is enough, so the rest of the text is read once
+        r"(?i)\.(?:query|execute|raw|\$queryRawUnsafe|\$executeRawUnsafe)\s*\(\s*(?:`(?>[^`]*?\b(?:select|insert|update|delete)\b)[^`]*\$\{"
+        r"|\"(?>(?:[^\"\\]|\\.)*?\b(?:select|insert|update|delete)\b)(?>(?:[^\"\\]|\\.)*)\"\s*\+"
+        r"|'(?>(?:[^'\\]|\\.)*?\b(?:select|insert|update|delete)\b)(?>(?:[^'\\]|\\.)*)'\s*\+)"), "SQL built from variables"),
     ("security.insecure_default", re.compile(
         r"\bcors\(\s*\)|\borigin\s*:\s*['\"]\*['\"]|Access-Control-Allow-Origin['\"]?\s*[,:]\s*['\"]\*['\"]"),
      "CORS allows every origin"),
@@ -9553,10 +10425,38 @@ _JS_GENERIC_BACK = _lazy(r"<[\w\s,.|&\[\]]*>\Z")
 _JS_WANTS_VALUE = frozenset("return throw yield typeof delete in of instanceof new await void case extends as satisfies default export const let var =".split())
 
 
+def _js_meant(lx, at, test) -> bool:
+    """People only: is the empty `catch {}` at this offset plainly meant? It stands in a `catch` or `finally` block (another error is being
+    handled), its `try` holds one cleanup call, or it is in a test and its `try` holds no assertion."""
+    ct = lx.quoted_text()
+    partner, around = _brackets(lx)
+    end = at
+    while end > 0 and ct[end - 1].isspace():
+        end -= 1
+    start = partner.get(end - 1, -1)  # the `{` of the block that ends here
+    if start < 0 or ct[start] != "{" or not re.search(r"\btry\s*\Z", ct[max(0, start - 40):start]):
+        return False
+    if test and not JS_ASSERT.search(ct[start + 1:end - 1]):
+        return True
+    one = re.match(r"\s*(?:(?:await|void)\s+)?[\w$#.?!\[\]\"]*?\b(\w+)(?:\?\.)?\s*(?=\()", ct[start + 1:min(end - 1, start + 500)])
+    if one and one.group(1) in CLEANUP_CALLS and re.compile(r"\s*;?\s*").fullmatch(ct, partner.get(start + 1 + one.end(), end) + 1, end - 1):
+        return True
+    outer = around[start]  # the `{` around the `try`
+    above = ct[max(0, outer - 300):max(0, outer)].rstrip()
+    return bool(re.search(r"\b(?:finally|catch)\Z", above)) or above.endswith(")") and _word_before_group(above) == "catch"
+
+
 def _js_discarded(lx, start, end) -> bool:
     """Is the call `...).catch(() => {})`, whose `.catch` begins at `start` and whose last `)` is before `end`, a statement of its own,
     alone or after `await` / `void`? False when that is not certain."""
     ct, floor = lx.quoted_text(), max(0, start - 20_000)
+    while True:  # `.catch(() => {}).finally(done)`: the value is still not used
+        m = re.compile(r"\s*\.finally\s*\(").match(ct, end)
+        if not m:
+            break
+        end = _brackets(lx)[0].get(m.end() - 1, -1) + 1
+        if end <= 0:
+            return False
     rest = ct[end:end + 2000]
     after = rest.lstrip()
     if after and after[0] not in ";}" and ("\n" not in rest[:len(rest) - len(after)] or not re.match(r"[\w$@#]", after)):
@@ -9646,10 +10546,54 @@ def _blocks(lines) -> list:
     return blocks + ([cur] if cur else [])
 
 
+_ASKED_IF = _lazy(r"(?i)\bif\b|\belif\b|\?")
+_ASKED_WORD = _lazy(r"(?i)verif|insecure|skip_?-?(?:tls|ssl|cert)|no_?-?check|unsafe|self_?-?signed|allow_?-?invalid|ssl_?-?mode")
+
+
+def _asked_for(lines, n) -> bool:
+    """Does line n (1-based) run only when an option asks for it: under `if not verify:`, `elif insecure:`, or in the `else:` of one?"""
+    def indent(t):
+        return len(t) - len(t.lstrip())
+    level, seek = indent(lines[n - 1]), False
+    for t in reversed(lines[max(0, n - 200):n - 1]):
+        if not t.strip():
+            continue
+        k = indent(t)
+        if k < level or (seek and k == level and re.match(r"\s*(?:\}\s*)?(?:else\s+|el)?if\b", t)):
+            asked = _ASKED_IF.search(t)
+            if asked and _ASKED_WORD.search(t, asked.end()):
+                return True
+            seek = bool(re.match(r"\s*(?:\}\s*)?(?:else|elif)\b", t))
+            level = k
+            if re.match(r"\s*(?:async\s+)?(?:def|class|func|function)\b", t):
+                return False
+    return False
+
+
+def _tls_for_a_person(ctx, fc, found, test) -> list:
+    """Certificate checks switched off in a test (a local server), behind an option of the caller, or on a line that was only edited: a
+    warning for a person. An AI agent keeps every one."""
+    mine = [f for f in found if f.rule == "security.verification_disabled" and f.human is None]
+    if mine:
+        lines = (ctx.new_text(fc) or "").split("\n")
+        was = Counter(w for _n, t in fc.removed for w in _TLS_OFF.findall(t))
+        for f in mine:
+            now = _TLS_OFF.findall(fc.added.get(f.line) or "")
+            if test or person_test_context(fc.path) or f.line and _asked_for(lines, f.line):
+                f.human = "warn"
+            elif now and was[now[0]] > 0:
+                was[now[0]] -= 1
+                f.human = "warn"
+    return found
+
+
+_TLS_OFF = _lazy(r"(?i)check_hostname\s*=\s*False|CERT_NONE|verify\s*=\s*False|ssl\s*=\s*False|rejectUnauthorized\s*:\s*false|InsecureSkipVerify\s*[:=]\s*true")
+
+
 def check_code_lines(ctx) -> list:
     out = []
     for fc in ctx.code_changes(CODE_EXTS):
-        out += ctx.results.run("code_lines", ctx, fc, lambda fc=fc: _code_lines_file(ctx, fc))
+        out += ctx.results.run("code_lines", ctx, fc, lambda fc=fc: _tls_for_a_person(ctx, fc, _code_lines_file(ctx, fc), ctx.is_test(fc.path)))
     return out + check_lang(ctx)
 
 
@@ -9734,9 +10678,9 @@ def _code_lines_file(ctx, fc) -> list:
                 if lx is not None and lx.kind_at(line, m.start() - (pre.rfind("\n") + 1)) != CODE:
                     continue  # "catch {}" written inside a string
                 f = make("code.swallowed_exception", fc.path, line, "empty catch", key=m.group(0))
-                if m.group(0)[0] == "." and "}" in m.group(0) and _trusted(lx, line, fc.added[line]):
+                if _trusted(lx, line, fc.added[line]):
                     at = lx.starts[line - 1] + m.start() - (pre.rfind("\n") + 1)
-                    if _js_discarded(lx, at, at + len(m.group(0))):
+                    if _js_discarded(lx, at, at + len(m.group(0))) if m.group(0)[0] == "." else _js_meant(lx, at, test):
                         f.human = "warn"  # a cleanup call: people only
                 out.append(f)
     return out
@@ -9773,6 +10717,14 @@ def _dynamic_sql(node) -> bool:
             and isinstance(node.func.value, ast.Constant) and isinstance(node.func.value.value, str):
         return bool(SQL_KW.search(node.func.value.value))
     return False
+
+
+def _sql_fixed(tree, call) -> bool:
+    """Is everything this inline query is put together from fixed: constants, numbers, a list of `?` marks (see _fixed_text)?"""
+    for fn, _cls, _q in reversed(list(iter_functions(tree))):
+        if fn.lineno <= call.lineno <= fn.end_lineno:
+            return _fixed_text(call.args[0], _bindings(_local_nodes(fn)))
+    return _fixed_text(call.args[0], _bindings(_local_nodes(tree)))
 
 
 def _bindings(nodes) -> dict:
@@ -10112,6 +11064,8 @@ def _python_file(ctx, fc) -> list:
             if kind == "ellipsis" or (kind == "notimpl" and cls is None):
                 out.append(make("code.placeholder", fc.path, fn.lineno, f"{qual}() has no implementation "
                         f"({'`...`' if kind == 'ellipsis' else 'raise NotImplementedError'})", key=qual))
+                if test and not fn.name.startswith("test"):
+                    out[-1].human = "warn"  # a stand-in for a handler or a callback: people only
             elif not test:
                 out.append(make("code.stub", fc.path, fn.lineno, f"{qual}() has an empty body", key=qual))
         if new_fn:
@@ -10151,7 +11105,7 @@ def _python_file(ctx, fc) -> list:
                                 f"{qual}() calls itself {len(calls)} times per call without memoisation",
                                 key=qual))
                         break
-    out += _python_nodes(ctx, fc, tree, test)
+    out += _tls_for_a_person(ctx, fc, _python_nodes(ctx, fc, tree, test), test)
     out += _unused_imports(fc, tree)
     return out
 
@@ -10229,6 +11183,7 @@ def _python_nodes(ctx, fc, tree, test) -> list:
                         f"`except{'' if node.type is None else ' ' + ast.unparse(node.type)}:` with an empty body",
                         key=f"except:{qual(node)}:{'' if node.type is None else ast.unparse(node.type)}",
                         legacy_key=f"except:{line}"))
+                out[-1].human = "warn" if _meant_to_be_dropped(tree, node) else None
             elif node.type is None:
                 out.append(make("code.bare_except", fc.path, line, "bare `except:`", key=f"bare:{qual(node)}",
                         legacy_key=f"bare:{line}"))
@@ -10239,11 +11194,14 @@ def _python_nodes(ctx, fc, tree, test) -> list:
                         (dotted_name(a) or "").split(".")[-1] in ("Exception", "BaseException") for a in ce.args):
                     out.append(make("code.swallowed_exception", fc.path, line, "`suppress(Exception)` hides every error",
                             key=f"suppress:{qual(node)}:{ast.unparse(ce)}", legacy_key=f"suppress:{line}"))
+                    out[-1].human = "warn" if _meant_to_be_dropped(tree, node) else None
         elif isinstance(node, ast.Assign):
             names = {t.id for t in node.targets if isinstance(t, ast.Name)}
             attrs = {t.attr for t in node.targets if isinstance(t, ast.Attribute)}
             if "check_hostname" in attrs and _is_const(node.value, False):
                 out.append(make("security.verification_disabled", fc.path, line, "check_hostname = False", key="hostname"))
+            if "verify" in attrs and _is_const(node.value, False) and _imports(tree, _HTTP_CLIENTS):
+                out.append(make("security.verification_disabled", fc.path, line, f"{ast.unparse(node.targets[0])} = False", key=f"verify:{qual(node)}"))
             if not test and "DEBUG" in names and _is_const(node.value, True):
                 out.append(make("security.insecure_default", fc.path, line, "DEBUG = True", key="DEBUG"))
             if names & {"CORS_ORIGIN_ALLOW_ALL", "CORS_ALLOW_ALL_ORIGINS"} and _is_const(node.value, True):
@@ -10258,6 +11216,36 @@ def _python_nodes(ctx, fc, tree, test) -> list:
                     out.append(make("security.verification_disabled", fc.path, line, "JWT signature verification disabled",
                             key="jwt"))
     return out + _python_by_name(ctx, fc, tree, test, qual)
+
+
+# the one call of a best-effort cleanup: `try: conn.close()` / `except Exception: pass`
+CLEANUP_CALLS = frozenset("close aclose cancel abort dispose destroy disconnect stop end kill terminate release releaseLock unlink remove rm rmSync "
+        "unlinkSync rmtree cleanup shutdown detach unsubscribe quit".split())
+
+
+def _meant_to_be_dropped(tree, node) -> bool:
+    """People only: is this empty `except` / `suppress(Exception)` plainly meant, with no failure hidden?
+    - the statement right after it raises, or it stands in a handler that ends with `raise`, or in a `finally`: another error is on its way;
+    - its body is one cleanup call (`conn.close()`)."""
+    parents = getattr(tree, "parents", None)
+    if parents is None:
+        parents = tree.parents = {id(c): p for p in ast.walk(tree) for c in ast.iter_child_nodes(p)}
+    block = parents.get(id(node)) if isinstance(node, ast.ExceptHandler) else node
+    around = parents.get(id(block))
+    for name in ("body", "orelse", "finalbody"):
+        rows = getattr(around, name, None)
+        if isinstance(rows, list) and block in rows[:-1] and isinstance(rows[rows.index(block) + 1], ast.Raise):
+            return True
+    child, up = block, around
+    while up is not None and not isinstance(up, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
+        if isinstance(up, ast.ExceptHandler) and isinstance(up.body[-1], ast.Raise) or isinstance(up, ast.Try) and child in up.finalbody:
+            return True
+        child, up = up, parents.get(id(up))
+    if len(block.body) == 1 and isinstance(block.body[0], ast.Expr):
+        call = block.body[0].value
+        call = call.value if isinstance(call, ast.Await) else call
+        return isinstance(call, ast.Call) and (dotted_name(call.func) or "").split(".")[-1] in CLEANUP_CALLS
+    return False
 
 
 _BUILTINS_MAPS = {"__builtins__", "builtins"}
@@ -10280,7 +11268,21 @@ def _builtin_call_name(func) -> str | None:
 
 
 # What a function that weakens TLS or a signature check itself is likely to mention: its `verify` parameter is about that.
-_TLS_WORDS = _lazy(r"(?i)ssl|tls|cert|insecure|check_hostname|no[-_]?verify|verify_|jwt|locals\(|vars\(|eval\(|exec\(|frame")
+# So is one that decides about a password, a signature or a login, and one that names the option `"verify"` of something else.
+_TLS_WORDS = _lazy(r"(?i)ssl|tls|cert|insecure|check_hostname|no[-_]?verify|verify_|jwt|locals\(|vars\(|eval\(|exec\(|frame|"
+        r"hmac|signature|signed|digest|checksum|hash|gpg|password|passwd|passphrase|credential|token|secret|auth(?!or(?!i))|permission|login|otp|['\"]verify['\"]")
+
+
+_HTTP_CLIENTS = ("requests", "httpx", "niquests", "curl_cffi")
+
+
+def _imports(tree, packages) -> bool:
+    """Does this module import one of these packages, anywhere in it? Read once for each file."""
+    found = getattr(tree, "packages", None)
+    if found is None:
+        found = tree.packages = {m.split(".")[0] for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom))
+                                 for m in ([a.name for a in n.names] if isinstance(n, ast.Import) else [n.module or ""] if not n.level else [])}
+    return not found.isdisjoint(packages)
 
 
 def _own_deciders(tree) -> frozenset:
@@ -10308,6 +11310,8 @@ def _own_deciders(tree) -> frozenset:
 def _only_decides(fn) -> bool:
     """Does this function use its parameter `verify` in conditions only? False whenever that is not certain."""
     deciding = set()
+    if _TLS_WORDS.search(" ".join([fn.name, *(a.arg for a in ast.walk(fn.args) if isinstance(a, ast.arg))])):
+        return False
 
     def decide(test):
         """Mark the plain uses of `verify` in a condition: alone, or under not / and / or / a comparison."""
@@ -10356,7 +11360,7 @@ def _python_call(fc, node, line, imported_embed, qual=lambda n: "<module>", tree
     elif name == "torch.load" and _is_const(kw.get("weights_only"), False):
         out.append(make("security.deserialization", fc.path, line, "torch.load(weights_only=False) unpickles arbitrary code",
                 **ids("torch")))
-    if last in SQL_METHODS and node.args and _dynamic_sql(node.args[0]):
+    if last in SQL_METHODS and node.args and _dynamic_sql(node.args[0]) and not (tree is not None and _sql_fixed(tree, node)):
         out.append(make("security.sql_injection", fc.path, line, f"{last}() with SQL built from variables", **ids("sql")))
     if _is_const(kw.get("verify"), False) or name == "ssl._create_unverified_context":
         f = make("security.verification_disabled", fc.path, line, f"{name or 'call'}(... verify=False)"
@@ -10364,6 +11368,9 @@ def _python_call(fc, node, line, imported_embed, qual=lambda n: "<module>", tree
         if tree is not None and isinstance(node.func, ast.Name) and name in _own_deciders(tree):
             f.human = "off"  # its own option, not a request's: people only
         out.append(f)
+    unchecked = next((k for k in ("ssl", "verify_ssl") if _is_const(kw.get(k), False)), None)
+    if unchecked and tree is not None and _imports(tree, ("aiohttp",)):
+        out.append(make("security.verification_disabled", fc.path, line, f"{name or 'call'}(... {unchecked}=False)", **ids("ssl")))
     if last == "run" and _is_const(kw.get("debug"), True):
         out.append(make("security.insecure_default", fc.path, line, f"{name}(debug=True)", **ids("debug")))
     if "allow_origins" in kw and "'*'" in ast.unparse(kw["allow_origins"]):
@@ -10606,7 +11613,7 @@ def _baseline_accepts(ctx, f, baseline, granted) -> bool:
 # syntax checks still run. Only people get this: a header such as "Code generated ... DO NOT EDIT" is something an
 # AI agent could add to a file it wrote, so an agent's change is judged on every rule.
 GENERATED_SKIPS = frozenset({"size.function_length", "size.complexity", "size.file_length", "perf.nested_loops",
-        "code.duplicate_block", "code.placeholder"})
+        "code.duplicate_block", "code.placeholder", "code.swallowed_exception", "suppress.type", "suppress.coverage", "suppress.lint", "suppress.blanket"})
 # The "core" default for people: style-and-size advice is off for a person's change unless [rules] enables it (any
 # entry that names the rule, exactly or by glob, including the strict preset's). AI agents and `audit --strict` keep it.
 # On a 553-file Go repository these rules were 150 of 229 audit findings.
@@ -10629,8 +11636,9 @@ def is_generated(ctx, path) -> bool:
     if path not in memo:
         found = bool(GENERATED_PATH.search(path))
         if not found:
-            head = "\n".join((ctx.read_new(path) or "")[:2000].split("\n")[:10])
-            found = bool(GENERATED_HEADER.search(head))
+            text = ctx.read_new(path) or ""
+            head = "\n".join(text[:2000].split("\n")[:10])
+            found = bool(GENERATED_HEADER.search(head)) or path.endswith((".js", ".mjs", ".cjs", ".css")) and len(text) > 200 * (text.count("\n") + 5)
         memo[path] = found
     return memo[path]
 
@@ -13504,6 +14512,7 @@ CHECKERS = [
     Checker("check_paths", None, False, check_paths),
     Checker("check_deps", None, True, check_deps),
     Checker("check_tests", None, False, check_tests),
+    Checker("check_answers", ("python",), False, check_answers),
     Checker("check_suppressions", ("code",), False, check_suppressions),
     Checker("check_code_lines", ("code",), False, check_code_lines),
     Checker("check_python", ("python",), False, check_python),
@@ -14051,16 +15060,16 @@ def trailer_line(verdict: str, who: str, hashes) -> str:
 
 
 def agent_name(why: str, env, text: str = "") -> str:
-    """`agent=NAME` for the trailer, or bare `agent`: a name only from a fixed map (claude-code, gemini-cli, aider), from the
+    """`agent=NAME` for the trailer, or bare `agent`: a name only from a fixed map (claude-code, codex, aider, ...), from the
     value of $AI_AGENT / $AIGATE_AGENT when it already has the form of a name, or from the AI trailer in the commit message.
     No path, user name or free text can reach the trailer: anything else is `agent`."""
     def name(value):
         value = (value or "").strip().lower()
         return f"agent={value}" if AGENT_NAME_RE.fullmatch(value) else "agent"
-    if why == "$CLAUDECODE":
-        return "agent=claude-code"
-    if why == "$GEMINI_CLI":
-        return "agent=gemini-cli"
+    known = {"$CLAUDECODE": "claude-code", "$GEMINI_CLI": "gemini-cli", "$CODEX_THREAD_ID": "codex", "$CURSOR_AGENT": "cursor",
+             "$OPENCODE": "opencode", "$CLINE_ACTIVE": "cline"}.get(why)
+    if known:
+        return f"agent={known}"
     if why in ("$AI_AGENT", "$AIGATE_AGENT"):
         return name(env.get(why[1:]))
     if "(aider)" in why:
@@ -14839,7 +15848,7 @@ INTEGRITY_MARK = "# aigate-lite integrity: recorded"  # a hook with this line ha
 # directory. AGENT_ENV below must equal BUILTIN_AGENT_ENV (a test checks it).
 HOOK_LOADER = """\
 import importlib.machinery, importlib.util, marshal, os, stat, sys
-AGENT_ENV = ("CLAUDECODE", "AI_AGENT", "GEMINI_CLI", "AIGATE_AGENT")
+AGENT_ENV = ("CLAUDECODE", "AI_AGENT", "GEMINI_CLI", "AIGATE_AGENT", "CODEX_THREAD_ID", "CURSOR_AGENT", "OPENCODE", "CLINE_ACTIVE")
 script = os.path.abspath(sys.argv[1])
 pins = None                                         # `--aigate-pin "sha256:version ..."` (vendored hooks): the gate bytes a person approved
 record = None                                       # `--aigate-record PATH`: the signed record of the hooks, next to the hooks

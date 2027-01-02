@@ -96,7 +96,8 @@ small loader that keeps the compiled code of the gate in
 `python -m aigate_lite`, and Python's own bytecode cache serves it. The directory is used only when it is yours:
 on POSIX owned by you with mode 0700 (a looser one is tightened, and its files are not trusted on that run); on Windows
 inside your user profile (Windows permissions are not checked). It is not used, and nothing in it is read or written,
-when the hook sees an AI agent (`CLAUDECODE`, `AI_AGENT`, `GEMINI_CLI` or `AIGATE_AGENT` set, or `AIGATE_PROVENANCE=agent`),
+when the hook sees an AI agent (`CLAUDECODE`, `AI_AGENT`, `GEMINI_CLI`, `AIGATE_AGENT`, `CODEX_THREAD_ID`, `CURSOR_AGENT`,
+`OPENCODE` or `CLINE_ACTIVE` set, or `AIGATE_PROVENANCE=agent`),
 when `AIGATE_NO_BYTECODE=1` is set, or for a directory inside the repository; then the loader starts the script directly
 in a second process, which costs about 100 ms more than running the script by hand on Windows.
 The hook runs before any config is read, so a variable declared only in `[provenance] agent_env` is not seen: the gate

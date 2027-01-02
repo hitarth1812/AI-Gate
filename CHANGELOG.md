@@ -1,5 +1,58 @@
 # Changelog
 
+## 1.0.0 — 2027-01-02: weakened tests that the release candidate missed, four more AI agents, fewer good commits stopped
+
+**Upgrading from 0.9: change the line `requires = ">=0.9,<0.10"` in `.aigate/lite.toml` to `requires = ">=1.0,<1.1"`.** `setup` wrote it, and running `setup` again keeps it.
+Until you change it every check warns with `gate.version_too_new`; nothing is stopped. If your repository has `.aigate/aigate_lite.py`, the hooks run that copy: run
+`aigate-lite install --vendor` and commit it, or they stay on 0.9. From 1.0.0rc1 there is no line to change.
+
+**1.0.0 is not the same code as 1.0.0rc1**, and it did not get the two weeks of use that the rc1 entry announced. The release candidate was found to miss weakened tests,
+which is what this tool is for, so the fixes went in first. What is new below has been tested, and replayed on the history of public projects, but not used for weeks.
+
+### Missed until now
+
+1.0.0rc1 let these pass. All of them now stop an AI agent unless the line says otherwise, and most stop a person too.
+
+- **`.skip` and `.only` on a table test.** `it.skip.each(...)`, `test.only.each(...)` and longer chains were not reported in JavaScript and TypeScript.
+- **Rows removed from a JavaScript or TypeScript table test.** Fewer rows than the table with the same title had is `tests.assertions_removed`.
+- **Assertions that can no longer run** in JavaScript, TypeScript and Go: after a bare `return` in the same function body, or under `if (false)`.
+- **An expected error that became any error**: `pytest.raises(ValueError)` to `pytest.raises(Exception)`, `toThrow(TypeError)` to `toThrow()`.
+  A warning for a person, a FIX for an AI agent.
+- **A tolerance that grew ten times or more** in a Python test. A warning for a person, a FIX for an AI agent.
+- **SQL injection when the text holds the other kind of quote**: `db.query("... WHERE name = '" + name + "'")` in JavaScript and TypeScript was not reported.
+- **Codex, Cursor, OpenCode and Cline.** A commit they made without a co-author trailer was judged as a person's. They are now known by `CODEX_THREAD_ID`,
+  `CURSOR_AGENT`, `OPENCODE` and `CLINE_ACTIVE`, in the gate and in the hook's loader. A hook that is already installed keeps working; run
+  `aigate-lite install` again so that its loader knows them too.
+- **`verify=False` that switches off a password, signature or permission check.** 1.0.0rc1 accepted it when the function was in the same file and the word
+  was not about certificates; 0.9 reported it. This was a mistake of the release candidate.
+- **`session.verify = False`** with `requests`, `httpx`, `niquests` or `curl_cffi`, and **`ssl=False`** with `aiohttp`.
+- **Code that returns exactly the answer a test expects** (`if n == 7: return 63`): the new rule `tests.hardcoded_answer`, for Python. It is experimental and a warning
+  for everyone.
+
+### Fewer good commits stopped
+
+For a person only. **An AI agent gets every one of these as before.** docs/CHECKS.md has the exact conditions.
+
+- **Now a warning:** a `# type: ignore[code]` that names its error, `suppress.coverage`, `# noqa` for `S101`, `S311`, `S603` and `S607`; `verify=False` in a test, behind an
+  option such as `--insecure`, or only moved; an empty handler around one cleanup call, or one that is followed by a `raise`; a placeholder body in a test file;
+  `assert P(1) == P(1)`; a Go `t.Skip` under a real condition. In a sensitive path, and with the `strict` preset, the suppressions stay a FIX.
+- **No finding:** tests, assertions and table rows that were removed together with the code they name, assertions that moved into a helper, and suppressions and swallowed
+  errors in generated files.
+
+Two findings were wrong for everyone and are gone: `` /^a/.exec(`${x}`) `` is a regular expression, not a shell command, and a query whose `IN (...)` marks are all `?` is safe
+when it is kept in a variable too.
+
+### Fixed
+
+- Awkward but valid JavaScript could keep the SQL check busy for more than 20 seconds. This was in 1.0.0rc1 as well.
+
+### What it does not catch
+
+- Table rows that a function builds or that come from another file, and a wider tolerance in JavaScript, TypeScript or Go.
+- A hard-coded answer in another language than Python, or one reached through a second function.
+- An agent that sets none of the known variables and leaves no trailer is judged as a person. Codex and Cursor are recognised, but have no hook of their own yet.
+- Whatever is skipped with `git commit --no-verify`, unless `aigate-lite ci` runs on the server.
+
 ## 1.0.0rc1 — 2027-01-01: a stability promise, `replay`, checks for CI files and Dockerfiles, Rust and Java dependencies, fewer false alarms
 
 This is a release candidate: the same code becomes 1.0.0 after two weeks of use, unless something is found. `pip` and `pipx` install it only when you

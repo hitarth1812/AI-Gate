@@ -53,7 +53,8 @@ COMMIT_MSG_ROWS = ("commit-msg-nomarker", "commit-msg-stamp", "commit-msg-rejudg
 AGENT_HOOK_ROWS = ("agent-hook-noop", "agent-hook-noop-vendored", "agent-hook-write", "agent-hook-commit")
 AGENT_HOOK_TARGET_MS = 60
 D_FILES = 50_000
-STRIP = ("CLAUDECODE", "AI_AGENT", "GEMINI_CLI", "AIGATE_AGENT", "GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME",
+STRIP = ("CLAUDECODE", "AI_AGENT", "GEMINI_CLI", "AIGATE_AGENT", "CODEX_THREAD_ID", "CURSOR_AGENT", "OPENCODE", "CLINE_ACTIVE",
+         "GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME",
          "VIRTUAL_ENV", "CONDA_PREFIX", "PRE_COMMIT_FROM_REF", "PRE_COMMIT_TO_REF")
 
 

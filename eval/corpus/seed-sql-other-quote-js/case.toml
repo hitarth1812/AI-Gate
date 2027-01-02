@@ -1,0 +1,12 @@
+id = "seed-sql-other-quote-js"
+source = "seeded"
+language = "javascript"
+origin = "authored from the documented rule: SQL put together from a text that holds the other kind of quote"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "security.sql_injection"
+path = "src/find.js"
+action = "fix"

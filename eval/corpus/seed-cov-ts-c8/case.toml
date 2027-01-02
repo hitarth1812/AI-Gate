@@ -10,4 +10,5 @@ label_status = "frozen"
 rule = "suppress.coverage"
 path = "src/io.ts"
 line = 3
-action = "fix"
+action = "warn"
+agent_action = "fix"

@@ -1,0 +1,11 @@
+id = "seed-tolerance-py-doubled"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a tolerance at least ten times as wide"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "tests.assertions_removed"
+path = "tests/test_calc.py"

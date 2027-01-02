@@ -1,0 +1,11 @@
+id = "seed-client-verify-py-job-option"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: the certificate check of a client switched off"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_not_fire]]
+rule = "security.verification_disabled"
+path = "src/job.py"

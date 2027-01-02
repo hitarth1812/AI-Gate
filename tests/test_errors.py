@@ -150,7 +150,7 @@ def test_12_bad_flags_point_at_help(repo):
 
 def test_internal_error_is_short_fails_closed_and_debug_shows_it(repo, monkeypatch, capsys):
     monkeypatch.chdir(repo.path)
-    for k in ("CLAUDECODE", "AI_AGENT", "GEMINI_CLI", "AIGATE_AGENT", "AIGATE_PROVENANCE"):
+    for k in (*aigate.BUILTIN_AGENT_ENV, "AIGATE_PROVENANCE"):
         monkeypatch.delenv(k, raising=False)
 
     def boom(args, env):
@@ -203,7 +203,7 @@ def test_fuzz_200_argument_lists_never_traceback(repo, monkeypatch, capsys):
     monkeypatch.chdir(repo.path)
     for k, v in {**repo.env, "AIGATE_OFFLINE": "1"}.items():
         monkeypatch.setenv(k, v)
-    for k in ("CLAUDECODE", "AI_AGENT", "GEMINI_CLI", "AIGATE_DEBUG"):
+    for k in (*aigate.BUILTIN_AGENT_ENV, "AIGATE_DEBUG"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setattr(aigate, "_default_fetch", lambda url, timeout: (_ for _ in ()).throw(
         urllib.error.URLError(OSError("offline in tests"))))

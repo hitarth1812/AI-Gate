@@ -45,7 +45,8 @@ HOLDOUT_DETAIL = HERE / ".holdout_detail.json"
 FIXTURE = HERE / "registry_fixture.json"
 NOW = "2026-10-31T00:00:00+00:00"
 RANK = {"pass": 1, "warn": 2, "fix": 3, "block": 4}
-STRIP = {"CLAUDECODE", "AI_AGENT", "GEMINI_CLI", "GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME", "VIRTUAL_ENV", "CONDA_PREFIX",
+STRIP = {"CLAUDECODE", "AI_AGENT", "GEMINI_CLI", "CODEX_THREAD_ID", "CURSOR_AGENT", "OPENCODE", "CLINE_ACTIVE",
+         "GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME", "VIRTUAL_ENV", "CONDA_PREFIX",
          "NO_COLOR", "PRE_COMMIT_FROM_REF", "PRE_COMMIT_TO_REF", "SSLKEYLOGFILE"}
 
 # Provider-shaped secrets are written in the corpus as @@NAME@@ and filled in here, so no tracked file holds one.

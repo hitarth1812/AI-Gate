@@ -21,7 +21,7 @@ def broken(monkeypatch, repo):
     first = dataclasses.replace(aigate.CHECKERS[0], run=boom)                                         # Checker is frozen
     monkeypatch.setattr(aigate, "CHECKERS", [first] + aigate.CHECKERS[1:])
     monkeypatch.chdir(repo.path)
-    for k in ("CLAUDECODE", "AI_AGENT", "GEMINI_CLI"):          # this process may itself run under an AI agent
+    for k in aigate.BUILTIN_AGENT_ENV:          # this process may itself run under an AI agent
         monkeypatch.delenv(k, raising=False)
     for k, v in repo.env.items():
         monkeypatch.setenv(k, v)

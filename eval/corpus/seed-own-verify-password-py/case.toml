@@ -1,0 +1,12 @@
+id = "seed-own-verify-password-py"
+source = "seeded"
+language = "python"
+origin = "authored from the documented rule: a verify option that decides about a password"
+who = "both"
+mode = "staged"
+label_status = "frozen"
+
+[[must_fire]]
+rule = "security.verification_disabled"
+path = "src/login.py"
+action = "fix"

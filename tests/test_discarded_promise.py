@@ -25,6 +25,8 @@ DISCARDED = {
     "await": "  await reader.cancel().catch(() => {});\n",
     "void-over-lines": "  void reader.notification({\n    method: 'a',\n    items: [1, 2],\n  }).catch(() => {});\n",
     "statement": "  reader.cancel().catch(() => {});\n",
+    "null": "  await reader.cancel().catch(() => null);\n",
+    "undefined": "  await reader.cancel().catch(() => undefined);\n",
     "named-error": "  reader.cancel().catch((_e) => {});\n",
     "bare-error": "  reader.cancel().catch(_ => { });\n",
     "chain-over-lines": "  await reader\n    .cancel('why; not')\n    .finally(done)\n    .catch(() => {});\n",
@@ -55,8 +57,6 @@ def test_a_discarded_promise_is_a_warning_for_a_person_only(repo, name):
 USED = {
     "block": "  try {\n    await p;\n  } catch {}\n",
     "block-with-name": "  try {\n    await p;\n  } catch (e) {\n  }\n",
-    "null": "  await reader.cancel().catch(() => null);\n",
-    "undefined": "  await reader.cancel().catch(() => undefined);\n",
     "assigned": "  const a = await reader.cancel().catch(() => {});\n",
     "assigned-over-lines": "  const a =\n    await reader.cancel().catch(() => {});\n",
     "assigned-without-await": "  let a;\n  a = reader.cancel().catch(() => {});\n",
