@@ -568,6 +568,110 @@ def cache_compare(args) -> int:
     return 1 if diffs else 0
 
 
+def audit_case(case: Case, script: Path, who: str, cache: Path, tmp_root: Path, clones: dict, workers: int) -> dict:
+    """One case audited as a whole tree (`check --all`, committed as it stands) with one job and with `workers` jobs, the worker
+    pool forced on even for a tiny tree (AIGATE_POOL_MIN_FILES=0); both runs are in ["passes"], the profile counters included."""
+    tmp = tmp_root / f"{case.id}-{who}-jobs"
+    tmp.mkdir(parents=True, exist_ok=True)
+    env = run_env(who, tmp)
+    env["AIGATE_PROFILE"] = "1"
+    args = ["check", "--all", "--no-cache", "--format", "json"]
+    if case.family == "clean":
+        repo, why = (clones or {}).get(case.id) or clean_checkout(case, cache)
+        env["AIGATE_REGISTRY_FIXTURE"] = ""
+        if repo is None:
+            return {"skipped": why, "findings": [], "ms": 0, "crash": None, "verdict": None}
+        args.append("--offline")
+        snap = HERE / "snapshots" / f"{case.id}.json"
+        if snap.is_file():
+            env["AIGATE_REGISTRY_FIXTURE"] = str(snap)
+            env["AIGATE_NOW"] = json.loads(snap.read_text(encoding="utf-8"))["_meta"]["now"]
+            args.remove("--offline")
+        allows = case.meta.get("allow", [])
+        if allows:
+            cfg = tmp / "lite.toml"
+            cfg.write_text("version = 1\n" + "".join(
+                f'\n[[allow]]\nrule = {json.dumps(a["rule"])}\npath = {json.dumps(a["path"])}\nreason = {json.dumps(a["reason"])}\n'
+                for a in allows), encoding="utf-8")
+            args += ["--config", str(cfg)]
+    else:
+        try:
+            repo = build_repo(case, tmp, env)
+            git(repo, "add", "-A", env=env)
+            git(repo, "commit", "-q", "--no-verify", "--allow-empty", "-m", "audit", env=env)
+        except subprocess.CalledProcessError as e:
+            return {"crash": "case setup failed: " + (e.stderr or b"").decode(errors="replace")[-160:], "findings": [],
+                    "ms": 0, "verdict": None}
+    got = [gate(script, repo, {**env, "AIGATE_JOBS": str(n), **({"AIGATE_POOL_MIN_FILES": "0"} if n > 1 else {})}, args)
+           for n in (1, workers)]
+    if case.family != "clean":
+        shutil.rmtree(tmp, ignore_errors=True)
+    got[0]["passes"] = got
+    return got[0]
+
+
+def jobs_compare(args) -> int:
+    """Audit every training case as a whole tree with one job and with N jobs (the pool forced on), as a person and as an AI
+    agent, and compare the whole JSON output (stats.seconds aside) and the scoreboards. An agent never gets a pool, so its two runs
+    are the serial run twice (a pool started for an agent is a difference). Any difference is exit 1, and so is a
+    person's run of N jobs over a tree with files in which no pool started (the comparison would prove nothing). The held-out set is not loaded."""
+    families = set(args.families.split(",")) if args.families else None
+    cases = load_cases(families, set(args.case) if args.case else None, training_only=True)
+    if not cases:
+        print("no cases found", file=sys.stderr)
+        return 2
+    script, cache = Path(args.script).resolve(), Path(args.cache)
+    tmp_root = Path(tempfile.mkdtemp(prefix="aigate-eval-"))
+    results, diffs, workers = {}, [], 0
+    clones = {c.id: clean_checkout(c, cache) for c in cases if c.family == "clean"}
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
+            futs = {pool.submit(audit_case, c, script, who, cache, tmp_root, clones, args.jobs_compare): (c, who)
+                    for c in cases for who in ("person", "agent")}
+            for fut in concurrent.futures.as_completed(futs):
+                c, who = futs[fut]
+                try:
+                    results[(c.id, who)] = fut.result()
+                except Exception as e:
+                    diffs.append(f"{c.id}|{who}|HARNESS:{type(e).__name__}: {e}")
+    finally:
+        shutil.rmtree(tmp_root, ignore_errors=True)
+    for (cid, who), res in sorted(results.items()):
+        if res.get("skipped"):
+            continue
+        if res.get("crash") and not res.get("passes"):
+            diffs.append(f"{cid}|{who}|CRASH:{res['crash']}")
+            continue
+        one, many = res["passes"]
+        if normalised(one) != normalised(many):
+            diffs.append(f"{cid}|{who}|JOBS {args.jobs_compare} differs from 1 job")
+        started = (many.get("profile") or {}).get("pool_workers", 0)
+        workers += started
+        if who == "agent":                                  # an agent's run is always one process: serial against serial
+            if started or (many.get("profile") or {}).get("pool_files", 0):
+                diffs.append(f"{cid}|{who}|AGENT-POOL a pool started for an AI agent")
+        elif not started and (many.get("data") or {}).get("stats", {}).get("files", 0):    # a tree of nothing has nothing to send
+            diffs.append(f"{cid}|{who}|NO-POOL no worker started with {args.jobs_compare} jobs")
+        if (many.get("profile") or {}).get("pool_unused", 0) or (many.get("profile") or {}).get("pool_fallback_files", 0):
+            diffs.append(f"{cid}|{who}|POOL-FALLBACK {(many.get('profile') or {})}")
+        if (one.get("profile") or {}).get("pool_workers", 0):
+            diffs.append(f"{cid}|{who}|POOL-WITH-ONE-JOB a pool started with 1 job")
+    train = [c for c in cases if all((c.id, who) in results for who in ("person", "agent"))]
+    boards = []
+    for i in (0, 1):
+        view = {k: (v if v.get("skipped") or not v.get("passes") else dict(v["passes"][i])) for k, v in results.items()}
+        board = summarize(train, view)
+        board["overall"] = {k: v for k, v in board["overall"].items() if not k.startswith("runtime_")}
+        boards.append(json.dumps(board, sort_keys=True, default=str))
+    if boards[0] != boards[1]:
+        diffs.append("scoreboard with several jobs differs from the scoreboard with one")
+    print(f"jobs-compare: {len(results)} runs ({len(cases)} training cases, person and agent), 1 job against {args.jobs_compare}, "
+          f"{workers} workers started, {len(diffs)} differences")
+    for d in diffs:
+        print("  " + d)
+    return 1 if diffs else 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--check", action="store_true", help="exit 1 on any regression against eval/ratchet.json")
@@ -582,6 +686,8 @@ def main(argv=None):
     ap.add_argument("--perf", action="store_true", help="with --check: also fail when p95 runtime is >25%% over the ratchet")
     ap.add_argument("--cache-compare", action="store_true", help="run every training case with the result cache off, then on twice, "
                     "and fail on any difference in the output or the scoreboard (the held-out set is not used)")
+    ap.add_argument("--jobs-compare", type=int, metavar="N", help="audit every training case as a whole tree with one job and with N "
+                    "(the worker pool forced on), and fail on any difference in the output or the scoreboard (the held-out set is not used)")
     args = ap.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):                  # a finding message may hold characters a legacy console cannot print
         try:
@@ -590,6 +696,8 @@ def main(argv=None):
             pass
     if args.cache_compare:
         return cache_compare(args)
+    if args.jobs_compare:
+        return jobs_compare(args)
     families = set(args.families.split(",")) if args.families else None
     cases = load_cases(families, set(args.case) if args.case else None)
     if not cases:

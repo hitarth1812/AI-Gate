@@ -26,6 +26,11 @@ The result cache is off by default, and `[gate] cache = "audit"` does nothing wh
 restore the tool's cache folder between jobs: a gate you rely on is run from a fresh runner, not from entries an earlier job or
 a pull request could have left (`--no-cache` makes sure). The evaluation job in this repository compares every training case
 with the cache off and on (`python eval/run.py --cache-compare`).
+A big audit uses worker processes only when asked: `[gate] jobs` defaults to `1` (one process). Set `--jobs N`, `AIGATE_JOBS=N` or
+`[gate] jobs = "auto"` (the usable CPUs, at most 8) to opt in; a run by an AI agent never uses them. The verdict, the findings and
+the exit code are the same for any number.
+The evaluation job also audits every training case with 1 job and with 4 (`python eval/run.py --jobs-compare 4`) and fails on
+any difference.
 
 **GitLab CI** — `examples/gitlab-ci.yml` runs on merge-request pipelines and keeps `aigate.sarif` as an
 artifact. Make it blocking with Settings → Merge requests → **Pipelines must succeed**, and run fork

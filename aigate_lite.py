@@ -88,6 +88,55 @@ FIXED_RULES = {"commands.untrusted"}   # [rules] overrides cannot change these (
 PROFILE = Counter(git_calls=0, blobs_read=0)   # AIGATE_PROFILE=1 prints these to stderr on exit
 
 
+# The recursion limit counts the whole stack, so a rule that walks a deeply nested file stops at a different place depending on
+# how deep its caller is (a worker process starts much shallower than the audit's process, and Python 3.11 counts C frames
+# as well). One process keeps exactly what it always did. A worker (parallel audit) is given strictly less room than the main
+# process has where the rules run, and a file on which any rule met a RecursionError, raised or caught, is computed again by
+# the main process: a worker that never reached its limit computes what the main process would.
+RECURSION_HITS = [0]             # one more for every RecursionError a rule catches (a worker looks at it after each file)
+POOL_ROOM_MARGIN = 150           # frames a worker gets less than the main process has at pool start (the rules run deeper there)
+POOL_MIN_ROOM = 250              # no pool when the main process itself has less room than this
+
+
+def _recursion_hit() -> None:
+    """Called first by every handler that names RecursionError: when what it is handling is one, the result of the rule
+    depends on the room it had (a handler for several kinds of error is also called for the others, which do not count)."""
+    if isinstance(sys.exc_info()[1], RecursionError):
+        RECURSION_HITS[0] += 1
+
+
+def _probe_room() -> int:
+    """How many more frames can be entered from here: found by recursing until it fails (so what the interpreter counts, C
+    frames of Python 3.11 included, is what is measured; a frame count would not be)."""
+    count = 0
+
+    def down():
+        nonlocal count
+        count += 1
+        down()
+    try:
+        down()
+    except RecursionError:                                   # the measurement itself: not a hit
+        pass
+    return count
+
+
+def _with_room(room, fn, *args, memo=None):
+    """fn(*args) with exactly `room` frames to go from here (the caller's limit comes back). `memo` (a dict) keeps the limit
+    found for a room, for a caller that always calls from the same depth."""
+    saved = sys.getrecursionlimit()
+    limit = None if memo is None else memo.get(room)
+    if limit is None:
+        limit = saved - _probe_room() + room
+        if memo is not None:
+            memo[room] = limit
+    sys.setrecursionlimit(limit)
+    try:
+        return fn(*args)
+    finally:
+        sys.setrecursionlimit(saved)
+
+
 # --------------------------------------------------------------------------- rules
 
 @dataclasses.dataclass(frozen=True)
@@ -812,7 +861,7 @@ def is_lockfile(path: str) -> bool:
 
 DEFAULT_CONFIG = {
     "gate": {"fail_closed": True, "offline": "warn", "max_seconds": 20, "cache": False, "cache_max_mb": 50,
-             "requires": ""},
+             "requires": "", "jobs": 1},
     "rules": {},
     "paths": {
         "ignore": ["**/node_modules/**", "**/vendor/**", "**/third_party/**", "dist/**", "build/**",
@@ -1067,6 +1116,10 @@ def validate_config(cfg: dict, problems: list) -> None:
     if isinstance(cap, bool) or not isinstance(cap, (int, float)) or not 0 < cap <= 100000:
         problems.append("gate.cache_max_mb must be a number of megabytes above 0 and at most 100000")
         cfg["gate"]["cache_max_mb"] = 50
+    jobs = cfg["gate"].get("jobs", 1)
+    if jobs != "auto" and (isinstance(jobs, bool) or not isinstance(jobs, int) or jobs < 1):
+        problems.append(f'gate.jobs must be "auto" or a whole number of 1 or more (at most {MAX_JOBS} are used)')
+        cfg["gate"]["jobs"] = 1
     if not isinstance(cfg["baseline"].get("apply_on_push", True), bool):
         problems.append("baseline.apply_on_push must be true or false")
         cfg["baseline"]["apply_on_push"] = True                   # not false: false restores the softer 0.6 behaviour
@@ -1168,6 +1221,7 @@ def load_baseline(repo, source) -> tuple:
         rows = doc["entries"] if isinstance(doc, dict) and type(doc.get("version")) is int and doc["version"] == 1 \
             else None
     except (ValueError, KeyError, UnicodeDecodeError, RecursionError):
+        _recursion_hit()
         rows = None
     if not isinstance(rows, list):
         return set(), [f"{BASELINE_PATH} is not a version 1 baseline; ignored (re-create it: aigate-lite baseline)"]
@@ -1301,6 +1355,7 @@ class Context:
         self._path_flags: dict = {}    # path -> (ignored, is_test): pure in the config, asked once per added line
         self.lang_notes: list = []     # "lang.fallback: ..." (shown with -v)
         self.captures: list = []       # notes lists of the cached checks being computed (see add_lang_note)
+        self.prefetched: dict = {}     # (slot, where, id(fc)) -> (fc, findings as rows, notes): what the workers computed
         self.parse_failures: set = set()
         self.cache: dict = {}          # per-run memo shared by checkers
         self.baseline: set = set()     # (rule, path, fingerprint) accepted by .aigate/baseline.json
@@ -1335,6 +1390,19 @@ class Context:
             self._files = [p for p in out.split("\0") if p]
         return self._files
 
+    def replay(self, slot, where, fc):
+        """What a worker computed for exactly this file and slot (its notes are replayed through add_lang_note, in the order
+        the serial loop asks), or None: then the caller computes it here, with the same call it always made (the stack the
+        rule runs on is the one of a release without workers, which keeps the answer of one job exact near the recursion
+        limit). A slot a worker could not finish was never stored, so the caller's own computation is the retry."""
+        if self.prefetched:
+            entry = self.prefetched.pop((slot, where, id(fc)), None)
+            if entry is not None and entry[0] is fc:
+                for note in entry[2]:
+                    self.add_lang_note(note)
+                return [Finding(*row) for row in entry[1]]
+        return None
+
     def add_lang_note(self, note) -> None:
         """A "lang.fallback" note: kept once for the report, and handed to every cached check being computed so that its
         cache entry can replay the note on a hit (also when another check already produced the same note)."""
@@ -1360,6 +1428,7 @@ class Context:
                 except ValueError:
                     pass
                 except (RecursionError, MemoryError):
+                    _recursion_hit()
                     self.parse_failures.add(failure)     # transient: not a verdict the result cache may keep
             self._asts[key] = (tree, err)
         return self._asts[key]
@@ -1550,6 +1619,16 @@ def _read_retry(path, mode="rb"):
             time.sleep(0.01)
 
 
+def _source_sha():
+    """sha256 of this file's source (what the result cache's salt and the worker handshake both hash), or None."""
+    import hashlib
+    try:
+        with open(__file__, "rb") as fh:
+            return hashlib.sha256(fh.read()).hexdigest()
+    except OSError:
+        return None
+
+
 class ResultCache:
     """Remembers which files the pure per-file checks found clean, keyed by everything those checks read.
 
@@ -1576,6 +1655,7 @@ class ResultCache:
         self.dropped: dict = {}           # shard -> keys found bad (never merged back from disk)
         self.touched: dict = {}           # path -> True while every cached check of the file hit
         self.bad = self.bad_shards = 0
+        self._probed: dict = {}           # key -> what lookup() said, asked by probe() and consumed by run()
         self._salt = self._cfg = self._cfg_digest = None
         if not enabled or not directory:
             return
@@ -1618,6 +1698,7 @@ class ResultCache:
         except FileNotFoundError:
             return {}
         except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, MemoryError):
+            _recursion_hit()
             self.bad_shards += count                         # the merge in _save_shard reads it again: counted once
             return {}
 
@@ -1631,6 +1712,7 @@ class ResultCache:
                 return None
             return payload
         except (TypeError, ValueError, AttributeError, RecursionError):
+            _recursion_hit()
             return None
 
     def lookup(self, key):
@@ -1680,15 +1762,11 @@ class ResultCache:
         """Digest of everything outside the file that the cached checks depend on (once per config)."""
         import hashlib
         if self._salt is None:
-            try:
-                with open(__file__, "rb") as fh:
-                    source = hashlib.sha256(fh.read()).hexdigest()
-            except OSError:
-                source = "unknown"
+            source = _source_sha() or "unknown"
             self._salt = json.dumps([__version__, source, _RULE_ROWS, list(sys.version_info[:3])], default=str)
         if self._cfg is not ctx.cfg:
             data = dict(ctx.cfg.data)
-            data["gate"] = {k: v for k, v in data.get("gate", {}).items() if k not in ("cache", "cache_max_mb")}
+            data["gate"] = {k: v for k, v in data.get("gate", {}).items() if k not in ("cache", "cache_max_mb", "jobs")}
             text = self._salt + json.dumps(data, sort_keys=True, default=str)
             self._cfg, self._cfg_digest = ctx.cfg, hashlib.sha256(text.encode()).hexdigest()
         return self._cfg_digest
@@ -1708,13 +1786,26 @@ class ResultCache:
         return hashlib.sha256(f"{check}|{base}".encode()).hexdigest()
 
     # -- use
+    def _usable(self, ctx, fc) -> bool:
+        return not (ctx.agent or not fc.new_sha or set(fc.new_sha) == {"0"} or not self.enabled)     # an agent never even loads the key
+
+    def probe(self, check, ctx, fc) -> bool:
+        """Whether run() will find a good entry for this check of `fc`. The entry is looked up once, here, and run() uses that
+        answer (no second lookup, refresh or drop), so asking first changes nothing; the parallel audit asks to send only misses."""
+        if not self._usable(ctx, fc):
+            return False
+        key = self.key_for(check, ctx, fc)
+        if key not in self._probed:
+            self._probed[key] = self.lookup(key)
+        return self._probed[key] is not None
+
     def run(self, check, ctx, fc, compute, base=None) -> list:
         """The findings of `compute()` for `fc`; a good entry says it found nothing, so a hit returns no findings. With `base`
         (the findings that are always recomputed, e.g. the provider-key pass) a hit returns a copy of `base`."""
-        if ctx.agent or not fc.new_sha or set(fc.new_sha) == {"0"} or not self.enabled:     # an agent never even loads the key
+        if not self._usable(ctx, fc):
             return compute() if base is None else list(compute())
         key = self.key_for(check, ctx, fc)
-        hit = self.lookup(key)
+        hit = self._probed.pop(key) if key in self._probed else self.lookup(key)
         if hit is not None:
             PROFILE["cache_hits"] += 1
             self.touched.setdefault(fc.path, True)
@@ -2778,6 +2869,7 @@ def lex_text(text, cfg):
     try:
         sc.code(0, 0, False)
     except RecursionError as e:
+        _recursion_hit()
         raise LexError("recursion") from e
     return Lexed(text, sc.kinds, sc.first_bad)
 
@@ -2817,6 +2909,7 @@ def python_lex(text):
             elif name == "ERRORTOKEN" and tok.string.strip():
                 return None
     except (tokenize.TokenError, SyntaxError, ValueError, IndexError, RecursionError):
+        _recursion_hit()
         return None
     return Lexed(text, bytes(kinds))
 
@@ -3143,10 +3236,17 @@ def check_lang(ctx) -> list:
     """Per-language rules from the specs (run by check_code_lines; the test rules are run by check_tests)."""
     out = []
     for fc in ctx.code_changes(CODE_EXTS):
-        spec = language_for(fc.path)
-        if spec is not None and (spec.rules or spec.func):
-            out += ctx.results.run("lang", ctx, fc, lambda fc=fc, spec=spec: _lang_file(ctx, fc, spec))
+        spec = _lang_spec(fc)
+        if spec is not None:
+            out += ctx.results.run("lang", ctx, fc, lambda fc=fc, spec=spec: _lang_file(ctx, fc, spec)
+                                   if (got := ctx.replay("lang", "", fc)) is None else got)
     return out
+
+
+def _lang_spec(fc):
+    """The language spec whose rules or structure checks run on this file, or None."""
+    spec = language_for(fc.path)
+    return spec if spec is not None and (spec.rules or spec.func) else None
 
 
 SQL_DDL = re.compile(r"[\"'`]\s*(?:create|drop|alter|truncate|grant|revoke)\b", re.I)
@@ -3607,14 +3707,21 @@ def secret_findings(ctx, fc, line_no, text, where="") -> list:
 def check_secrets(ctx, changes=None, where="") -> list:
     out = []
     for fc in changes if changes is not None else ctx.changes:
-        if fc.deleted or fc.binary or fc.symlink or not fc.added:
+        if not _secrets_wanted(fc):
             continue
         # the provider-key and private-key patterns are always run (a forged "clean" entry cannot hide a key); the cache only
         # remembers that the rest of the secrets checks (names and values, passphrases, folded and encoded keys) found nothing
-        provider = _provider_pass(ctx, fc, where)
-        found = ctx.results.run("secrets" + where, ctx, fc, lambda fc=fc: _secrets_file(ctx, fc, where), base=provider)
+        provider = ctx.replay("provider", where, fc)
+        if provider is None:
+            provider = _provider_pass(ctx, fc, where)
+        found = ctx.results.run("secrets" + where, ctx, fc, lambda fc=fc: _secrets_file(ctx, fc, where)
+                                if (got := ctx.replay("secrets", where, fc)) is None else got, base=provider)
         out += found
     return out
+
+
+def _secrets_wanted(fc) -> bool:
+    return not (fc.deleted or fc.binary or fc.symlink or not fc.added)
 
 
 def _provider_pass(ctx, fc, where) -> list:
@@ -3687,6 +3794,7 @@ def _folded_key_findings(ctx, fc, where, have) -> list:
     try:
         tree = ast.parse(text or "")
     except (SyntaxError, ValueError, RecursionError, MemoryError):
+        _recursion_hit()
         return []
     out = []
     rows = (text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")      # the line numbering of ast
@@ -3732,6 +3840,7 @@ def _folded_key_findings(ctx, fc, where, have) -> list:
             if isinstance(stmt, ast.stmt) and not hasattr(stmt, "body") and not isinstance(stmt, ast.Match):
                 visit(stmt)
     except RecursionError:                                       # a pathological chain: what was found so far stands
+        _recursion_hit()
         pass
     return out
 
@@ -3861,6 +3970,7 @@ def _folded_key_findings_js_go(ctx, fc, where, have, go) -> list:
     try:
         T = _fold_tokens(text, lx.kinds, go)
     except (RecursionError, MemoryError, IndexError):
+        _recursion_hit()
         return []
     n, starts, DEPTH = len(T), lx.starts, 25
 
@@ -3971,6 +4081,7 @@ def _folded_key_findings_js_go(ctx, fc, where, have, go) -> list:
             else:
                 i = chain(i, 0)[1]
     except RecursionError:                                        # a pathological nesting: what was found so far stands
+        _recursion_hit()
         pass
     return out
 
@@ -4215,6 +4326,7 @@ def _py_decoder_hits(tree, table, added, skipped) -> list:
             try:
                 got = _py_decoded(node, table, skipped, added, binds)
             except RecursionError:                                # one expression nested too deeply to follow: the rest still counts
+                _recursion_hit()
                 got = None
             if got is not None and got[1]:
                 line = next((ln for ln in range(node.lineno, (node.end_lineno or node.lineno) + 1) if ln in added), None)
@@ -4580,6 +4692,7 @@ def _encoded_key_findings(ctx, fc, where, have) -> list:
                 hits += [(ln, t, f", assembled from literals{where}")
                          for ln, t in _assembled_values(_py_assembly_events(tree), fc.added)]
             except RecursionError:                                # what the decoder calls found still counts
+                _recursion_hit()
                 pass
     else:
         lx = ctx.lexed(fc)
@@ -4593,6 +4706,7 @@ def _encoded_key_findings(ctx, fc, where, have) -> list:
                 events = _js_go_assembly_events(lx, lx.code_text((COM,)), go)
                 hits += [(ln, t, f", assembled from literals{where}") for ln, t in _assembled_values(events, fc.added)]
         except (RecursionError, MemoryError, IndexError):
+            _recursion_hit()
             pass
     if skipped:                                                   # counted with the other notes, visible with -v
         note = (f"decode.skipped: {fc.path}: {len(skipped)} encoded literal{'s' if len(skipped) != 1 else ''} "
@@ -5043,6 +5157,7 @@ def parse_package_json(text: str, path: str):
     try:
         d = json.loads(text)
     except (ValueError, RecursionError):
+        _recursion_hit()
         return None, []
     if not isinstance(d, dict):
         return None, []
@@ -5560,6 +5675,7 @@ def js_project(ctx):
             try:
                 d = json.loads(ctx.read_new(p) or "")
             except (ValueError, RecursionError):
+                _recursion_hit()
                 continue
             if isinstance(d, dict):
                 if isinstance(d.get("name"), str):
@@ -6591,6 +6707,14 @@ def check_tests(ctx) -> list:
         if spec is not None and spec.test_case:
             continue                                       # a language with its own test spec: see _lang_tests
         if fc.ext not in PY_EXTS and not fc.deleted:
+            # The parallel audit: a worker has already lexed this file for its per-file slots, but its Lexed view stays in
+            # the worker, so this loop (which runs here, after the workers) lexes it again. That is deliberate and safe: the
+            # lexer's own limits are a time limit (LEX_SECONDS) and a stack limit, and both depend on the machine. A file
+            # one process gave up on (a "lang.fallback" note, no view) and the other lexed shows up as a note that comes
+            # from the worker's slot, or from this call, never as a lost finding: each call decides alone, and a lex that
+            # gave up is recorded as transient (parse_failures), so the result cache never keeps its verdict. The opposite
+            # (the worker lexed in time, this process would have timed out) cannot be detected, exactly as when one process
+            # lexes the same file twice under load.
             lx, old_lx = ctx.lexed(fc), (ctx.lexed(fc, "old") if fc.old_spec else None)
             for line, text in fc.added.items():
                 if hit(lx, JS_FOCUS, line, text):
@@ -6697,7 +6821,8 @@ TYPE_CAST = re.compile(r"\bas\s+any\b|:\s*any\b(?=\s*[,)=;\]>|])|<any>")
 def check_suppressions(ctx) -> list:
     out = []
     for fc in ctx.code_changes(CODE_EXTS):
-        out += ctx.results.run("suppressions", ctx, fc, lambda fc=fc: _suppressions_file(ctx, fc))
+        out += ctx.results.run("suppressions", ctx, fc, lambda fc=fc: _suppressions_file(ctx, fc)
+                               if (got := ctx.replay("suppressions", "", fc)) is None else got)
     return out
 
 
@@ -6890,7 +7015,8 @@ def _blocks(lines) -> list:
 def check_code_lines(ctx) -> list:
     out = []
     for fc in ctx.code_changes(CODE_EXTS):
-        out += ctx.results.run("code_lines", ctx, fc, lambda fc=fc: _code_lines_file(ctx, fc))
+        out += ctx.results.run("code_lines", ctx, fc, lambda fc=fc: _code_lines_file(ctx, fc)
+                               if (got := ctx.replay("code_lines", "", fc)) is None else got)
     return out + check_lang(ctx)
 
 
@@ -7044,6 +7170,7 @@ class LoopScan:
             for stmt in fn.body:
                 self.visit(stmt, ())
         except RecursionError:
+            _recursion_hit()
             pass
 
     def visit(self, node, chain):
@@ -7158,7 +7285,8 @@ def _abstractish(fn, cls) -> bool:
 def check_python(ctx) -> list:
     out = []
     for fc in ctx.code_changes(PY_EXTS):
-        out += ctx.results.run("python", ctx, fc, lambda fc=fc: _python_file(ctx, fc))
+        out += ctx.results.run("python", ctx, fc, lambda fc=fc: _python_file(ctx, fc)
+                               if (got := ctx.replay("python", "", fc)) is None else got)
     return out
 
 
@@ -7466,6 +7594,7 @@ def check_files(ctx) -> list:
                 except (ValueError, tomllib.TOMLDecodeError) as e:
                     return e
                 except RecursionError:              # legal but very deep: not a syntax error, and never a gate crash
+                    _recursion_hit()
                     return None
             err = bad(new) if new is not None else None
             if err and (old is None or bad(old) is None):
@@ -7626,6 +7755,7 @@ class Result:
     fixable: int = 0                                           # findings `aigate-lite fix` can change (text report only)
     baseline_pending: bool = False                             # .aigate/baseline.json is on disk but not where the gate reads it
     from_cache: int = 0                                        # files whose cached checks all came from the result cache (text report only)
+    jobs: int = 0                                              # workers a parallel audit ran with (text report only; 0: one process)
 
 
 def _baseline_accepts(ctx, f, baseline, granted) -> bool:
@@ -7830,8 +7960,9 @@ def _summary(res: Result, active, allowed, baselined, stage, sym, s) -> str:
     tail = " (risk score escalated it)" if res.escalated else ""
     stopped = f" {sym['dash']} {stage} stopped" if res.verdict in ("fix", "block") and stage != "scan" else ""
     cached = f" ({res.from_cache} file{'s' if res.from_cache != 1 else ''} from cache)" if res.from_cache else ""
+    jobs = f" ({res.jobs} job{'s' if res.jobs != 1 else ''})" if res.jobs else ""
     return (f"{s(res.verdict)}{mark}{s('reset')}{tail} {dot} risk {res.risk:g}/100{f' {dot} ' + tally if tally else ''}"
-            f" {dot} {res.stats['seconds']:.1f}s{cached}{stopped}")
+            f" {dot} {res.stats['seconds']:.1f}s{jobs}{cached}{stopped}")
 
 
 AGENT_ASK = "stop and ask the human: a person must add the allow entry"
@@ -8311,6 +8442,7 @@ def py_symbols(text: str):
     try:
         tree = ast.parse(text)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
+        _recursion_hit()
         return None
     names, dyn, all_names = {}, bool(PY_DYNAMIC.search(text)), None
 
@@ -8572,6 +8704,7 @@ class SymbolIndex:
                     and _hmac_ok(self.secret, _canonical(entries), doc.get("mac")):
                 self.entries = entries
         except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, MemoryError):
+            _recursion_hit()
             return
 
     def blobs(self) -> dict:
@@ -9217,6 +9350,7 @@ def signature_changes(ctx) -> list:
                         out.append({"path": fc.path, "name": name, "lang": "go", "old": was, "new": info,
                                     "line": info["line"]})
         except (RecursionError, MemoryError, LexError):
+            _recursion_hit()
             continue
     ctx.cache["sigchanges"] = out
     return out
@@ -9244,6 +9378,7 @@ def py_callers(ctx, rp, idx, change, limit) -> list:
         try:
             tree = ast.parse(ctx.read_new(path) or "")
         except (SyntaxError, ValueError, RecursionError, MemoryError):
+            _recursion_hit()
             continue
         binds, other, _optional, _module_loc, resolve_chain = py_resolver(path, tree, rp, idx)
         for node in ast.walk(tree):
@@ -9433,6 +9568,7 @@ def check_tests_for_changes(ctx, summary) -> list:
             funcs = [f for f in changed_functions(ctx, fc, entry_points=False)
                      if not (f[0].startswith("_") and fc.ext in PY_EXTS)]
         except (RecursionError, MemoryError, LexError):
+            _recursion_hit()
             continue
         if not funcs:
             continue
@@ -9876,6 +10012,7 @@ def dependency_changes(ctx) -> tuple:
             old = parse_manifest(kind, ctx.old_text(fc), fc.path)[0] if fc.old_spec else {}
             new = parse_manifest(kind, ctx.new_text(fc), fc.path)[0] if fc.new_spec and not fc.deleted else {}
         except (KeyError, ValueError, TypeError, AttributeError, RecursionError):   # a manifest we cannot read: no claim
+            _recursion_hit()
             continue
         names = lambda d: {f"{x.name}" for x in (d or {}).values()}      # noqa: E731
         added += sorted(names(new) - names(old))
@@ -9904,6 +10041,7 @@ def check_review(ctx) -> list:
             try:
                 findings += run(ctx, fc, rp, idx)
             except (RecursionError, MemoryError, LexError):
+                _recursion_hit()
                 continue
     findings += broken_caller_findings(ctx, rp, idx)
     findings += check_tests_for_changes(ctx, summary)
@@ -10312,6 +10450,560 @@ def accepted_on_push(repo, tip, baseline_from, only_run) -> tuple:
     return at_base & tip, False, len(tip - at_base), problems
 
 
+# --------------------------------------------------------------------------- parallel audit
+#
+# `audit` and `check --all` can run the six per-file slots (the provider-key pass, the secrets checks, suppressions, code lines,
+# the language rules and the Python rules) in worker processes. The serial loops of the checkers do not change: before they run
+# the parent works out which slots they will ask for, leaves out what the result cache already holds, and sends the rest to the
+# workers (file bytes and the change itself, plus the resolved configuration and who is checked). Each loop then asks
+# ctx.replay(): a slot a worker finished is replayed there, in the order and with the notes the serial loop would have
+# produced, and anything else is computed in this process (that is the retry). A worker that fails, raises, dies, reports a
+# parse that gave up (a timeout, deep nesting) or runs other source loses nothing: its files are computed here. The parent
+# alone sorts, applies the policy and writes the result cache; a worker never reads the cache, the environment, git or
+# the provenance, and writes nothing. The output is the same bytes for any number of jobs.
+
+MAX_JOBS = 8
+POOL_MIN_FILES = 64            # a pool starts for at least this many files that have something to compute ...
+POOL_FILES_PER_WORKER = 32     # ... and has at most one worker for this many of them
+POOL_BATCH_FILES, POOL_BATCH_BYTES = 16, 1_000_000
+POOL_QUEUE_BATCHES = 4            # batches waiting per worker: the bytes read ahead of the workers are bounded (about 4 MB each)
+POOL_READY_SECONDS = 60
+WORKER_FLAG = "--aigate-worker-v1"
+WORKER_PROTOCOL = "v1"
+DEBUG = False                  # --debug: a worker's standard error is shown
+
+
+def usable_cpus() -> int:
+    n = None
+    if hasattr(os, "process_cpu_count"):
+        n = os.process_cpu_count()
+    elif hasattr(os, "sched_getaffinity"):
+        n = len(os.sched_getaffinity(0))
+    return max(1, n or os.cpu_count() or 1)
+
+
+def parse_jobs(value):
+    """"auto" or a whole number of 1 or more (an int or its text); None for anything else."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value >= 1 else None
+    text = str(value).strip().lower()
+    if text == "auto":
+        return "auto"
+    if text.isascii() and text.isdigit() and len(text) <= 9 and int(text) >= 1:
+        return int(text)
+    return None
+
+
+def _jobs_arg(text):
+    import argparse
+    got = parse_jobs(text)
+    if got is None:
+        raise argparse.ArgumentTypeError(f'{text!r} is not a number of jobs (use "auto" or a whole number of 1 or more; '
+                                         f"at most {MAX_JOBS} are used)")
+    return got
+
+
+def jobs_for(setting) -> int:
+    if setting == "auto":
+        return min(usable_cpus(), MAX_JOBS)
+    return min(setting, MAX_JOBS)
+
+
+def jobs_choice(flag, gate, env, note=True) -> tuple:
+    """(the setting, where it came from): --jobs, else $AIGATE_JOBS (a bad value is ignored with a note), else [gate] jobs."""
+    if flag is not None:
+        return flag, "--jobs"
+    raw = str(env.get("AIGATE_JOBS", "")).strip()
+    if raw:
+        got = parse_jobs(raw)
+        if got is not None:
+            return got, "AIGATE_JOBS"
+        if note:
+            print(f'aigate-lite: AIGATE_JOBS={raw!r} is not "auto" or a whole number of 1 or more; ignored', file=sys.stderr)
+    setting = parse_jobs(gate.get("jobs", 1)) or 1
+    return setting, "default" if setting == 1 else "[gate] jobs"
+
+
+def resolve_jobs(flag, gate, env) -> tuple:
+    """(number of jobs, where the setting came from). "auto" is the usable CPUs, at most 8; a number is clamped to 1..8."""
+    setting, source = jobs_choice(flag, gate, env)
+    return jobs_for(setting), source
+
+
+def pool_unavailable():
+    """Why workers cannot be started from this process (None when they can)."""
+    if getattr(sys, "frozen", False):
+        return "frozen program"
+    if not sys.executable:
+        return "no Python interpreter to start"
+    here = globals().get("__file__")
+    if not here or not os.path.isfile(here):
+        return "no script file to start workers from"
+    return None
+
+
+# -- the protocol: length-prefixed pickles (protocol 5), read with a restricted unpickler in both directions
+
+_POOL_BUILTINS = frozenset(("bool", "int", "float", "complex", "str", "bytes", "bytearray", "list", "tuple", "dict", "set",
+                            "frozenset", "range", "slice"))
+_POOL_DATETIME = frozenset(("date", "datetime", "time", "timedelta", "timezone"))
+_FINDING_FIELDS = tuple(f.name for f in dataclasses.fields(Finding))
+_CHANGE_FIELDS = tuple(f.name for f in dataclasses.fields(FileChange))
+
+
+def _pool_dumps(obj) -> bytes:
+    import pickle
+    return pickle.dumps(obj, protocol=5)
+
+
+def _pool_loads(data):
+    """Plain data and dates only: any other class (the way a pickle runs code) is refused."""
+    import io
+    import pickle
+
+    class Plain(pickle.Unpickler):
+        def find_class(self, module, name):
+            if (module == "builtins" and name in _POOL_BUILTINS) or (module == "datetime" and name in _POOL_DATETIME):
+                return super().find_class(module, name)
+            raise pickle.UnpicklingError(f"refused {module}.{name}")
+    return Plain(io.BytesIO(data)).load()
+
+
+def _finding_row(f) -> tuple:
+    return tuple(getattr(f, name) for name in _FINDING_FIELDS)
+
+
+def _finding_from_row(row) -> "Finding":
+    return Finding(*row)
+
+
+def _change_row(fc) -> tuple:
+    return tuple(getattr(fc, name) for name in _CHANGE_FIELDS)
+
+
+def _change_from_row(row) -> "FileChange":
+    return FileChange(*row)
+
+
+def _pool_send(stream, payload: bytes) -> None:
+    stream.write(len(payload).to_bytes(4, "little") + payload)
+    stream.flush()
+
+
+def _pool_recv(stream) -> bytes:
+    def exactly(n):
+        data = stream.read(n) if n else b""
+        if len(data) != n:
+            raise EOFError("the other end closed the pipe")
+        return data
+    size = int.from_bytes(exactly(4), "little")
+    if size > 1 << 30:
+        raise ValueError("a message is too large")
+    return exactly(size)
+
+
+def _pool_init(ctx) -> dict:
+    """What a worker is told once: the resolved configuration and everything that shapes the per-file rules, who is checked
+    included (a worker never looks for the provenance itself)."""
+    return {"cfg": ctx.cfg.data, "problems": list(ctx.cfg.problems), "origin": ctx.cfg.origin, "path": ctx.cfg.path,
+            "provenance": tuple(ctx.provenance), "strict": bool(ctx.strict), "deep": bool(ctx.deep), "full": bool(ctx.full),
+            "mode": ctx.mode, "base": ctx.base, "head": ctx.head, "merge": bool(ctx.merge), "label": ctx.label,
+            "room": _probe_room() - POOL_ROOM_MARGIN}
+
+
+class _WorkerRepo:
+    """The repository as a worker sees it: the bytes of the blobs of the file it is checking and nothing else."""
+
+    def __init__(self):
+        self.blobs = {}
+
+    def read(self, spec):
+        if spec not in self.blobs:
+            raise KeyError(f"a worker was not sent {spec!r}")
+        return self.blobs[spec]
+
+    def __getattr__(self, name):
+        raise AttributeError(f"a worker has no repository ({name})")
+
+
+def _worker_context(init) -> "Context":
+    cfg = Config(init["cfg"], init["problems"], init["origin"], init["path"])
+    ctx = Context(_WorkerRepo(), cfg, [], mode=init["mode"], base=init["base"], head=init["head"],
+                  provenance=tuple(init["provenance"]), registry=None, merge=init["merge"], label=init["label"],
+                  results=ResultCache(enabled=False), full=init["full"], deep=init["deep"], no_cache=True,
+                  strict=init["strict"])
+    ctx.room, ctx.room_limits = init["room"], {}
+    return ctx
+
+
+_WORKER_SLOTS = {
+    "provider": lambda ctx, fc: _provider_pass(ctx, fc, ""),
+    "secrets": lambda ctx, fc: _secrets_file(ctx, fc, ""),
+    "suppressions": lambda ctx, fc: _suppressions_file(ctx, fc),
+    "code_lines": lambda ctx, fc: _code_lines_file(ctx, fc),
+    "lang": lambda ctx, fc: _lang_file(ctx, fc, _lang_spec(fc)),
+    "python": lambda ctx, fc: _python_file(ctx, fc),
+}
+
+
+def _parse_fault(text):
+    """AIGATE_TEST_WORKER_FAULT: "raise" | "crash" | "transient" | "sleep", optionally ":<path>" (else every file). For tests."""
+    kind, _, path = (text or "").partition(":")
+    return (kind, path or None) if kind in ("raise", "crash", "transient", "sleep") else None
+
+
+def _worker_file(ctx, item, fault) -> tuple:
+    """(index, error or None, [(slot, finding rows, notes)], parse failures) of one file's slots, in the serial order."""
+    idx, row, new_data, old_data, slots = item
+    fc = _change_from_row(row)
+    ctx.repo.blobs = {spec: data for spec, data in ((fc.new_spec, new_data), (fc.old_spec, old_data)) if spec is not None}
+    ctx.changes = [fc]
+    for memo in (ctx._texts, ctx._asts, ctx._lex, ctx._path_flags, ctx.cache, ctx.lang_notes, ctx.captures):
+        memo.clear()
+    ctx.parse_failures = set()
+    out = []
+    hits = RECURSION_HITS[0]
+    hit = fault is not None and fault[1] in (None, fc.path)
+    try:
+        if hit and fault[0] == "crash":
+            os._exit(3)
+        if hit and fault[0] == "sleep":
+            time.sleep(120)
+        for slot in slots:
+            notes = []
+            ctx.captures.append(notes)
+            try:
+                if hit and fault[0] == "raise":
+                    raise RuntimeError("injected fault")
+                found = _with_room(ctx.room, _WORKER_SLOTS[slot], ctx, fc, memo=ctx.room_limits)
+            finally:
+                ctx.captures.pop()
+            out.append((slot, [_finding_row(f) for f in found], notes))
+        if hit and fault[0] == "transient":
+            ctx.parse_failures.add((fc.path, "new", "injected"))
+        if RECURSION_HITS[0] != hits:                       # a rule met the end of its room (and went on): the main process has more
+            return idx, "RecursionError: a rule ran out of room", [], []
+    except Exception as e:                                  # whatever went wrong, the parent computes this file itself
+        return idx, f"{type(e).__name__}: {e}"[:300], [], []
+    return idx, None, out, sorted(ctx.parse_failures, key=repr)
+
+
+def worker_main(argv) -> int:
+    """The hidden entry of a worker (`aigate_lite.py --aigate-worker-v1 <sha256 of the source>`): say hello, take the
+    configuration, then answer batches of files until the parent closes the pipe. It ignores Ctrl-C (the parent stops it) and
+    never prints on the protocol's stream. A watcher thread owns the input pipe: the moment the parent closes it or goes away
+    (killed, crashed: the operating system closes its end), the process exits, also in the middle of a file."""
+    import queue
+    import signal
+    import threading
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    inp, out = sys.stdin.buffer, sys.stdout.buffer
+    sys.stdout = sys.stderr
+    messages = queue.Queue()
+
+    def watch():
+        try:
+            while True:
+                messages.put(_pool_recv(inp))
+        except (EOFError, OSError, ValueError):             # the parent closed the pipe or went away: nothing left to do
+            os._exit(0)
+    threading.Thread(target=watch, daemon=True).start()
+    try:
+        _pool_send(out, _pool_dumps((WORKER_PROTOCOL, _source_sha(), __version__, sys.version, os.getpid())))
+        init = _pool_loads(messages.get())
+        ctx, fault = _worker_context(init), _parse_fault(init.get("fault"))
+        while True:
+            batch = _pool_loads(messages.get())
+            rows = [_worker_file(ctx, item, fault) for item in batch]
+            delta = {k: v for k, v in PROFILE.items() if k not in ("git_calls", "blobs_read") and v}
+            for k in delta:
+                del PROFILE[k]
+            _pool_send(out, _pool_dumps((rows, delta)))
+    except (EOFError, OSError, ValueError):                 # the parent went away while this process was writing
+        pass
+    os._exit(0)
+
+
+def _worker_argv(sha) -> list:
+    """The interpreter command of a worker: isolated (no PYTHON* variable, no user site, nothing from the script's folder or
+    the working directory), no bytecode written, and the flags that change what the per-file rules compute carried over."""
+    f = sys.flags
+    cmd = [sys.executable, "-I", "-B"] + ["-S"] * f.no_site + ["-" + "O" * f.optimize] * (f.optimize > 0)
+    options = dict(sys._xoptions)
+    options["utf8"] = str(f.utf8_mode)
+    options["int_max_str_digits"] = str(sys.get_int_max_str_digits())
+    for key, value in options.items():
+        cmd += ["-X", key if value is True else f"{key}={value}"]
+    for warning in sys.warnoptions:
+        cmd += ["-W", warning]
+    return cmd + [os.path.abspath(__file__), WORKER_FLAG, sha]
+
+
+class _Pool:
+    """The workers of one audit: one supervising thread per worker process, taking batches of files from a queue (the
+    largest first) and keeping the answers by file. Nothing here decides anything about a finding."""
+
+    def __init__(self, workers, sha, init):
+        import queue
+        import threading
+        self.n, self.sha, self.init_bytes = workers, sha, _pool_dumps(init)
+        self.queue = queue.Queue(maxsize=workers * POOL_QUEUE_BATCHES)
+        self.lock = threading.Lock()
+        self.threading = threading
+        self.results, self.procs, self.errors = {}, [None] * workers, []
+        self.ready = [threading.Event() for _ in range(workers)]
+        self.good = [False] * workers
+        self.mismatch = self.protocol_error = None
+        self.delta, self.hello_ms = Counter(), 0
+        self.stop = False
+
+    def supervise(self, i) -> None:
+        import pickle
+        proc = None
+        try:
+            started = time.monotonic()
+            kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+            proc = subprocess.Popen(_worker_argv(self.sha), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=None if DEBUG else subprocess.DEVNULL, **kw)
+            self.procs[i] = proc
+            hello = _pool_loads(_pool_recv(proc.stdout))
+            if tuple(hello[:4]) != (WORKER_PROTOCOL, self.sha, __version__, sys.version):
+                self.mismatch = "a worker runs other source than this process"
+                return
+            _pool_send(proc.stdin, self.init_bytes)
+            self.hello_ms = max(self.hello_ms, int((time.monotonic() - started) * 1000))
+            self.good[i] = True
+            self.ready[i].set()
+            while not self.stop:
+                batch = self.queue.get()
+                if batch is None:
+                    break
+                _pool_send(proc.stdin, _pool_dumps(batch))
+                rows, delta = _pool_loads(_pool_recv(proc.stdout))
+                with self.lock:
+                    for row in rows:
+                        self.results[row[0]] = row
+                    self.delta.update(delta)
+        except pickle.UnpicklingError as e:
+            self.protocol_error = str(e)
+        except BaseException as e:                          # a worker that cannot be started or died: its files go to the parent
+            self.errors.append(f"{type(e).__name__}: {e}")
+        finally:
+            self.ready[i].set()
+            self._finish(proc)
+
+    @staticmethod
+    def _close(stream) -> None:
+        try:
+            stream.close()
+        except (OSError, ValueError):                       # already closed, or the other end is gone
+            pass
+
+    @staticmethod
+    def _wait_for(proc, seconds) -> bool:
+        """True when the process ended within `seconds`."""
+        try:
+            proc.wait(timeout=max(0.0, seconds))
+            return True
+        except subprocess.TimeoutExpired:
+            return False
+
+    def _finish(self, proc) -> None:
+        if proc is None:
+            return
+        self._close(proc.stdin)
+        if not self._wait_for(proc, 5):
+            proc.kill()
+            proc.wait()
+        self._close(proc.stdout)
+
+    def abort(self) -> None:
+        """Ctrl-C or an error in the parent: close every worker's input, kill what is still running after a second, wait."""
+        import queue
+        self.stop = True
+        while True:                                          # the queue is bounded: make room, so that the stop never waits
+            try:
+                self.queue.get_nowait()
+            except queue.Empty:
+                break
+        for _ in range(self.n):
+            try:
+                self.queue.put_nowait(None)
+            except queue.Full:                               # a supervisor refilled it: it sees `stop` after its batch
+                break
+        procs = [p for p in self.procs if p is not None]
+        for p in procs:
+            self._close(p.stdin)
+        deadline = time.monotonic() + 1.0
+        for p in procs:
+            self._wait_for(p, deadline - time.monotonic())
+        for p in procs:
+            if p.poll() is None:
+                p.kill()
+        for p in procs:
+            self._wait_for(p, 10)
+
+
+def _wait(event, seconds=None) -> bool:
+    """Wait for a threading event in slices, so that Ctrl-C is seen on every platform."""
+    deadline = None if seconds is None else time.monotonic() + seconds
+    while not event.wait(0.05):
+        if deadline is not None and time.monotonic() > deadline:
+            return False
+    return True
+
+
+def _pool_plan(ctx) -> list:
+    """[(file, slots)] the workers should compute: for every file the slots the checker loops will ask for, minus what the
+    result cache holds (an agent reads no cache: every slot). A file that only has the provider-key pass left is not sent."""
+    code = {id(fc) for fc in ctx.code_changes(CODE_EXTS)}
+    py = {id(fc) for fc in ctx.code_changes(PY_EXTS)}
+    plan = []
+    for fc in ctx.changes:
+        slots = []
+        if _secrets_wanted(fc):
+            slots += ["provider", "secrets"]
+        if id(fc) in code:
+            slots += ["suppressions", "code_lines"]
+            if _lang_spec(fc) is not None:
+                slots.append("lang")
+        if id(fc) in py:
+            slots.append("python")
+        slots = [s for s in slots if s == "provider" or not ctx.results.probe(s, ctx, fc)]
+        if any(s != "provider" for s in slots):
+            plan.append((fc, slots))
+    return plan
+
+
+def pool_prefetch(ctx, jobs, source, env, verbose) -> int:
+    """Start the workers for this audit when it is worth it and fill ctx.prefetched; returns the number of workers that
+    ran (0: everything is computed in this process, which is always correct). Raises only KeyboardInterrupt and the like."""
+    def say(text):
+        if verbose:
+            print(f"aigate-lite: parallel audit: {text}", file=sys.stderr)
+    import queue
+    try:
+        if ctx.agent:
+            say("off (AI agent: an agent's audit always runs in one process)")
+            return 0
+        why = f"{jobs} job, from {source}" if jobs <= 1 else pool_unavailable()
+        if why:
+            say(f"off ({why})")
+            return 0
+        try:
+            minimum = max(0, int(env.get("AIGATE_POOL_MIN_FILES", POOL_MIN_FILES)))
+        except ValueError:
+            minimum = POOL_MIN_FILES
+        plan = _pool_plan(ctx)
+        if not plan or len(plan) < minimum:
+            say(f"off ({len(plan)} files to check; a pool starts at {minimum})")
+            return 0
+        sha = _source_sha()
+        if sha is None:
+            say("off (cannot read this program's source)")
+            return 0
+        workers = max(1, min(jobs, -(-len(plan) // POOL_FILES_PER_WORKER)))
+        init = {**_pool_init(ctx), "fault": env.get("AIGATE_TEST_WORKER_FAULT", "")}
+        if init["room"] + POOL_ROOM_MARGIN < POOL_MIN_ROOM:
+            say("off (little stack left in this process)")
+            return 0
+        pool = _Pool(workers, sha, init)
+        threads = [pool.threading.Thread(target=pool.supervise, args=(i,), daemon=True) for i in range(workers)]
+        try:
+            for t in threads:
+                t.start()
+            started_at = time.monotonic()
+
+            said = []
+
+            def announce() -> None:
+                """Say once, as soon as every worker is up (not when the last batch is queued: that waits for the workers)."""
+                if not said and all(e.is_set() for e in pool.ready) and any(pool.good) and not (pool.mismatch or pool.protocol_error):
+                    said.append(True)
+                    up = [p for p, ok in zip(pool.procs, pool.good) if ok and p is not None]
+                    say(f"{len(up)} workers (pids {', '.join(str(p.pid) for p in up)})")
+
+            def offer(item) -> bool:
+                """Queue a batch (None: a worker's end); waits while the workers are busy, gives up when none can take it."""
+                while True:
+                    announce()
+                    try:
+                        pool.queue.put(item, timeout=0.05)
+                        return True
+                    except queue.Full:
+                        pass
+                    if pool.mismatch or pool.protocol_error or not any(t.is_alive() for t in threads) or (
+                            not any(pool.good) and time.monotonic() - started_at > POOL_READY_SECONDS):
+                        return False
+
+            order = sorted(range(len(plan)), key=lambda i: -sum(len(t) for t in plan[i][0].added.values()))
+            size = max(1, min(POOL_BATCH_FILES, -(-len(plan) // (workers * 4))))
+            batch, weight, feeding = [], 0, True
+            for i in order:                                  # reading the blobs overlaps the workers' start
+                fc, slots = plan[i]
+                data = []
+                for spec in (fc.new_spec, fc.old_spec):
+                    # only the files the serial loops read: a document, data or config file is judged by its added lines
+                    blob = ctx.repo.read(spec) if spec is not None and fc.ext in CODE_EXTS else None
+                    data.append(None if blob is None or len(blob) > MAX_BYTES or b"\0" in blob[:8000] else blob)
+                batch.append((i, _change_row(fc), data[0], data[1], slots))
+                weight += sum(len(d) for d in data if d)
+                if len(batch) >= size or weight >= POOL_BATCH_BYTES:
+                    feeding = offer(batch)
+                    batch, weight = [], 0
+                    if not feeding:
+                        break
+            if feeding and batch:
+                feeding = offer(batch)
+            for _ in threads:
+                if not feeding or not offer(None):
+                    break
+            ready = all(_wait(e, POOL_READY_SECONDS) for e in pool.ready)
+            if not ready or pool.mismatch or pool.protocol_error or not any(pool.good):
+                reason = pool.mismatch or pool.protocol_error or "; ".join(pool.errors[:1]) or "a worker did not start in time"
+                pool.abort()
+                say(f"off ({reason})")
+                return 0
+            started = [p for p, ok in zip(pool.procs, pool.good) if ok and p is not None]
+            announce()
+            for t in threads:
+                while t.is_alive():
+                    t.join(0.05)
+        except BaseException:
+            pool.abort()
+            raise
+        if pool.protocol_error or pool.mismatch:
+            say(f"off ({pool.protocol_error or pool.mismatch})")
+            return 0
+        fallback = 0
+        for i, (fc, slots) in enumerate(plan):
+            row = pool.results.get(i)
+            try:
+                ok = row is not None and row[1] is None and not row[3] and [s for s, _f, _n in row[2]] == slots
+                entries = {(s, "", id(fc)): (fc, rows, notes) for s, rows, notes in row[2]} if ok else {}
+            except (TypeError, ValueError, IndexError):
+                ok = False
+            if ok:
+                ctx.prefetched.update(entries)
+            else:
+                fallback += 1
+        PROFILE["pool_workers"] += len(started)
+        PROFILE["pool_files"] += len(plan)
+        PROFILE["pool_fallback_files"] += fallback
+        PROFILE["pool_hello_ms"] = max(PROFILE["pool_hello_ms"], pool.hello_ms)
+        for key, value in pool.delta.items():
+            PROFILE[key] += value
+        if fallback:
+            say(f"{fallback} files were checked again in this process (a worker failed on them)")
+        return len(started)
+    except Exception as e:                                   # never a reason to fail: one process does it all
+        ctx.prefetched.clear()
+        say(f"off ({type(e).__name__}: {e})")
+        return 0
+
+
 def run_check(args, env, collect=False):
     """Run the gate and print the report; with collect=True return the Result instead (int when nothing ran)."""
     started = time.monotonic()
@@ -10345,6 +11037,8 @@ def run_check(args, env, collect=False):
         print(f"aigate-lite: {cache_off_note}", file=sys.stderr)
     findings, notes, stats, label = [], [], Counter(), runs[0][0] if len(runs) == 1 else f"push ({len(runs)} refs)"
     provenance, cfg = quick, pre
+    jobs, jobs_source = resolve_jobs(getattr(args, "jobs", None), pre["gate"], env) if full else (1, "")
+    pool_workers = 0
     baseline_pending = False
     any_agent, on_push_path, per_run, note_source = False, False, [], None
     for run_label, base, head, commits, baseline_from in runs:
@@ -10430,6 +11124,8 @@ def run_check(args, env, collect=False):
         findings += version_findings(cfg)
         # an internal error is a block; `fail_closed = false` softens it for a person only: never a silent pass for an AI agent
         fail_action = "block" if cfg["gate"].get("fail_closed", True) or provenance[0] == "agent" else "warn"
+        ran = pool_prefetch(ctx, jobs, jobs_source, env, args.verbose) if full else 0
+        pool_workers = max(pool_workers, ran)
         for checker in CHECKERS:
             if head is not None and not full and checker.name in SECRET_CHECKERS:
                 continue                               # scanned commit by commit below
@@ -10441,6 +11137,9 @@ def run_check(args, env, collect=False):
             except Exception as e:                     # one broken checker must not hide the others
                 findings.append(make("gate.error", "(gate)", None, f"{checker.name} failed: {type(e).__name__}: {e}",
                                      action=fail_action, key=checker.name))
+        if ran:
+            PROFILE["pool_unused"] += len(ctx.prefetched)      # slots a worker computed that no loop asked for (a test asserts 0)
+            ctx.prefetched.clear()
         if args.verbose:
             notes += [n for n in ctx.lang_notes if n not in notes]
         if head is not None:
@@ -10492,7 +11191,7 @@ def run_check(args, env, collect=False):
     res = Result(findings, verdict, escalated, risk, provenance, label,
                  {"files": stats["files"], "added": stats["added"], "removed": stats["removed"],
                   "seconds": stats["seconds"]}, cfg.origin, notes, baseline_pending=baseline_pending,
-                 from_cache=0 if any_agent else results.from_cache())
+                 from_cache=0 if any_agent else results.from_cache(), jobs=pool_workers)
     if getattr(args, "deep", False):
         res.extra["review"] = final_ctx.cache.get("review")
         if full:
@@ -11298,6 +11997,7 @@ def detect_project(root, files) -> ProjectInfo:
         try:
             pkg = json.loads(_read_small(root, "package.json") or "{}")
         except (ValueError, RecursionError):
+            _recursion_hit()
             pkg = {}
         script = ((pkg.get("scripts") or {}) if isinstance(pkg, dict) else {}).get("test")
         deps = {**(pkg.get("dependencies") or {}), **(pkg.get("devDependencies") or {})} if isinstance(pkg, dict) else {}
@@ -12261,6 +12961,18 @@ def _doctor_commands(repo, cfg):
                   "review them, then run: aigate-lite trust")
 
 
+def _doctor_jobs(cfg, env):
+    """The worker processes of a big audit: the setting, what it resolves to here, and where the setting came from."""
+    why = pool_unavailable()
+    if why:
+        return _check("jobs", "ok", f"unavailable ({why}); audits run in one process")
+    setting, source = jobs_choice(None, cfg["gate"], env)
+    n = jobs_for(setting)
+    return _check("jobs", "ok", f"{setting} -> {n} (from {source}); a pool starts at {POOL_MIN_FILES} files to check, "
+                  "only for audit and check --all and never for an AI agent"
+                  + ("; opt in with --jobs N, AIGATE_JOBS or [gate] jobs" if n == 1 else ""))
+
+
 def _doctor_cache(cfg, repo=None, env=None):
     path = os.path.abspath(default_cache_dir())
     env = os.environ if env is None else env
@@ -12431,7 +13143,7 @@ def doctor_report(env, offline=False, fetch=None) -> list:
         cfg = load_config(repo, "worktree")
         checks += [_doctor_hooks(repo, hooks_dir), _doctor_hook_manager(repo), _doctor_version(repo),
                    _doctor_install(repo, cfg, hooks_dir), _doctor_config(cfg), _doctor_commands(repo, cfg), _doctor_cache(cfg, repo, env),
-                   _doctor_baseline(repo)]
+                   _doctor_jobs(cfg, env), _doctor_baseline(repo)]
         scope = load_scope(repo)
         checks.append(_check("scope", "ok", "task scope: " + ", ".join(scope) if scope else
                              "no task scope set (every path is in scope)"))
@@ -12528,6 +13240,8 @@ def build_parser():
     c.add_argument("--cache", action="store_true",
                    help="use the result cache (remembers files found clean; off unless [gate] cache = true, or \"audit\" for an audit)")
     c.add_argument("--no-cache", action="store_true", help="ignore the local lookup and result caches")
+    c.add_argument("--jobs", type=_jobs_arg, metavar="N", default=None,
+                   help="with --all: worker processes for a big audit (auto or 1 to 8; 1 is one process; default [gate] jobs)")
     c.add_argument("--no-commands", action="store_true", help="skip [[commands]] from the config")
     c.add_argument("--config", help="use this config file instead of .aigate/lite.toml")
     c.add_argument("-q", "--quiet", action="store_true", help="print only problems that stop the commit")
@@ -12543,6 +13257,8 @@ def build_parser():
     a.add_argument("--format", choices=("text", "json", "github", "sarif", "agent"), default="text")
     a.add_argument("--offline", action="store_true", help="skip registry lookups")
     a.add_argument("--no-cache", action="store_true", help="ignore the local lookup and result caches")
+    a.add_argument("--jobs", type=_jobs_arg, metavar="N", default=None,
+                   help="worker processes for a big audit (auto or 1 to 8; 1 is one process; default [gate] jobs)")
     a.add_argument("--no-commands", action="store_true", help="skip [[commands]] from the config")
     a.add_argument("--config", help="use this config file instead of .aigate/lite.toml")
     a.add_argument("-q", "--quiet", action="store_true", help="print only problems that stop the commit")
@@ -12627,6 +13343,9 @@ def silence_stdout() -> None:
 
 
 def main(argv=None) -> int:
+    args_in = sys.argv[1:] if argv is None else argv
+    if len(args_in) == 2 and args_in[0] == WORKER_FLAG:         # a worker of the parallel audit (see worker_main)
+        return worker_main(args_in[1:])
     for stream in (sys.stdout, sys.stderr):
         # A pipe on Windows uses the ANSI code page (cp1252), which cannot encode the → and · the text
         # report prints; replace those characters instead of crashing.
@@ -12634,7 +13353,8 @@ def main(argv=None) -> int:
                 and hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
     argv = list(sys.argv[1:] if argv is None else argv)
-    debug = "--debug" in argv or os.environ.get("AIGATE_DEBUG") == "1"
+    global DEBUG
+    debug = DEBUG = "--debug" in argv or os.environ.get("AIGATE_DEBUG") == "1"
     argv = [a for a in argv if a != "--debug"]
     if not argv or argv[0].startswith("-") and argv[0] not in ("-h", "--help", "--version"):
         argv = ["check", *argv]

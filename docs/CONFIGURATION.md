@@ -52,6 +52,28 @@ dropped. A cache folder inside the repository turns the cache off for the run. A
 cache and creates no folder or key for it (see [AI_AGENTS.md](AI_AGENTS.md)). `doctor` shows whether it is on, and how to turn it
 on when it is off; it creates nothing.
 
+Parallel audit (opt in): `[gate] jobs = 1` is the default, one process, as before workers existed. `[gate] jobs = "auto"` | a whole
+number, `--jobs N` (on `audit` and `check`) and the `AIGATE_JOBS` environment variable choose how many worker processes a big
+audit may use; the order is `--jobs`, then `AIGATE_JOBS`, then `[gate] jobs`, then the default `1`. `"auto"` is the usable CPUs, at
+most 8; a number above 8 is used as 8. An AI agent's run never starts workers, whatever these say (`-v` says "AI agent"). A bad
+`--jobs` is an error, a bad `AIGATE_JOBS` is ignored with a note, and a bad `[gate] jobs` is reported as `gate.config_invalid`
+(a team that still runs 0.7 sees `jobs` as an unknown key there: give those people `AIGATE_JOBS` or `--jobs` instead). Only `audit` and
+`check --all` use workers, and only when at least 64 files have something left to check (files the result cache already holds
+are not counted, and the provider-key pass alone does not count); with fewer, with `--jobs 1`, or when workers cannot be started
+(a frozen program, no script file) everything runs in the one process, and the commit hook, `--range` and `--push` always do.
+There is at most one worker for every 32 files. The output is the same bytes whatever the number of jobs (`stats.seconds` and the
+text report's elapsed time aside; the text header adds `(N jobs)` only when workers ran), with the result cache off, cold and warm. A worker is a second Python process started with `-I -B` (no `PYTHON*` variable, no user site,
+nothing from the script's folder, no bytecode written) that checks only the files it is sent and writes nothing; if it fails, dies
+or gives up on a file, the main process checks that file itself, so nothing is lost. A worker exits at once when the main process
+goes away (killed or crashed), also in the middle of a file. One job runs exactly the code of a release without workers. Python's
+recursion limit counts the whole stack, so a worker is given strictly less room than the main process has where the rules run
+(measured at the start, minus at least 150 frames), and a file on which any rule met a RecursionError, raised or caught, is
+computed again by the main process: a file nested close to the limit gets the answer of one job whatever the number of jobs.
+`-v` says on stderr whether workers ran;
+`AIGATE_PROFILE=1` adds `pool_*` counters; `doctor` shows what `jobs` resolves to. For tests, `AIGATE_POOL_MIN_FILES` lowers the
+64-file start (parent only) and `AIGATE_TEST_WORKER_FAULT` makes workers fail on purpose.
+See [PERF.md](PERF.md) for what it gains.
+
 Start-up (hooks): a hook installed in path or vendored mode (`install` or `install --vendor`) runs the gate through a
 small loader that keeps the compiled code of the gate in
 `<cache dir>/pycache` (`%LOCALAPPDATA%\aigate-lite\pycache` on Windows, `$XDG_CACHE_HOME/aigate-lite/pycache` or

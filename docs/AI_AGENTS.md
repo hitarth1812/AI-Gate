@@ -28,6 +28,15 @@ like your hooks or `.aigate/lite.toml`, and an agent that hides its provenance r
 that. For an audit you rely on, leave the cache off (the default), use `--no-cache`, or run CI on a fresh runner. The unsigned
 registry lookup cache is still read by agents (`--no-cache` stops it).
 
+## The parallel audit and agents
+
+A big `audit` or `check --all` can run its per-file rules in worker processes when a person opts in (see
+[CONFIGURATION.md](CONFIGURATION.md)). An AI agent's run never does: whatever `--jobs`, `AIGATE_JOBS` or `[gate] jobs` say, an
+agent is checked in one process (`-v` prints the reason), so there is no second code path to be softer or harder for an agent.
+Whatever is softer for a person than for an agent is applied in the main process. The evaluation compares every training case
+with 1 job and with 4 as a person, and as an agent it compares the serial run with itself. A worker writes no file, reads no cache
+and creates no folder; an agent's run reads and writes no result cache.
+
 ## Using with AI coding agents
 
 `--format agent` prints a short, ASCII-only, stable report an agent can act on line by line:

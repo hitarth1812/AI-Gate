@@ -7,6 +7,7 @@ fail_closed = true        # if a check crashes, stop the commit instead of passi
 offline = "warn"          # registry unreachable: warn | block | skip
 max_seconds = 20          # time budget for registry lookups
 cache = false             # remember files the per-file checks found clean (same as --cache); off by default
+# jobs = 1               # worker processes for a big audit: 1 (default, one process), 2 to 8, or "auto"; --jobs N or AIGATE_JOBS override it; never for an AI agent. 0.7 reports this key as unknown.
 # requires = ">=0.4,<0.5" # the aigate-lite versions this team uses: older blocks with an upgrade command, newer warns.
 #                         # Release numbers only (>=, <=, >, <, ==, !=, ~=). An AI agent's commit is judged by the HEAD copy.
 

@@ -31,7 +31,7 @@ Start-up as a multiple of `python -c pass` (same run): origin/main 4.31x, new 3.
 
 Measured 2026-12-07T12:38:42 on Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.39, Python 3.12.3, `--offline`, warm OS cache. Command:
 
-    python bench/bench.py --against origin/main --pairs 40 --budget 20 --markdown docs/PERF.md --section 'Linux under WSL2 (Ubuntu, Python 3.12.3; not the reference runner)'
+    python bench/bench.py --against origin/main --pairs 40 --budget 20 --markdown docs/PERF.md --section 'Linux under WSL2 (Ubuntu, Python 3.14.10; not the reference runner)'
 
 ### Attempt 1 (40 pairs per row): PASS
 
@@ -52,7 +52,7 @@ Start-up as a multiple of `python -c pass` (same run): origin/main 5.28x, new 4.
 
 ## Audit result cache (AUDIT-100K)
 
-Measured 2026-12-10T23:24:58 on Windows-11-10.0.26300-SP0, Python 3.12.10, `check --all --cache --offline`, medians of 5 runs, warm OS cache. Command:
+Measured 2026-12-11T01:43:22 on Windows-11-10.0.26300-SP0, Python 3.12.10, `check --all --cache --offline`, medians of 5 runs, warm OS cache. Command:
 
     python bench/bench.py --audit-100k 5 --markdown docs/PERF.md
 
@@ -60,16 +60,52 @@ A generated repository of about 100,000 lines (Python, JavaScript and Go in equa
 
 | row | median s | p95 s |
 |---|---:|---:|
-| AUDIT-100K-nocache | 12.55 | 14.83 |
-| AUDIT-100K-cold | 14.08 | 15.08 |
-| AUDIT-100K-warm | 5.21 | 9.80 |
+| AUDIT-100K-nocache | 6.98 | 7.27 |
+| AUDIT-100K-cold | 7.47 | 7.81 |
+| AUDIT-100K-warm | 3.24 | 6.57 |
+| AUDIT-100K-j1 | 6.66 | 6.93 |
+| AUDIT-100K-j2 | 4.24 | 4.32 |
+| AUDIT-100K-j4 | 3.24 | 3.29 |
+| AUDIT-100K-j8 | 3.38 | 3.41 |
 
-Cold against off: +12.2%. Warm against off: -58.5% (5.21 s). The fixture has no findings, so every file can be answered from
-the cache; the p95 of the warm row (9.80 s) is its first run, and the machine was noisy (an earlier run of the same command the
-same day gave 6.38 s, 7.01 s and 3.16 s).
+Cold against off: +7.0%. Warm against off: -53.6% (3.24 s).
 
-The same three runs on this repository (`py check --all --cache --offline --no-commands --format json`, with `--no-cache`, with
-a fresh `AIGATE_CACHE_DIR` per run, and with a warm one; medians of 5): 19.44 s, 19.39 s and 12.30 s. This repository has
-findings in many files, and a file with any finding is checked again on every run (the cache stores only clean verdicts), so
-warm is about 63% of the uncached time here, and cold costs nothing measurable. How much the cache helps depends on how many
-files are clean: it is off by default for that reason.
+The jN rows are `check --all --no-cache --jobs N`; their JSON is byte-identical (the run stops otherwise). Against one job: j2 1.57x, j4 2.05x, j8 1.97x.
+
+With workers that get less recursion room than the main process, exit when it is killed and read ahead a bounded amount (and one job
+unchanged from a release without workers), a run of `bench/bench.py --audit-100k 3` gave j1 7.75 s, j2 4.33 s, j4 3.62 s and j8
+3.73 s (medians; j4 is 2.14x j1), so the table above still stands.
+
+The nocache, cold and warm rows run with `--jobs 1`, so they stay about the cache. The default for `[gate] jobs` is `1` (workers are
+opt in with `--jobs N`, `AIGATE_JOBS` or `"auto"`, and never run for an AI agent); the rows below say what opting in gains: on this Windows machine (20 threads) 4 jobs ran the 100,000-line audit in 3.24 s
+against 6.66 s for 1 (p95 3.29 s against 6.93 s: the ranges do not overlap), so there was no reason to hold `auto` back on Windows. 8 jobs gain nothing over 4 here (3.38 s). Starting the workers takes time: the longest
+time from starting a worker to its hello, over 5 audits of this repository, was 250 ms with 4 jobs and 328 ms with 8 (the
+`pool_hello_ms` counter of `AIGATE_PROFILE=1`), which is why an audit below 64 files with something to check stays in one process.
+
+This repository (the tool, its tests, docs and evaluation corpus; `AIGATE_PROVENANCE=human py aigate_lite.py check --all
+--offline --no-commands --no-cache --format json --jobs N`, 5 runs each, median and slowest run): 1 job 11.79 s and 12.00 s,
+2 jobs 8.05 s and 8.09 s, 4 jobs 7.96 s and 8.06 s, 8 jobs 7.99 s and 8.14 s (6 workers: one per 32 files). The gain stops at
+about 1.5x because the main process still does the diff, the blob reads, the test-file, duplicate-block and policy checks, and
+the replay; only the six per-file rules run in the workers.
+
+## Audit result cache and parallel audit under WSL2 (Ubuntu, Python 3.14.10; not the reference runner)
+
+Measured 2026-12-10T20:17:06 on Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.39, Python 3.14.10, `check --all --cache --offline`, medians of 5 runs, warm OS cache. Command:
+
+    python bench/bench.py --audit-100k 5 --markdown docs/PERF.md --section 'Audit result cache and parallel audit under WSL2 (Ubuntu, Python 3.14.10; not the reference runner)'
+
+A generated repository of about 100,000 lines (Python, JavaScript and Go in equal parts). Off is `--no-cache`; cold is a fresh cache folder on every run (the cost of writing the entries); warm is the second and later runs. The cache is off by default; the result cache stores clean verdicts only, so a file with any finding is checked again on every run.
+
+| row | median s | p95 s |
+|---|---:|---:|
+| AUDIT-100K-nocache | 4.40 | 4.42 |
+| AUDIT-100K-cold | 4.74 | 4.84 |
+| AUDIT-100K-warm | 1.94 | 2.10 |
+| AUDIT-100K-j1 | 4.47 | 4.58 |
+| AUDIT-100K-j2 | 2.96 | 3.06 |
+| AUDIT-100K-j4 | 2.21 | 2.28 |
+| AUDIT-100K-j8 | 2.11 | 2.15 |
+
+Cold against off: +7.7%. Warm against off: -55.9% (1.94 s).
+
+The jN rows are `check --all --no-cache --jobs N`; their JSON is byte-identical (the run stops otherwise). Against one job: j2 1.51x, j4 2.02x, j8 2.12x.

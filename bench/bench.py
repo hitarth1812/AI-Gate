@@ -243,6 +243,7 @@ def init_polyglot(repo, n):
 
 
 AUDIT_100K_VERSION = "1"        # bump when the generated content changes
+AUDIT_100K_JOBS = (1, 2, 4, 8)  # the worker counts of the AUDIT-100K-jN rows (information: no gate reads them)
 AUDIT_100K_LINES = 100_000      # Python, JavaScript and Go in equal parts (by lines)
 
 
@@ -281,7 +282,7 @@ def measure_audit_100k(script, runs, py) -> dict:
     import tempfile
     repo = build_audit_100k()
     env = {k: v for k, v in base_env().items() if k not in ("CI", "GITHUB_ACTIONS")}
-    cmd = [py, script, "check", "--all", "--cache", "--offline", "--no-commands", "--format", "json"]
+    cmd = [py, script, "check", "--all", "--cache", "--offline", "--no-commands", "--format", "json", "--jobs", "1"]   # one process: these rows are about the cache
     out = {}
     run_once(cmd + ["--no-cache"], repo, env)                        # warm the operating system's file cache
     out["AUDIT-100K-nocache"] = summarize([run_once(cmd + ["--no-cache"], repo, env)[0] for _ in range(runs)])   # --no-cache wins
@@ -302,6 +303,33 @@ def measure_audit_100k(script, runs, py) -> dict:
         out["AUDIT-100K-warm"]["counters"] = profile_counters(prof.stderr)
     finally:
         remove_tree(fresh)
+    out.update(measure_audit_jobs(script, runs, py, repo, env))
+    return out
+
+
+def measure_audit_jobs(script, runs, py, repo, env) -> dict:
+    """AUDIT-100K-jN rows: `check --all --no-cache --jobs N` for N in AUDIT_100K_JOBS. Every row's JSON (stats.seconds aside)
+    must be the same bytes as the one-job row's; a difference stops the run."""
+    cmd = [py, script, "check", "--all", "--offline", "--no-commands", "--no-cache", "--format", "json"]
+
+    def document(proc):
+        doc = json.loads(proc.stdout)
+        doc["stats"]["seconds"] = 0
+        return json.dumps(doc, indent=1)
+    out, expected = {}, None
+    for n in AUDIT_100K_JOBS:
+        samples = []
+        for i in range(runs):
+            ms, proc = run_once(cmd + ["--jobs", str(n)], repo, env)
+            samples.append(ms)
+            if i == 0:
+                got = document(proc)
+                expected = got if expected is None else expected
+                if got != expected:
+                    raise SystemExit(f"AUDIT-100K-j{n}: the JSON differs from the one-job run (the parallel audit must not change a byte)")
+        out[f"AUDIT-100K-j{n}"] = summarize(samples)
+        _, prof = run_once(cmd + ["--jobs", str(n)], repo, {**env, "AIGATE_PROFILE": "1"})
+        out[f"AUDIT-100K-j{n}"]["counters"] = {k: v for k, v in profile_counters(prof.stderr).items() if k.startswith("pool_")}
     return out
 
 
@@ -318,6 +346,11 @@ def write_audit_section(path, title, rows, runs, cmd):
             "| row | median s | p95 s |", "|---|---:|---:|"]
     body += [f"| {name} | {row['median_ms'] / 1000:.2f} | {row['p95_ms'] / 1000:.2f} |" for name, row in rows.items()]
     body += ["", f"Cold against off: {pct(cold, off)}. Warm against off: {pct(warm, off)} ({warm / 1000:.2f} s)."]
+    if "AUDIT-100K-j1" in rows:
+        one = rows["AUDIT-100K-j1"]["median_ms"]
+        body += ["", "The jN rows are `check --all --no-cache --jobs N`; their JSON is byte-identical (the run stops otherwise). "
+                 "Against one job: " + ", ".join(f"{k.rsplit('-', 1)[1]} {one / v['median_ms']:.2f}x" for k, v in rows.items()
+                                                  if k.startswith("AUDIT-100K-j") and k != "AUDIT-100K-j1") + "."]
     with open(path, encoding="utf-8") as fh:
         kept = re.split(r"(?m)^(?=## )", fh.read())
     text = "".join(part for part in kept if not part.startswith(f"## {title}\n")).rstrip() + "\n" + "\n".join(body) + "\n"

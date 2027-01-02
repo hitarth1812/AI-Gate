@@ -11,6 +11,18 @@
   compares both on every training case (`python eval/run.py --cache-compare`). `[gate] cache_max_mb = 50` (oldest entries are
   removed above it). `doctor` shows whether it is on (and how to turn it on), the entries and the size, and creates nothing.
   See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for what is stored and when an entry is used.
+- Parallel audit (opt in). `audit` and `check --all` can run the per-file rules (provider keys and secrets, suppressions, code lines,
+  language rules, Python rules) in worker processes when at least 64 files have something to check. The default is `[gate] jobs = 1`,
+  one process, the code of 0.7 byte for byte; `[gate] jobs = "auto"` (the usable CPUs, at most 8) | a number, `--jobs N` and
+  `AIGATE_JOBS` (in that order) opt in. An AI agent's run never starts workers, whatever these say. The output is the same bytes for
+  any number of jobs, with the result cache off, cold and warm (`stats.seconds` aside; the text header adds `(N jobs)` when workers
+  ran). A worker that fails, dies or gives up on a file loses nothing: the main process checks that file itself. A worker is given
+  strictly less recursion room than the main process has where the rules run, and a file on which any rule met a RecursionError is
+  computed again by the main process, so a file nested close to Python's limit gets the answer of one job. Workers run with `-I -B`,
+  write nothing, never read the cache and exit at once when the main process is killed. CI compares every training case with 1 job
+  and with 4 as a person (`python eval/run.py --jobs-compare 4`). `doctor` shows what `jobs` resolves to; `-v` says whether workers
+  ran. A team that still runs 0.7 sees `[gate] jobs` as an unknown key: use `AIGATE_JOBS` or `--jobs` for mixed teams. Measured
+  times are in [docs/PERF.md](docs/PERF.md); `bench/bench.py --audit-100k` has `AUDIT-100K-j1/j2/j4/j8` rows.
 - `bench/bench.py --audit-100k RUNS` times `check --all` over a generated 100,000-line repository with the cache off, cold and warm.
 - `AIGATE_NO_BYTECODE=1` turns bytecode reuse off for path and vendored hooks (for debugging).
 - `bench/bench.py`: the hook start-up row (`startup-hook`) is now measured on Windows too, `--against` also measures
