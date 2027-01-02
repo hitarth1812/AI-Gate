@@ -2,7 +2,7 @@
 
 **Stops AI-written code from cheating its way into your repo.** A free, local reviewer and commit gate for code written by AI coding tools: Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Cline and others.
 
-[![PyPI version](https://img.shields.io/pypi/v/aigate-lite)](https://pypi.org/project/aigate-lite/)
+[![PyPI version](https://img.shields.io/pypi/v/aigate-lite?cacheSeconds=3600)](https://pypi.org/project/aigate-lite/)
 [![Python versions](https://img.shields.io/pypi/pyversions/aigate-lite)](https://pypi.org/project/aigate-lite/)
 
 Say you ask an AI agent to make the tests pass, and it skips one test, deletes another and turns off certificate checks (real output, shortened):
