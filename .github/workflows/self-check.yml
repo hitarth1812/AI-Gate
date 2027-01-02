@@ -22,7 +22,7 @@ jobs:
         with:
           fetch-depth: 0                # the check compares with the base branch, so it needs the history
           persist-credentials: false
-      - uses: hitarth1812/AI-Gate@75f4d6b23528dac2facf26210988afb5a7a4dc44 # v0.9.0
+      - uses: hitarth1812/AI-Gate@d947a35dddc6d1c024d3bfac4018fa39dc5f0c64 # v1.0.0
         with:
-          version: "0.9.0"
-          sha256: 58e2f7113e3abc2599937acc33ce3cf0bca7f13f5f1a49b053e095133c6860a9
+          version: "1.0.0"
+          sha256: d556c8cf29654ab6f71af18b6181eb2290d392436fe552d09d55905365093bf4
