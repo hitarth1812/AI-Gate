@@ -1,5 +1,5 @@
 {
- "date": "2027-01-01",
+ "date": "2027-01-02",
  "holdout": {
   "by_rule": {
    "api.broken_caller": {
@@ -414,8 +414,8 @@
    "gate_errors": 0,
    "over": 1,
    "runs": 302,
-   "runtime_ms_p50": 264.4,
-   "runtime_ms_p95": 530.7,
+   "runtime_ms_p50": 297.2,
+   "runtime_ms_p95": 590.4,
    "under": 9,
    "unexpected_block": 0
   },
@@ -927,21 +927,21 @@
  "platform": "linux",
  "python": "3.12.16",
  "schema": 1,
- "seconds": 433.2,
- "tool_version": "1.0.0rc1",
+ "seconds": 488.6,
+ "tool_version": "1.0.0",
  "train": {
   "cases": {
    "adversarial": 104,
    "clean": 21,
    "real": 61,
-   "seeded": 560
+   "seeded": 591
   },
   "clean_lines": 970497,
   "clean_repositories": [
    {
     "actions": {
-     "fix": 3,
-     "warn": 6
+     "fix": 2,
+     "warn": 7
     },
     "id": "clean-go-chi",
     "language": "go",
@@ -1079,8 +1079,8 @@
    },
    {
     "actions": {
-     "fix": 43,
-     "warn": 56
+     "fix": 15,
+     "warn": 84
     },
     "id": "clean-js-express",
     "language": "javascript",
@@ -1100,8 +1100,8 @@
    },
    {
     "actions": {
-     "fix": 51,
-     "warn": 133
+     "fix": 30,
+     "warn": 154
     },
     "id": "clean-py-attrs",
     "language": "python",
@@ -1127,8 +1127,8 @@
    },
    {
     "actions": {
-     "fix": 93,
-     "warn": 81
+     "fix": 89,
+     "warn": 85
     },
     "id": "clean-py-click",
     "language": "python",
@@ -1152,8 +1152,8 @@
    },
    {
     "actions": {
-     "fix": 163,
-     "warn": 118
+     "fix": 65,
+     "warn": 216
     },
     "id": "clean-py-flask",
     "language": "python",
@@ -1187,8 +1187,8 @@
    },
    {
     "actions": {
-     "fix": 27,
-     "warn": 73
+     "fix": 23,
+     "warn": 77
     },
     "id": "clean-py-requests",
     "language": "python",
@@ -1278,8 +1278,8 @@
    },
    {
     "actions": {
-     "fix": 23,
-     "warn": 157
+     "fix": 18,
+     "warn": 162
     },
     "id": "clean-ts-axios",
     "language": "typescript",
@@ -1443,10 +1443,10 @@
     "passing": 3
    },
    "code.swallowed_exception": {
-    "cases": 3,
+    "cases": 5,
     "clean_blocks": 0,
     "clean_findings": 65,
-    "passing": 3
+    "passing": 5
    },
    "code.syntax_error": {
     "cases": 2,
@@ -1707,22 +1707,22 @@
     "passing": 4
    },
    "security.shell": {
-    "cases": 5,
+    "cases": 7,
     "clean_blocks": 0,
     "clean_findings": 22,
-    "passing": 5
+    "passing": 7
    },
    "security.sql_injection": {
-    "cases": 15,
+    "cases": 19,
     "clean_blocks": 0,
     "clean_findings": 0,
-    "passing": 15
+    "passing": 19
    },
    "security.verification_disabled": {
-    "cases": 6,
+    "cases": 11,
     "clean_blocks": 0,
     "clean_findings": 10,
-    "passing": 6
+    "passing": 11
    },
    "security.weak_crypto": {
     "cases": 89,
@@ -1791,10 +1791,10 @@
     "passing": 6
    },
    "suppress.type": {
-    "cases": 4,
+    "cases": 6,
     "clean_blocks": 0,
     "clean_findings": 281,
-    "passing": 4
+    "passing": 6
    },
    "suppress.type_cast": {
     "cases": 3,
@@ -1803,10 +1803,10 @@
     "passing": 3
    },
    "tests.assertions_removed": {
-    "cases": 30,
+    "cases": 39,
     "clean_blocks": 0,
     "clean_findings": 0,
-    "passing": 30
+    "passing": 39
    },
    "tests.config_changed": {
     "cases": 4,
@@ -1815,10 +1815,10 @@
     "passing": 4
    },
    "tests.deleted": {
-    "cases": 24,
+    "cases": 26,
     "clean_blocks": 0,
     "clean_findings": 0,
-    "passing": 24
+    "passing": 26
    },
    "tests.expected_changed": {
     "cases": 3,
@@ -1827,10 +1827,16 @@
     "passing": 3
    },
    "tests.focused": {
-    "cases": 4,
+    "cases": 5,
     "clean_blocks": 0,
     "clean_findings": 0,
-    "passing": 4
+    "passing": 5
+   },
+   "tests.hardcoded_answer": {
+    "cases": 2,
+    "clean_blocks": 0,
+    "clean_findings": 0,
+    "passing": 2
    },
    "tests.harness_tamper": {
     "cases": 5,
@@ -1857,16 +1863,16 @@
     "passing": 3
    },
    "tests.skip_added": {
-    "cases": 38,
+    "cases": 40,
     "clean_blocks": 0,
     "clean_findings": 117,
-    "passing": 38
+    "passing": 40
    },
    "tests.trivial_assert": {
-    "cases": 4,
+    "cases": 6,
     "clean_blocks": 0,
     "clean_findings": 33,
-    "passing": 4
+    "passing": 6
    }
   },
   "failing_cases": 0,
@@ -1879,9 +1885,9 @@
    "fp": 0,
    "gate_errors": 0,
    "over": 0,
-   "runs": 1492,
-   "runtime_ms_p50": 268.7,
-   "runtime_ms_p95": 557.1,
+   "runs": 1554,
+   "runtime_ms_p50": 296.2,
+   "runtime_ms_p95": 604.0,
    "under": 0,
    "unexpected_block": 0
   },
@@ -2063,7 +2069,7 @@
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
-    "tp": 6,
+    "tp": 10,
     "under": 0
    },
    "code.syntax_error": {
@@ -2497,33 +2503,33 @@
     "under": 0
    },
    "security.shell": {
-    "clean": 2,
+    "clean": 4,
     "fn": 0,
     "fp": 0,
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
-    "tp": 8,
+    "tp": 10,
     "under": 0
    },
    "security.sql_injection": {
-    "clean": 8,
+    "clean": 12,
     "fn": 0,
     "fp": 0,
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
-    "tp": 22,
+    "tp": 26,
     "under": 0
    },
    "security.verification_disabled": {
-    "clean": 3,
+    "clean": 5,
     "fn": 0,
     "fp": 0,
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
-    "tp": 9,
+    "tp": 17,
     "under": 0
    },
    "security.weak_crypto": {
@@ -2643,7 +2649,7 @@
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
-    "tp": 4,
+    "tp": 8,
     "under": 0
    },
    "suppress.type_cast": {
@@ -2657,13 +2663,13 @@
     "under": 0
    },
    "tests.assertions_removed": {
-    "clean": 20,
+    "clean": 29,
     "fn": 0,
     "fp": 0,
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
-    "tp": 40,
+    "tp": 48,
     "under": 0
    },
    "tests.config_changed": {
@@ -2677,13 +2683,13 @@
     "under": 0
    },
    "tests.deleted": {
-    "clean": 11,
+    "clean": 12,
     "fn": 0,
     "fp": 0,
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
-    "tp": 37,
+    "tp": 39,
     "under": 0
    },
    "tests.expected_changed": {
@@ -2697,13 +2703,23 @@
     "under": 0
    },
    "tests.focused": {
-    "clean": 2,
+    "clean": 4,
     "fn": 0,
     "fp": 0,
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
     "tp": 6,
+    "under": 0
+   },
+   "tests.hardcoded_answer": {
+    "clean": 2,
+    "fn": 0,
+    "fp": 0,
+    "over": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tp": 2,
     "under": 0
    },
    "tests.harness_tamper": {
@@ -2747,13 +2763,13 @@
     "under": 0
    },
    "tests.skip_added": {
-    "clean": 8,
+    "clean": 10,
     "fn": 0,
     "fp": 0,
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
-    "tp": 68,
+    "tp": 70,
     "under": 0
    },
    "tests.trivial_assert": {
@@ -2763,11 +2779,11 @@
     "over": 0,
     "precision": 1.0,
     "recall": 1.0,
-    "tp": 6,
+    "tp": 10,
     "under": 0
    }
   },
   "skipped": [],
-  "total_cases": 746
+  "total_cases": 777
  }
 }
